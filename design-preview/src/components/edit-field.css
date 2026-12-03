@@ -7,6 +7,8 @@
  --wd-edit-field-focus-fill:color-mix(in srgb,var(--wd-label-primary) 13%,transparent);
  --wd-edit-field-focus-outline:color-mix(in srgb,var(--wd-label-primary) 24%,transparent);
  --wd-edit-field-invalid-outline:var(--wd-accent-red);
+ --wd-edit-field-invalid-fill:color-mix(in srgb,var(--wd-accent-red) 8%,transparent);
+ --wd-edit-field-invalid-focus-outline:color-mix(in srgb,var(--wd-accent-red) 24%,transparent);
  box-sizing:border-box;
  border:0;
  outline:1px solid transparent;
@@ -27,8 +29,23 @@
 }
 .wd-edit-field :is(input,textarea,select):focus-visible{outline:0;box-shadow:none}
 .wd-edit-field:is(:disabled,[aria-disabled="true"]){color:var(--wd-label-secondary);cursor:default;opacity:.72}
+.wd-edit-field.is-invalid,
 .wd-edit-field[aria-invalid="true"],
-.wd-edit-field:has([aria-invalid="true"]){outline-color:var(--wd-edit-field-invalid-outline)}
+.wd-edit-field:has([aria-invalid="true"]){
+ outline-style:solid;
+ outline-width:1px;
+ outline-color:var(--wd-edit-field-invalid-outline);
+ background-color:var(--wd-edit-field-invalid-fill);
+}
+.wd-edit-field.is-invalid:is(:hover,:focus-within),
+.wd-edit-field[aria-invalid="true"]:is(:hover,:focus-within),
+.wd-edit-field:has([aria-invalid="true"]):is(:hover,:focus-within){
+ outline-color:var(--wd-edit-field-invalid-focus-outline);
+ background-color:color-mix(in srgb,var(--wd-accent-red) 11%,transparent);
+}
+.wd-edit-field[aria-invalid="true"],
+.wd-edit-field:has([aria-invalid="true"]),
+.wd-edit-field.is-invalid{outline-color:var(--wd-edit-field-invalid-outline)}
 .wd-edit-field::placeholder,
 .wd-edit-field :is(input,textarea)::placeholder{color:var(--wd-label-tertiary)}
 :root[data-theme="light"] .wd-edit-field{
@@ -37,4 +54,54 @@
  --wd-edit-field-focus-fill:var(--wd-fill-tertiary);
  -webkit-backdrop-filter:blur(16px) saturate(1.20);
  backdrop-filter:blur(16px) saturate(1.20);
+}
+/* Adaptive text/number field shared with Inverter settings. The caller owns
+ * width, content order and typography exceptions; rim, states and motion stay
+ * here. */
+.wd-edit-field--adaptive{
+ --wd-edit-field-fill:color-mix(in srgb,var(--wd-label-primary) 8%,transparent);
+ --wd-edit-field-hover-fill:color-mix(in srgb,var(--wd-label-primary) 15%,transparent);
+ --wd-edit-field-focus-fill:color-mix(in srgb,var(--wd-label-primary) 20%,transparent);
+ --wd-edit-field-focus-outline:color-mix(in srgb,var(--wd-label-primary) 18%,transparent);
+ --wd-adaptive-border:color-mix(in srgb,var(--wd-label-primary) 10%,transparent);
+ --wd-adaptive-border-hover:color-mix(in srgb,var(--wd-label-primary) 26%,transparent);
+ --wd-adaptive-border-focus:color-mix(in srgb,var(--wd-label-primary) 46%,transparent);
+ --wd-adaptive-shadow:rgba(0,0,0,.2);
+ --wd-adaptive-shadow-hover:rgba(0,0,0,.3);
+ --wd-adaptive-shadow-focus:rgba(0,0,0,.36);
+ display:inline-flex;align-items:center;gap:6px;flex:none;width:auto;min-height:36px;
+ padding:0 var(--wd-adaptive-inline,12px);
+ border:1px solid var(--wd-adaptive-border);border-radius:18px;
+ box-shadow:0 1px 1px var(--wd-adaptive-shadow);
+ font-family:var(--wd-font-family);font-size:var(--wd-text-footnote-medium-size);
+ font-weight:var(--wd-text-footnote-medium-weight);line-height:var(--wd-text-footnote-medium-leading);
+ letter-spacing:var(--wd-text-footnote-medium-tracking);
+}
+.wd-edit-field--adaptive:hover{
+ border-color:var(--wd-adaptive-border-hover);
+ box-shadow:0 2px 1px var(--wd-adaptive-shadow-hover);
+}
+.wd-edit-field--adaptive:focus-within{
+ border-color:var(--wd-adaptive-border-focus);
+ box-shadow:0 2px 1px var(--wd-adaptive-shadow-focus);
+}
+.wd-edit-field--adaptive.is-invalid,
+.wd-edit-field--adaptive[aria-invalid="true"],
+.wd-edit-field--adaptive:has([aria-invalid="true"]){
+ border-color:var(--wd-edit-field-invalid-outline);
+}
+.wd-edit-field--adaptive>:is(input,textarea){
+ min-width:0;border:0;outline:0;padding:0;background:transparent;color:inherit;
+ font-family:inherit;font-size:inherit;font-weight:inherit;line-height:inherit;letter-spacing:inherit;
+}
+:root[data-theme="light"] .wd-edit-field--adaptive{
+ --wd-edit-field-fill:transparent;
+ --wd-edit-field-hover-fill:color-mix(in srgb,var(--wd-label-primary) 6%,transparent);
+ --wd-edit-field-focus-fill:color-mix(in srgb,var(--wd-label-primary) 12%,transparent);
+ --wd-edit-field-focus-outline:color-mix(in srgb,var(--wd-label-primary) 12%,transparent);
+ --wd-adaptive-border-hover:color-mix(in srgb,var(--wd-label-primary) 16%,transparent);
+ --wd-adaptive-border-focus:color-mix(in srgb,var(--wd-label-primary) 32%,transparent);
+ --wd-adaptive-shadow:rgba(0,0,0,.08);
+ --wd-adaptive-shadow-hover:rgba(0,0,0,.14);
+ --wd-adaptive-shadow-focus:rgba(0,0,0,.16);
 }

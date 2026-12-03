@@ -6,7 +6,30 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="mapbox-access-token" content="">
+  <meta name="wattdesk-data-source" content="stub">
+  <meta name="wattdesk-api-base" content="">
+  <meta name="wattdesk-api-timeout-ms" content="20000">
   <script>
+    const normalizedAuthPath = location.pathname.length > 1
+      ? location.pathname.replace(/\/+$/, "")
+      : location.pathname;
+    const authPaths = new Set([
+      "/login",
+      "/login/password",
+      "/login/qr",
+      "/forgot-password",
+      "/forgot-password/verify",
+      "/forgot-password/complete",
+      "/register",
+      "/register/private",
+      "/register/professional",
+      "/register/professional/company",
+      "/register/professional/profile",
+      "/register/complete"
+    ]);
+    if (authPaths.has(normalizedAuthPath)) {
+      document.documentElement.dataset.authRoute = "true";
+    }
     const standaloneSettings = location.pathname === "/settings" ||
       /^\/setup\/(?:20kw|50kw)\/?$/.test(location.pathname) ||
       (/\/devices\/inverter-settings\/?$/.test(location.pathname) &&
@@ -14,6 +37,7 @@
     if (standaloneSettings) {
       document.documentElement.dataset.standaloneSettings = "true";
       try {
+        sessionStorage.removeItem("wattdesk.workspace.v1");
         const saved = sessionStorage.getItem("wattdesk-standalone-theme");
         const theme = saved === "dark" ? "dark" : "light";
         localStorage.setItem("wattdesk-home-theme", theme);
@@ -29,6 +53,8 @@
   <link rel="preload" href="./home-assets/sf-pro.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./src/pages/plants/plants.css">
   <link rel="stylesheet" href="./src/pages/plants/detail.css">
+  <link rel="stylesheet" href="./src/pages/plants/faults.css">
+  <link rel="stylesheet" href="./src/pages/plants/system-log.css">
   <link rel="stylesheet" href="./src/pages/plants/devices.css">
   <link rel="stylesheet" href="./src/pages/inverter-settings/inverter-settings.css">
   <link rel="stylesheet" href="./src/pages/inverter-settings/initialization.css">
@@ -36,8 +62,12 @@
   <link rel="stylesheet" href="./src/pages/plants/site-details.css">
   <link rel="stylesheet" href="./src/pages/plants/site-details-v2.css">
   <link rel="stylesheet" href="./src/pages/service-ticket/service-ticket.css">
+  <link rel="stylesheet" href="./src/pages/cell-balance/cell-balance.css">
+  <link rel="stylesheet" href="./src/pages/module-balance/module-balance.css">
+  <link rel="stylesheet" href="./src/pages/organisation/organisation.css">
   <link rel="stylesheet" href="./src/pages/home/home.css">
   <link rel="stylesheet" href="./src/shared.css">
+  <link rel="stylesheet" href="./src/pages/auth/auth.css">
 </head>
 <body>
   <main id="home" aria-label="WattDesk Home"></main>

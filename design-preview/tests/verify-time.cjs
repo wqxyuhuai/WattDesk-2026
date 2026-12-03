@@ -8,8 +8,10 @@ const assert=require('node:assert/strict');
     await page.goto(previewURL,{waitUntil:'domcontentloaded'});
     const result=await page.evaluate(async()=>{
       const time=await import('/src/foundations/time.js');
+      const faultData=await import('/src/pages/plants/fault-data.js');
       const now=new Date(2026,9,30,14,30,0,0).getTime();
       const at=milliseconds=>new Date(now-milliseconds);
+      const zoned=new Date('2026-01-02T00:05:07Z');
       return {
         future:time.formatTimestamp(new Date(now+5000),{now}),
         zero:time.formatTimestamp(new Date(now),{now}),
@@ -28,7 +30,17 @@ const assert=require('node:assert/strict');
         absoluteDate:time.formatAbsoluteDate(new Date(2026,0,2,9,5)),
         absolute:time.formatAbsoluteTime(new Date(2026,0,2,9,5)),
         clock:time.formatClockTime(new Date(2026,9,30,14,30,7)),
-        clockMinutes:time.formatClockTime(new Date(2026,9,30,14,30,7),{seconds:false})
+        clockMinutes:time.formatClockTime(new Date(2026,9,30,14,30,7),{seconds:false}),
+        berlinDate:time.formatAbsoluteDate(zoned,{timeZone:'Europe/Berlin'}),
+        berlinTime:time.formatAbsoluteTime(zoned,{timeZone:'Europe/Berlin'}),
+        berlinClock:time.formatClockTime(zoned,{timeZone:'Europe/Berlin'}),
+        berlinMonth:time.formatYearMonth(zoned,{timeZone:'Europe/Berlin'}),
+        zonedStart:new Date(time.zonedStartOfDay('2026-03-08',{timeZone:'America/Los_Angeles'})).toISOString(),
+        zonedStartShanghai:new Date(time.zonedStartOfDay('2026-12-01',{timeZone:'Asia/Shanghai'})).toISOString(),
+        faultMonthZone:faultData.eventMonthKey(
+          {startedAt:'2026-01-01T00:30:00Z'},
+          {timeZone:'America/Los_Angeles'}
+        )
       };
     });
     assert.deepEqual(result,{
@@ -49,7 +61,14 @@ const assert=require('node:assert/strict');
       absoluteDate:'2026/01/02',
       absolute:'2026/01/02 09:05',
       clock:'14:30:07',
-      clockMinutes:'14:30'
+      clockMinutes:'14:30',
+      berlinDate:'2026/01/02',
+      berlinTime:'2026/01/02 01:05',
+      berlinClock:'01:05:07',
+      berlinMonth:'2026-01',
+      zonedStart:'2026-03-08T08:00:00.000Z',
+      zonedStartShanghai:'2026-11-30T16:00:00.000Z',
+      faultMonthZone:'2025-12'
     });
     console.log(JSON.stringify({ok:true,relativeWindow:'7 days',result},null,2));
   }finally{

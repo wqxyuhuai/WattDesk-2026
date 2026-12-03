@@ -1,0 +1,13 @@
+{
+  "terms": {
+    "title": "Legal Statement",
+    "url": "https://www.wattsonic.com/legal.html",
+    "updated": "2026-03-30"
+  },
+  "privacy": {
+    "title": "Privacy Policy",
+    "url": "https://www.wattsonic.com/privacy.html",
+    "updated": "2025-04-27"
+  },
+  "runtime": "src/pages/auth/legal-content.js"
+}

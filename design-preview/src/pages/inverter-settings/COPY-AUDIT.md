@@ -13,7 +13,7 @@ is intentionally limited to copy history and open wording decisions.
 
 | Area | Before | After | Reason |
 |---|---|---|---|
-| Battery topology fields | No protocol row | `Battery Protocol`, with the hint `Communication protocol used by this battery input` when enabled and `BMS communication is disabled for this input` when disabled | Preserve the documented BMS protocol contract without inventing disabled values |
+| Battery topology fields | Duplicated `Battery Protocol` row | No `Battery Protocol` row; `Battery Brand`, `BMS Communication`, currents, and split-mode `Battery Enabled` only | The user confirmed the protocol row repeated information already represented by the battery brand |
 | Import permission | No conditional permission row | `Import Permissions`, options `Charge From Grid Allowed / Forbidden Grid Charge` | Map `Grid_Charge_Enable_Set` as a direct binary permission while keeping readable copy |
 | Export permission | No conditional battery-export row | `Export Permissions`, options `Solar and Battery / Solar Only / Permanent Non Export` | Map `Eco_Batto_Grid_Set` / export-permission behavior without exposing enum keys |
 | Battery export confirmation | Permission changed silently | `Disable battery export?` / `Economic Mode currently contains a Discharge period. Battery energy will no longer be exported to the grid after this change.` / `Cancel` / `Continue` | Explain the consequence before removing battery export while Economic Discharge remains configured |
@@ -84,7 +84,7 @@ prototype still uses the older `Feed-in & Import Limits` wording.
 | Topology | `Parallel Battery Operation` | Matches the supplied battery setting reference |
 | Topology hint | `Operate both connected batteries as one bank. Turn it off to configure each battery separately` | Explains both the combined state and how to reach independent settings |
 | Brand row | `Battery Brand` | Matches the supplied reference and remains shared by both bank cards |
-| Protocol row | `Battery Protocol` | Matches the initialization requirement; disabled BMS keeps the current protocol visible but non-editable |
+| Protocol row | Removed | The user explicitly removed the duplicated row from settings and every individual battery card |
 | BMS row | `BMS Communication` | Makes `BMS1_Enable_Set / BMS2_Enable_Set` explicit and controls the Protocol lock |
 | Current rows | `Max. Charge Current`, `Max. Discharge Current` | Preserve the source labels and distinguish the two electrical limits |
 | SOC cards | `Grid-tied SOC`, `Off-grid SOC` | Replace the older charge-cut-off/discharge-floor model with explicit upper/lower ranges |
@@ -201,7 +201,7 @@ These items were reviewed but were not approved for this change set.
 
 - Live WattDesk profile inventory and order were not changed.
 - Live WattDesk page-grouping and menu architecture were not changed.
-- Battery Brand, Battery Protocol, maximum charge/discharge current, Wi-Fi
+- Battery Brand, Battery Enabled, maximum charge/discharge current, Wi-Fi
   hotspot settings and dedicated Shadow Scan controls remain local preview
   settings; their production point metadata is still pending.
 - The local upper status window was not removed.

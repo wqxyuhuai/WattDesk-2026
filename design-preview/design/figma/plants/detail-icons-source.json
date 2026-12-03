@@ -3,29 +3,14 @@
   "imported": "2026-11-04",
   "assets": [
     {
-      "sourceFile": "circle-check",
-      "runtimeFile": "home-assets/plants/detail/status-check.svg",
-      "usage": "Plant running status in the Overview context strip"
-    },
-    {
-      "sourceFile": "radio",
-      "runtimeFile": "home-assets/plants/detail/signal.svg",
-      "usage": "Communications state in the Overview context strip"
-    },
-    {
       "sourceFile": "cloud-sun",
       "runtimeFile": "home-assets/plants/detail/cloud-sun.svg",
-      "usage": "Local weather in the Overview context strip"
-    },
-    {
-      "sourceFile": "map-pin",
-      "runtimeFile": "home-assets/plants/detail/location.svg",
-      "usage": "Plant location and local time in the Overview context strip"
+      "usage": "Filled local-weather icon in the Overview context strip"
     },
     {
       "sourceFile": "map-pin-filled",
       "runtimeFile": "home-assets/plants/detail/location-solid.svg",
-      "usage": "Filled location badge beside the address on Site details 2"
+      "usage": "Filled location icon in the Overview context strip and Site details 2"
     },
     {
       "sourceFile": "info2.svg",

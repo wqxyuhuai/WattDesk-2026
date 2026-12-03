@@ -14,12 +14,13 @@ export function createTimeLabel(value,{
   className="",
   typeStyle,
   clock=false,
-  now=Date.now()
+  now=Date.now(),
+  timeZone
 }={}){
   const date=ageMinutes?dateFromAgeMinutes(value,{now}):value instanceof Date?value:new Date(value);
-  const label=clock?formatClockTime(date):formatTimestamp(date,{now});
+  const label=clock?formatClockTime(date,{timeZone}):formatTimestamp(date,{now,timeZone});
   const node=createTextElement("time",className,label,typeStyle);
   node.dateTime=date.toISOString();
-  node.title=formatAbsoluteTime(date);
+  node.title=formatAbsoluteTime(date,{timeZone});
   return node;
 }

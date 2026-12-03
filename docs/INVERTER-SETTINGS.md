@@ -1,6 +1,6 @@
 # Inverter settings 唯一页面契约
 
-更新：2026-11-25
+更新：2026-11-27
 
 本文是 Inverter settings 的有效规则入口。页面视觉、交互、状态、组件选择和
 防回归要求只在这里维护；其他文档如出现更旧的实现细节，以本文、当前运行代码
@@ -24,6 +24,9 @@
   保留，不为“统一”强行改写。
 - 真实后端、账户、权限、持久化、设备写入和文件导出尚未接入时，必须继续显示
   为本地预览能力，不能伪造成功结果。
+- 本页是明确保留的本地设置预览，不接配置读取 / 写入 API。`Save` 只提交当前
+  预览模型和本地 Operation Log，不得新增真实配置保存点位，也不得把“未接后端
+  配置”列为待办；未来若产品要求真实下发，必须另立明确需求和授权。
 
 ## 入口与范围
 
@@ -37,11 +40,16 @@
   404。
 - `/settings` 固定打开本地样例电站 `p25` 的第一台逆变器；它不读取登录账户、
   真实电站列表或生产设备数据，不是生产权限入口。
+- `/settings`、`/setup/20kw`、`/setup/50kw` 必须强制使用 bundled stub 数据，
+  即在同一个本地服务器已选择 test 数据源或浏览器保存了 test 偏好时，也不能向
+  `/api/test/...p25` 发请求；独立预览不得因测试数据源偏好而空白。
 - `/` 只能 302 到 `/settings`。不得重新增加 `wattdesk-preview` 长链接分享入口、
   `/inverter` 别名或 `www.carlwang.cn/inverter` 备用路由；这些旧入口已由用户
   明确删除。
-- 独立预览只隐藏 WattDesk 外壳、其他页面入口和关闭 X，仍复用同一页面模块、
-  数据和交互；设置页更新后无需维护第二份预览页面。页面底部固定提供主题切换
+- 独立预览隐藏 WattDesk 外壳和其他页面入口，但保留设置窗口右上角共享关闭 X。
+  该按钮保留共享 hover、按压和键盘焦点反馈，但点击为视觉交互，不关闭窗口、不弹出
+  unsaved 确认，也不跳回 Plants / Devices。页面继续复用同一页面模块和数据，设置页
+  更新后无需维护第二份预览页面。页面底部固定提供主题切换
   按钮并上移到离视口底边 `32px`；每个新标签首次打开都默认浅色，不再继承主站
   的深色偏好，切换后的选择只保留在当前标签页会话内。
 - 独立 Worker 源码为 `design-preview/deploy/inverter-preview-worker.js`，
@@ -176,7 +184,7 @@ Inverter 的业务枚举只属于该页面，放在 `settings-options.js`，不�
 
 - `schedule-editor.js`：计划排序、范围/重叠/时长校验、24h timeline segment，
   以及 Economic Discharge 对电池上网权限变更的确认条件；
-- `battery-editor.js`：电池拓扑条目、字段定义和 Battery Protocol / 电流校验；
+- `battery-editor.js`：电池拓扑条目、字段定义、逐簇使能和电流校验；
 - `grid-profile-editor.js`：Grid profile 可选状态、状态文案和搜索过滤。
 
 表格和卡片 DOM 可以由页面装配，但上述判断、顺序、字段名称、日志值和确认条件
@@ -213,6 +221,10 @@ Inverter 的业务枚举只属于该页面，放在 `settings-options.js`，不�
   `border-top:1px solid var(--wd-separator-nonopaque)` 几何，不得用
   `height:1px + background` 另行绘制；后者在 125% 等非整数 DPR 下会出现
   标题线比行分隔线更粗的栅格化差异。
+- 底部 `Cancel / Save` 操作区复用共享 `.wd-dialog-actions`；`.isw-actions`
+  只保留绝对定位、贴底和层级，不再维护第二套模糊、内距或按钮宽度。按钮最小宽
+  `100px` 并按文案扩展，disabled primary 使用 `.48` 透明度且 hover / focus
+  不改变颜色或缩放。
 - 上下窗层叠阴影写在非玻璃 `.isw-main-shell`：接触线
   `0 -1px 0 rgba(0,0,0,.06)`，衰减 `0 -10px 28px -10px`；浅色 `22%` 黑、
   深色 `34%` 黑。
@@ -265,10 +277,15 @@ Inverter 的业务枚举只属于该页面，放在 `settings-options.js`，不�
   `battery.common`；关闭并联后切换为独立的 `battery.bank1 / battery.bank2`，
   电池品牌、最大充/放电电流和两路加热必须同时拆分。SOC 是例外：不论单路、
   并联还是双路分置，都只使用一套共享 `battery.soc`，不得跟随电池输入拆分。
-- 每个可用电池输入提供 `BMS Communication` 与 `Battery Protocol`。关闭 BMS
-  Communication 时协议字段保持可见但禁用；Battery Protocol 使用与 Battery
-  Brand 相同的 `128px` 字段宽度。
-  协议选项当前仅为预览枚举，生产候选由后端元数据提供。
+- 每个可用电池输入只提供 `BMS Communication`，不得恢复重复的
+  `Battery Protocol` 行；`Battery Brand` 已能表达当前电池型号与协议体系。
+- 关闭并联后，`Battery #1 / Battery #2` 两张配置卡各自在顶部提供
+  `Battery Enabled` 开关和说明
+  `Turn this battery input off without removing its saved configuration`。
+  关闭某一簇只收起该簇卡内的 Battery Brand、BMS Communication 和充放电电流
+  字段，保留该卡标题与使能行；另一簇不受影响，重新开启后恢复原配置。
+- 并联开启时只显示一套共享 Battery 配置，不显示逐簇 Battery Enabled；逐簇
+  使能只存在于取消并联后的分置拓扑。
 - 双路硬件不支持并联时不显示并联开关，直接显示 Battery #1 / #2 两套设置；
   不能仅按机型名称推断能力。当前 `p25` 本地预览使用双路且支持并联的夹具。
 - `Parallel Battery Operation` 使用共享 `createToggleSwitch()`。切换后保留同一
@@ -630,10 +647,31 @@ Inverter 的业务枚举只属于该页面，放在 `settings-options.js`，不�
 - `Run check` 对应 `CT_SCAN_ENABLE` 自检触发点，与 Current Mode 相互独立。
   本地预览继续使用 `ctRun` 模拟检查，不伪造真实固件写入。
 - `ctCurrentMode` 是当前页的持久化配置字段，进入 Save / Cancel、dirty 与
-  Operation Log；`ct.running / l1 / l2 / l3 / lastMinutesAgo` 仍属于瞬态运行
-  状态，不因检查完成而进入未保存变更。
+  Operation Log；`ct.running / page / sequence / history` 仍属于瞬态运行与
+  历史状态，不因检查完成而进入未保存变更。
 - CT 页面顺序为 `CT Self-check`（Current Mode、Direction check）→
-  `Result`（L1 / L2 / L3 / Last check）。
+  `Self-check status` → `Self-check history`。旧的 `Result` 与
+  `L1 / L2 / L3 / Last check` 表已经从页面删除，不得恢复。
+- `Self-check status` 默认同时展示最近一次成功和最近一次失败，两张卡必须上下
+  排列，不能横排。卡片高度完全由内容决定，使用 `min-height: 0`，不得设置固定
+  高度或最小高度；上下内距 `12px`、左右内距 `16px`、卡间距 `10px`。
+- 两张结果卡都不使用描边。图标统一复用 CT 检查图标，只按成功 / 降级 / 异常
+  切换共享语义色；成功卡固定显示 `Finished` 和完成时间，失败卡展示本次检查的
+  全部错误名称。
+- 失败可能有多个错误。结果卡与历史 `Reason` 都必须使用 `flex-wrap` 多标签，
+  空间不足时换行，不能横向溢出；历史标签保留完整原生 `title`。
+- 历史表固定列为
+  `Start Time / Finish Time / Status / Running / Derating / Reason`，每页
+  `5` 条，使用 `Previous / Next` 分页；最多保留 `50` 条，无记录显示
+  `No records`。状态映射为 `FINISHED → Finished`、
+  `TIMEOUT → Timeout`、`PROTOCOL_ERROR → Error`、
+  `CHECKING → Checking`。
+- 桌面历史表中只有 `Status / Running / Derating` 三列的标题与单元格水平居中；
+  `Start Time / Finish Time / Reason` 仍保持左对齐。窄屏堆叠布局不套用桌面列居中。
+- 历史与结果时间必须复用设置页和电站时区感知的统一时间格式化；窄屏下历史表
+  改为带字段名的堆叠行，不得产生横向滚动。
+- 当前仍为本地预览，真实 CT 历史读取和 `CT_SCAN_ENABLE` 固件写入必须等待
+  后端 / 固件契约，测试通过不得表述为生产能力已接通。
 
 ### Networking Wi-Fi
 
@@ -770,8 +808,8 @@ Inverter 的业务枚举只属于该页面，放在 `settings-options.js`，不�
 - Economic Schedule 默认功率：原型为 10 kW Charge / 15 kW Discharge，当前
   预览为百分比默认值；需确认最终默认。
 - 后端点位元数据尚未接入；`settings-validation.js` 范围只是 fallback。
-- Battery Protocol 当前只有预览候选 `Wattsonic`；生产协议列表、BMS 能力位和
-  `BMS1_Enable_Set / Bat1_Type` 等最终点位仍待后端 / BMS 元数据确认。
+- 逐簇 Battery Enabled 当前只作为本地预览状态；生产点位以及
+  `BMS1_Enable_Set / Bat1_Type` 等最终能力仍需后端 / BMS 元数据确认。
 - Running Mode 当前保留显式 Off-Grid 点位 `6`；Forecast Mode 尚未实现，不能在
   未确认产品行为和点位值前插入伪造枚举。
 - 认证账户、服务端保存、持久化审计、权限和跨会话状态未接入。
@@ -821,9 +859,9 @@ git diff --check
 - Battery 单路、双路并联、双路分置三种状态均保留同一页面作用域 Save/Cancel；
   `battery.soc` 在三种状态下都只有一套；日志标签能区分 Battery #1 / #2、
   SOC 上下限及各输入字段，不得退化为重复的 `Grid-tied SOC` 或原始路径。
-- Battery Protocol 与 Battery Brand 使用同一 `128px` 宽度；协议、Import
-  Permissions 和 Export Permissions 的日志必须显示可读 label，不显示原始
-  path / enum。
+- Battery Brand、逐簇 Battery Enabled、Import Permissions 和 Export
+  Permissions 的日志必须显示可读 label，不显示原始 path / enum；日志中的
+  逐簇使能必须包含 `Battery #1 / #2` 上下文。
 - 并联主通讯电池异常警告只保留开关下方顶部线，无底部分隔线；字体为
   `13 / 400 / 18px`，上下内距 `12px / 4px`，且不能重新长出大段卡片尾部留白；
   图标必须使用不透明的主题橙色 mask，不能保留原 SVG 的 `30%` 填充透明度。

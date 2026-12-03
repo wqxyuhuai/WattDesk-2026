@@ -27,6 +27,8 @@ export function createScrollFeedback({
  elastic=true,
  topInset=0,
  bottomInset=0,
+  topFade=0,
+  railGutter=null,
   preserveBottomOnShrink=false,
  maxPull=20,
  deadZone=4,
@@ -41,6 +43,13 @@ export function createScrollFeedback({
 
  const track=element("wd-scroll-feedback");
  if(visibility==="hover")track.classList.add("wd-scroll-feedback--hover");
+ const hasRailGutter=railGutter!==null&&railGutter!==undefined;
+ const resolvedRailGutter=hasRailGutter?Math.max(0,Number(railGutter)||0):null;
+ const resolvedTopFade=Math.max(0,Number(topFade)||0);
+ if(hasRailGutter){
+  track.dataset.railPlacement="outside";
+  track.style.setProperty("--wd-scroll-feedback-gutter",`${resolvedRailGutter}px`);
+ }
  const thumb=element("wd-scroll-feedback__thumb");
  const pullEnabled=Boolean(elastic&&content);
  const startSurface=pullEnabled?element("wd-scroll-feedback__pull wd-scroll-feedback__pull--start"):null;
@@ -54,7 +63,10 @@ export function createScrollFeedback({
  if(startSurface)startSurface.style.top=`${viewport.offsetTop}px`;
  if(pullEnabled)host.append(startSurface,endSurface);
  host.append(track);
- if(pullEnabled)viewport.classList.add("wd-scroll-feedback-viewport");
+ viewport.classList.add("wd-scroll-feedback-viewport");
+ if(resolvedTopFade>0){
+  viewport.style.setProperty("--wd-scroll-feedback-top-fade",`${resolvedTopFade}px`);
+ }
 
  let frame=0,pullFrame=0,pullDistance=0,pullTarget=0,pullReleaseTimer=0;
  let pullSide=null,pullDeadZone=deadZone,touchStartY=null,baseMetrics=null;
@@ -101,6 +113,10 @@ export function createScrollFeedback({
  }
 
  function sync(){
+  viewport.classList.toggle(
+   "wd-scroll-feedback--top-faded",
+   resolvedTopFade>0&&viewport.scrollTop>1
+  );
   bottomGuard?.sync();
   if(frame)return;
   frame=requestAnimationFrame(()=>{
@@ -360,6 +376,10 @@ export function createScrollFeedback({
    mutationObserver.disconnect();
    bottomGuard?.destroy();
    viewport.removeEventListener("scroll",handleScroll);
+  if(resolvedTopFade>0){
+   viewport.classList.remove("wd-scroll-feedback--top-faded");
+   viewport.style.removeProperty("--wd-scroll-feedback-top-fade");
+  }
    if(pullEnabled){
     viewport.removeEventListener("wheel",handleWheel);
     viewport.removeEventListener("touchstart",handleTouchStart);

@@ -1,6 +1,1510 @@
 # 当前状态与新对话交接
 
-更新：2026-11-25。
+更新：2026-12-03。
+
+## 2026-12-03 日终规则归档
+
+- 本节只依据当前可访问对话、当前工作树 diff、运行代码、专项测试和已落盘文档；
+  无法访问的其他并行对话未纳入，也不推断。
+- 今日最终有效的共享 Modal 规则：背景 blur、饱和度和 tint 首帧固定，只动画
+  `opacity`；开场 `220 / 300 / 360ms`、退场 `420ms`，不得逐帧重建 blur。
+- Cell / Module balance 使用同一 `760×680` 弹窗外壳与共享 Dialog Tabs；两者文案均为
+  `Create plan / Task history`。切换本体 `36px`、全宽
+  等分，只由外层做 hover `1.018` / press `1.055` 缩放。两弹窗所有视图保持
+  `680px`，任务列表、历史和详情统一使用
+  `createScrollFeedback({topFade:24})` 与共享串行写队列。
+- Cell balance 的加载骨架与真实列表共用 `cell-balance-group-content`，分组标题到
+  骨架保持 `4px`；`End` / `End task` 固定使用共享 `danger-solid`，不得恢复浅红
+  描边的 `danger`。网络不可达仍显示 unavailable 与 Retry；用户已说明先前现象来自
+  本地网络问题，本次不增加 Cell balance 样例回退。
+- Battery 设备行按 `Cell_balance_read + isBalanceBtnDisplay` 显示 Cell balance
+  创建入口，使用 `subSysId` 读取多簇电芯并通过 `Cell_balance_set` 提交
+  `POST /balance/task/multi`；选择、payload、只读态和 stub / mock 边界见下文专节。
+- Device track 的最终规则包括：`600px` 可见列与 `648px` 阴影容器、46px 搜索框、
+  进入不自动聚焦、placeholder 聚焦时清空、全搜索区首次点击可聚焦、标题 `23px`
+  对齐、`300ms` 防抖与请求中止、pointerdown-only 同步清除、权限 fail-closed、
+  权限感知电站落点、动态连接图标、图标 loading、长字段单行、`searchbox + live`
+  无障碍语义和当前只读边界。
+- Module balance 的最终规则包括：Ongoing / Finished 任务中心、详情六项单行摘要、
+  无重复 BMS 副标题、Plant 继承并可跳转、Ongoing `Balancing / Finished Balanced` 与
+  44px 线性进度、
+  状态图标和文案逐行对齐、Modules 卡填满正文、`danger-solid` End、串行写入、首次
+  不可达时明确标注的只读样例，以及 Battery 内手动创建计划。
+- 已废弃并不得恢复：Device track Coming soon、36px compact 搜索框、标题下说明 /
+  搜索框下 helper、自动聚焦、静态状态圆点、仅监听 click 的清除、`600px` viewport
+  直接裁阴影、权限读取失败 fail-open、`isBelong=null` 显示外部电站、结果刷新时无
+  可见 loading。
+
+## 2026-12-03 Wattsonic Technology 与 Your teams 接入
+
+- `/organisation` 展示当前登录公司自身，通过 `GET /company/current` 与
+  `GET /company/v2` 读取公司资料，并显示成员、访客和 Plant info 同款 Mapbox；
+  该页不显示公司树。测试环境当前公司为 Wuxi Wattsonic Energy Technology
+  Co., Ltd.，读取 202 名成员与 12 名访客。
+- `/teams` 是下级公司只读列表。首次进入只显示左侧公司列表，
+  不显示当前登录公司根节点，也不自动请求或渲染右侧详情；点击公司后才显示详情。
+  公司树使用
+  `GET /company/tree`，选择公司后并行读取 `GET /company/v2?companyId=`、
+  `GET /user/v2/list?companyId=` 与 `POST /visitor/company/list/{companyId}`；
+  当前测试环境排除自身公司后为 124 个可见节点，M-TEC 子公司为 15 名成员、1 名访客。
+- 页面按线上 `Organization.vue` 保留公司搜索与层级选择、公司概览、Team management
+  和 Visitor management。左侧公司树在桌面 sticky，独立使用共享滚动；成员和访客
+  列表在桌面使用固定列，`1090px` 以下上下布局，`760px` 以下人员行改为两列堆叠。
+- 公司 Hero 直接复用 Plant info 的 `createMapboxStaticMap()`、`dark-v11 /
+  light-v11` 主题 bank、定位玻璃按钮和地址复制。真实测试环境已验证可见公司地图
+  切换和 M-TEC 子公司地址；地图组件的无障碍名称新增 `entityLabel`，默认仍为
+  `this plant`，不改变 Site details 行为。
+- 权限按 `view/organization`、`view/organization/team_manage` 与
+  `view/organization/visitor_manage` 控制内容；显式缺少页面权限隐藏侧栏入口。
+  权限请求失败保留入口并显示 Retry。公司编辑、成员 / 访客写入和生产 API 未接入。
+- 访客 plant 列表通过共享锚定浮层打开，并复用既有 plant-tab 流程。成员 / 访客
+  单列表失败不会清空公司概览与地图，只在该卡提供 Retry。
+- 侧栏恢复激活路由时，`app-shell.revealRoute()` 会自动展开该 tab 所在的折叠分组；
+  `/teams`、`/organisation` 等 Teams 路由刷新后保持 Teams 展开。该行为不影响默认
+  规则：Home 首屏的 Teams 仍保持折叠。
+- 验证：`npm run check`、`npm run verify:organisation` 通过；专项覆盖默认未选择态、
+  当前公司根节点排除、公司点击、搜索、成员 / 访客数量、地图、访客电站浮层、刷新、
+  深浅主题和 520px 无横向溢出。真实测试环境只读验证无控制台错误。
+
+## 2026-12-03 Cell balance P0 / P1 收口
+
+- `/cell-balance` 权限先校验 `view/battery_cell_balance_page` 与
+  `Cell_balance_read`。权限失败改为 fail-closed，显示 `Access check unavailable`
+  和 Retry，不发送任务列表；显式缺少页面或读取权限显示 Access restricted。Home
+  侧栏入口按 `canView` 隐藏，权限请求失败时保持入口并交给页面 Retry。
+- Ongoing / Finished 改为独立请求和独立错误状态。一个接口失败时另一个成功分组
+  继续展示；失败分组有自身 Retry，静默刷新失败保留该组旧数据。
+- 状态操作、写后刷新和 Device 创建后的页面刷新进入页面串行队列；
+  `PUT /balance/task` 和 `POST /balance/task/multi` 只有 truthy 回包才算成功。
+  失败恢复按钮，不显示成功 toast，也不会被 `loading` 静默吞掉。
+- 主任务 DTO 保留 `subSysId`。Cell Battery 创建弹窗补齐 `Create plan / Task history` 全宽分段切换；
+  Task history 首次读取固定携带当前设备 `subSysId`、不传 `ongoing`，使用与任务中心一致的
+  折叠分组和横向行，支持同弹窗详情与 Pause / Continue / End。所有页签和空态始终
+  使用默认 `680px` 高度；Task history 列表底部提供 Close，任务详情底部提供 Back to tasks，
+  详情中点击已选中的 Task history 也返回列表。分段控件保持共享 `36px` 高度；Task history 与主
+  任务中心的折叠三角统一上移 `1px` 做光学居中，状态文字统一为 Secondary，任务行
+  合并起止时间，循环历史改为两行并完整显示时间。Cell progress 左右内距对称；
+  历史状态胶囊使用 `Caption2/Emphasized`，避免比主任务状态文字更大。Task history 列表
+  对齐分段控件宽度；详情摘要与操作按钮保留 `18px` 内距，双面板取消额外左右留白
+  并对齐分段控件，面板下方保留 `16px` 操作栏间距。任务行取消会裁切操作按钮阴影
+  的绘制 containment。Task history 滚动轨道位于右侧 `18px` gutter，上下各内缩 `8px`，
+  只覆盖列表滚动区并停在底部操作栏之前。列表滚动后在分段控件下方启用 `24px`
+  顶部渐隐 mask，回到顶部时移除。共享滚动组件已抽取 `topFade`，Cell balance
+  详情与 Module balance 弹窗的列表、历史和详情共同复用。
+- Cell balance 与 Module balance 对话框分段切换恢复 hover / press，并共用
+  hover `1.018` / press `1.055`、`360ms / 160ms` 过渡；只缩放外层，内部 option
+  不重复 transforms。Cell balance 不再使用 `wd-glass--no-scale`。
+
+## 2026-12-03 Cell / Module balance 共用层审查
+
+- 两个弹窗已共用 `wd-balance-dialog` / `wd-balance-dialog-content` 外壳，统一
+  `760×680`、内容内距、窄屏与低高度响应式规则；页面 CSS 不再重复弹窗尺寸。
+- 新增 `foundations/serial-queue.js` 的 `createSerialQueue()`，Cell / Module 的
+  任务操作、写后刷新和连续写请求统一串行；新增 `setControlLabel()` 统一忙碌文案。
+- 分段切换、顶部渐隐和 dialog-tab 缩放已分别由共享组件负责。未合并电芯矩阵与
+  模块表、Cell 多状态与 Module Active / Finished、Cell progress 与模块详情，
+  避免把不同 DTO 和业务语义耦合进一个组件。
+- 两个创建弹窗的未保存保护已覆盖跨页签关闭与提交中关闭；Module 弹窗 End 成功
+  通过 `onTasksChanged` 刷新已打开的 Module balance 页面。
+- 列表、详情及循环历史时间按任务 `plantId` 对应电站 IANA 时区显示，并覆盖同一页面
+  两个不同电站时区的回归。无有效电芯的簇或 `cellCount=0` 模块在 adapter 过滤。
+- 任务详情使用 `?taskId=` route-backed 参数；打开时保留 `device / subsystem`，
+  刷新或复制链接恢复详情，关闭只移除 `taskId`。Finished 长列表通过
+  `content-visibility:auto` 降低离屏绘制成本。
+- 创建弹窗在已有 Cell / cycles 修改时，Cancel、X、Escape、遮罩和主动关闭统一使用
+  `Discard / Stay`；成功后清除草稿状态。
+- 未决边界：设备弹窗内的 Task history 详情仍是弹窗局部状态，`?taskId=` 只属于
+  独立 `/cell-balance` 任务中心；Module 弹窗历史详情同样没有单独深链接契约。
+  生产 API、正式权限和真实设备写入仍未验证，不能由 stub / route mock 结果推定。
+- 验证：`npm run check`、独立 stub 服务下 `verify:cell-balance` 和
+  `tests/verify-plant-devices.cjs` 通过。测试写入仍只经 stub / repository mock，
+  未修改共享测试设备；生产 API、正式权限与生产设备控制边界不变。
+
+## 2026-12-03 Shared Modal 背景在 Chrome 中不再逐帧重建 blur
+
+- 所有 `createModalDialog()` / `createConfirmDialog()` 共用 `.wd-modal-backdrop`。
+  入场不再从 `0px` 动画 blur 半径或 tint 色值；最终 `backdrop-filter` 与
+  `background-color` 首帧固定，只让完成后的遮罩层以 `opacity` 和 `linear`
+  节奏淡入。`--wd-ease-modal-blur-in` 同步改为 `linear`，`will-change` 仅保留
+  `opacity`。
+- 开场总时长从 `520ms` 收紧为：遮罩 `220ms`、内容清晰化 `300ms`、窗口落位
+  `360ms`。用户无需等待整屏模糊半秒；退场继续保持原 `420ms`，避免关闭动作
+  变急。
+- 用户已完成两个页面的实际手动测试，确认当前背景合成与入场速度通过，并要求
+  保留该方案。未指定具体页面名称，因此不在归档中推断页面身份。
+- 根因是系统 Chrome 在逐帧重建 animated `backdrop-filter` 时会把后续合成帧
+  突然叠深，形成“先慢慢模糊、然后变黑”的跳变；侧边 Chromium 预览未复现不代表
+  共享实现正确。
+- `verify-components` 已新增共享回归：入场动画属性只能包含 `opacity`，
+  0% / 35% / 70% / 100% 四个采样点的 blur 与 tint 必须完全一致，opacity 必须
+  单调从 `0` 到 `1`。系统 Chrome 下的 `verify-cell-balance` 在独立 stub 服务通过。
+- 系统 Chrome 对 Cell balance Modal 的实测平均亮度为
+  `38.43 → 33.71 → 30.28 → 27.74`，连续下降且没有中途回弹或突然加深帧。
+
+## 2026-12-03 Devices 行分割线统一为物理像素
+
+- Devices 的常驻行分割线已从 `1px` 高背景层改为 `2px` `border-top`，两端渐隐改由
+  `mask-image` 完成。卡片 pseudo、首行隐藏、占位符交接与 `220ms` opacity
+  过渡保持不变。
+- 根因是用户系统 Chrome 的 `DPR 1.5`：背景层高度保持 `1 CSS px`，等于
+  `1.5` 个物理像素，随后被抗锯齿摊到不同数量的栅格行；Cluster 的 `1px`
+  border 则会被 Chrome 吸附为整数个物理像素。改为 `2px` border 后，设备线与
+  Cluster 线统一为 2 个物理像素；用户复核 1 个物理像素过细，最终采用当前厚度。
+- 独立 stub 服务下 `verify-plant-devices` 全量通过，覆盖常驻分割线、工作区
+  两端延伸、首行隐藏、拖动占位符交接、松手落位和邻居 FLIP。
+- 用户提供的 `1715×1261` 真实页面已复核；分割线仅改变绘制方式，不改变设备
+  排序、弹窗、行操作或数据行为。
+
+## 2026-12-03 侧栏账户职位对比度
+
+- 左下角账户按钮的职位文字从纯 Labels/Tertiary 调整为
+  `80% Tertiary + 20% Secondary` 的 `color-mix`。浅色主题实测 alpha 从 `0.30`
+  提升到约 `0.36`，仍低于 Secondary；深色主题同步使用相同混合比例。
+- `verify-account-menu` 已增加职位文字对比度回归：职位 alpha 必须高于 Tertiary、
+  明显低于 Secondary，防止以后回退到过淡层级或误用姓名主色。
+- 姓名、头像、双箭头及其 hover / focus 行为不变。
+- 账户身份已改为缓存优先：已登录刷新同步读取
+  `wattdesk.api.account.v1` 中的最近真实用户，首帧直接显示最终姓名、职位和头像；
+  没有缓存时先隐藏账户按钮，等待 `/user/current`，不再先画演示占位。
+- 双箭头移除首帧 `<img>`，改为带同步 fallback mask 的 `currentColor` 图标，
+  后续再替换为共享去透明 mask，因此不会再出现黑色方块。
+- 账户缓存在重新登录、退出和修改密码时清除；`verify-account-menu` 通过可控延迟
+  验证了“缓存账户先出现、真实响应后原位更新”的首帧路径。
+- `dataSource=stub` 始终直接使用演示账户，不读取残留的 test/live 会话或账户缓存；
+  只有 test/live 才采用“缓存优先、无缓存隐藏等待真实响应”的策略。修复了 stub
+  存在残留会话但没有缓存时账户区永久空白的问题。
+- 头像闪烁已修复：`updateAvatar()` 对同一 URL 直接复用已加载图片，不再先删除并
+  显示字母；URL 变化时旧头像保持到新头像 ready 后再替换；没有可复用图片时使用
+  中性圆形并隐藏字母，只有加载失败才回退字母。真实 Chrome 刷新后连续采样均只有
+  一张已加载头像，字母层持续隐藏。
+- 全站头像审计覆盖 8 个可见消费面：`target-account`、账户菜单、账户资料编辑、
+  Service Ticket、Notifications、System log，以及 Site details 新旧页的 Owner
+  avatars。所有头像均使用共享 `createAvatar()` / `updateAvatar()`，没有页面私有
+  加载分支；Site details 当前仅使用字母头像，其余涉及图片的消费面均由本次共享
+  修复覆盖。
+
+## 2026-12-03 Device track 接入
+
+- `/device-track` 已从 Coming soon 切换为真实设备 SN 搜索页，并登记到 Home route
+  view。页面沿用共享 40px 数据页头、`600px` 居中内容列、46px 搜索框、滚动
+  反馈、讨论卡表面和语义状态色。
+- 线上契约来自 `src/views/device/Track.vue`：搜索同时匹配 product / logger SN，
+  `300ms` 防抖；结果展示 subtype、通信状态、Product SN、Logger SN、Model、
+  Firmware、Hardware 和关联电站。两个 SN 均可点击复制，当前账号电站进入既有
+  plant-tab 流程；无关联和外部电站保持说明态。
+- test / live 读取 `GET /plant/product/search/{sn}`，新增专用
+  `services/adapters/device-track.js` 与 `services/repositories/device-track.js`。
+  `Device_track` 采用线上权限语义：权限完全未配置时保持可用，显式
+  `isGranted:false` 才拒绝页面读取。
+- 连续输入会中止旧请求并使用代际 token 丢弃迟到响应；首次打开不自动搜索。
+  空查询只保留标题与标准 `46px` 搜索框，不显示额外占位卡、标题下说明或搜索框下
+  提示；搜索区通过 `clamp(176px,22vh,280px)` 放在纵向中间偏上。外层滚动容器为
+  `648px`、内部可见内容列为 `600px`，左右各留约 `24px` 供玻璃阴影绘制。页面提供
+  加载、无结果、错误 Retry、权限拒绝、窄屏单列和双主题状态。
+- 当前中国测试站 `BATMQMOCK4` 实测返回 Sub-Master BMS、型号、固件、硬件及当前
+  电站；stub 另覆盖 online / offline / unreported、无关联和外部电站。
+- 搜索清除 X 已由专项验证会立即清空输入、收起结果并中止旧查询。通信状态改用
+  Plants / Devices 的共享动态信号 glyph；关联电站 hover 使用实线主色下划线，
+  SN 保留下划线虚线；卡片头部和字段网格纵向间距收紧为 `14px`。
+- 搜索区已改为统一聚焦热区：首次点击标题、空白或输入框都会聚焦并显示光标；
+  placeholder 在聚焦时清空、空值失焦时恢复。权限读取期间不再预先禁用输入，
+  避免吞掉第一次点击，真实搜索请求仍等待权限结果。
+- 共享搜索框 hover / focus-within 已将 placeholder 与搜索图标同步提升到主文字色，
+  并沿用共享 hover 时长和缓动；Device track、Home、全屏搜索和 Plants 搜索共同生效。
+- `Find a device` 标题已右移 `23px`，与搜索框胶囊半径起点对齐；搜索框及结果列
+  保持原位置，并由专项断言锁定标题左内距。
+- Device track 搜索框的 hover / press 缩放已局部收窄至约
+  `1.015×1.009 / 1.038×1.026`，其他共享玻璃控件保持原比例。
+- 页面进入时不再自动聚焦，空输入保持次级灰 placeholder；只有主动点击才进入
+  输入态。共享搜索框的 hover / focus-within 文字提亮逻辑保持不变。
+- 审阅优化已完成：权限检查失败改为 Retry，不再 fail-open；显式拒绝隐藏侧栏；
+  电站按 Overview / Devices / Site details 权限落点；保留旧结果时显示加载环；
+  `isBelong` 改为三态；Unreported 使用独立中性动画；长字段单行省略；搜索框改为
+  `searchbox` 并增加视觉隐藏状态播报。修复 muted opacity 下连接柱动画未启动。
+- 验证通过：`npm run check`、`npm run test:file -- tests/verify-device-track.cjs`；
+  专项同时覆盖 stub 视觉、复制、电站跳转、`520px` 响应式、错误 Retry、显式权限
+  拒绝、权限失败 Retry、权限落点、加载环和三路清除。真实测试 API 只读搜索通过
+  `WATTDESK_DEVICE_TRACK_LIVE=1` 显式开启；生产 API、正式权限与设备写入仍未接入。
+- 共享 `verify-search` 在独立 `WATTDESK_DATA_SOURCE=stub` 服务通过；Plant Devices
+  专项已通过连接动画断言，但整套随后停在既有 Modal `willChange` 断言，需后续
+  单独校准，不能把该失败归因于 Device track 或连接图标。
+
+## 2026-12-03 Cell balance 加载态与危险按钮
+
+- `/cell-balance` 的 Ongoing / Finished 加载骨架改为与真实任务列表共用
+  `.cell-balance-group-content`。分组标题至骨架的间距恢复为固定 `4px`，不再因
+  loading 与数据态使用不同 DOM 层级而贴合。
+- `verify-cell-balance` 新增延迟 503 场景下的实际几何断言，并输出
+  `tests/output/cell-balance-loading.png`；本页网络不可达仍按原契约显示错误与
+  Retry，不改变数据失败处理。
+- 列表 `End` 与详情 `End task` 已统一为 Logout 危险确认同款共享
+  `danger-solid` 红底白字按钮，并移除 Cell balance 的本地浅红 `danger` 覆盖。
+
+## 2026-12-03 Cell balance 设备行任务创建
+
+- Battery 设备行新增 `Cell_balance_read + isBalanceBtnDisplay` 条件下的 Cell balance
+  图标入口，复用 Devices 的 `36px` 共享玻璃圆钮，并使用当前设备 `subSysId` 打开
+  新任务创建 Modal。
+- 新增 `pages/cell-balance/task-dialog.js`。弹窗支持多 BMS 簇切换、逐 Cell 选择、
+  当前簇全选 / 重置、BMU 行全选 / 重置、Adaptive 循环次数输入、加载骨架、错误
+  Retry、只读态和 `Cell_balance_set` 写权限门禁。
+- 创建弹窗最终与 Module balance plan Modal 同为 `760 × 680px`；Balance cycles
+  复用 Module balance 的纵向 `plants-device-field` 板式，`cycles` 单位置于输入框内
+  且数字左对齐，辅助文案隐藏。电芯列表卡最高 `600px`，下方与操作栏保留可见留白；
+  簇级和 BMU 行右侧的计数、`Select all`、`Reset` 使用同一三列网格右对齐。按钮
+  使用内容自适应灰色背景，摘要、簇 SN 和计数提升到 Labels/Secondary。
+- Module balance `Balance time` 同步收至 Cell balance 输入框同宽：`132 × 36px`，
+  `hours` 内嵌并保持数字左对齐。
+- 读取使用 `GET /balance/task/multi/cell/info/{subSysId}`；提交使用
+  `POST /balance/task/multi`。payload 仅为有选中 Cell 的簇生成
+  `{bcuSn,nestedBalanceList,targetCount}`，空簇跳过，无选择时禁止提交。
+- 成功提交清空选择并显示 `Cell balance task created`；stub 会将新任务写回当前页面
+  会话，测试 API 写操作仅通过 repository / route mock 覆盖，未修改共享测试设备。
+- 新增 `cell-balance-create.png` 与 `cell-balance-create-mobile-light.png` 回归截图；
+  `verify-plant-devices` 覆盖设备入口、2 个簇、6 个 BMU、24 节 Cell、全选 / 重置、
+  创建后任务中心刷新、420px 无横向溢出、权限与创建反馈，
+  `verify-cell-balance` 覆盖 repository endpoint 和 payload 契约。
+
+## 2026-12-03 Module balance 任务中心
+
+- `/module-balance` 已从 Coming soon 切换为真实页面，并登记到 Home route view。页面支持
+  Ongoing / Finished 可折叠分组、Mode / BMS SN / Balance time / Plant / Created /
+  Actions 或 Ended 同轴列表、模块详情和停止任务。
+- 新增 `services/adapters/module-balance.js`、`services/repositories/module-balance.js`：
+  列表读取 `POST /ops/autoBalancePlan/list`，详情读取
+  `GET /ops/autoBalancePlan/detail/{planId}`，结束使用
+  `GET /ops/autoBalancePlan/stop/{planId}`；权限读取
+  `Module_balance_read / Module_balance_set`。
+- 页面先校验 `view/battery_module_balance_page` / `Module_balance_read`，再请求任务
+  列表；权限接口失败时 fail-closed，不发出任务数据请求。
+- Battery 卡在 `Module_balance_read` 与 `canModuleBalance` 同时满足时显示共享
+  36px Module balance 操作；手动创建弹窗读取
+  `GET /ops/autoBalancePlan/module/info/{sn}`，并通过
+  `POST /ops/autoBalancePlan/multi/manual` 按簇提交 BMU 选择与小时数。
+- Battery 创建入口显式保留并使用 `productSn`；创建成功后任务中心按该 SN 过滤，
+  任务范围条可通过 `Show all` 恢复全局视图。BMU 当前 `isBalance` 状态在创建表中
+  独立显示，提交期间锁定时长和全部选择控件。
+- 创建弹窗默认 `1` 小时，每簇最多选择 2 个模块；选择第三个时淘汰该簇最早
+  选择项，至少选择一个模块才能提交。弹窗含 loading、空态、失败 Retry 和只读态。
+- 创建弹窗已按设置页字段排版收口：Balance time 标签在上、控件在下；选择说明
+  默认隐藏，创建动作按钮文案为 `Start balancing`；无模块选择时直接禁用，选中
+  第一个模块后立即启用。顶部页签仍保留 `Create plan`。
+  若校验文案出现必须保持单行，不能受 `132px` 时长字段宽度影响折行。选中行灰底
+  左右通开，Cluster SN 靠近 BMS 并加深，表内次级文字统一提高对比度，Voltage
+  表头与数值左缘对齐，滚动卡与底部操作栏分隔线之间保留约 `10px` 白位。
+- Ongoing 任务每 `30s`、Active 详情每 `10s` 静默刷新；页面隐藏时暂停，恢复可见时
+  立即校准。任务时间按各任务对应电站时区显示，解析失败显示 `--`。
+- `stop` 和 `multi/manual` 只有 truthy 响应才算成功；`null / false` 保持失败态。
+- 详情显示 plan 元数据和 `moduleBalanceDetailVoList` 中的 BMU 编号、SN、电压、
+  `isBalance`；结束任务经过共享危险确认，成功时静默刷新列表及已打开详情。
+- `stub` 提供确定性 Ongoing / Finished 样例；test 路由 mock 覆盖首轮 503 Retry、列表
+  payload、详情、停止调用、只读权限和响应式。自动化未操作真实测试设备。
+- Plan 列表 DTO 虽无逐条时区，页面会按每项 `plantId` 解析并缓存电站 IANA 时区；
+  解析失败显示 `--`，不得回退浏览器本地时区。生产 API、正式权限和真实设备控制
+  仍未授权。
+- 详情按最终批注收口：删除 BMS 副标题；六项 plan 属性改为单行六列系统式摘要；
+  保留列表 `plantId / plantName` 并验证点击电站名进入对应电站；模块状态图标与文案
+  固定左对齐；Ongoing `Balancing n/total` 改为线性进度条，Finished 使用
+  `Balanced n/total`，不再显示无含义蓝点。
+- 第二轮详情批注继续收口：Plant 链接默认使用主文字色；摘要左右内收 `20px`；Mode
+  复用列表胶囊；Modules 卡改为填满剩余高度，底部仅留 `22px` 后衔接操作栏。
+- 加载态骨架放入与真实列表相同的 group-content，标题与骨架之间保持 `4px`；延迟
+  接口专项验证已覆盖该间距并输出 `module-balance-loading.png`。
+- 摘要进一步改为固定 `20px` 间距左排列，Mode 胶囊按文字自适应宽度，并移除摘要
+  下分割线；无模块文案在卡头以下剩余区域上下左右居中。
+- 摘要最终采用上下对称 `16px` 内距与 `align-items:center`，六项标签和值整组垂直居中。
+- 列表 `End` 与详情 `End task` 已统一为 Logout 同款共享 `danger-solid` 红底白字按钮。
+- Ongoing 使用 `Balancing n/total`，Finished 使用 `Balanced n/total`；卡头复用
+  电压/状态列网格，并用 `Range` 读取电压可见字形左缘校准整组，状态文字与电压
+  字形对齐、同色，进度条紧邻文字右侧 `8px`。
+- 无模块数据时隐藏整个状态组，不再显示 `Balancing / Balanced 0/0`；有数据时标题、隐藏基准
+  与状态组固定同一 Grid 行。比例条收至 `44px`，右侧至少保留 `24px` 留白。
+- Module balance 首次 test 加载在网络中断或代理 502 时回退到明确标注的本地样例，
+  自动设置只读；已有真实列表后的刷新失败保留旧内容。专项测试覆盖该降级链路。
+- 降级提示已增加 `Reconnect`，可恢复真实列表和权限；End 写操作串行化，模块列表补齐
+  `list / listitem` 语义，长任务行使用 `content-visibility:auto` 减少离屏绘制。
+- Automatic plan 未返回 `createName` 时，Operator 固定显示 `System`；Manual plan
+  缺少操作者才显示 `--`。
+- Battery 的 Module balance 弹窗已补齐共享分段控件 `Create plan / Task history`。
+  历史视图首次切换时才请求任务，固定携带当前 Battery `productSn`，按 Ongoing /
+  Finished 分组，并可在同一弹窗内打开任务详情；详情提供 Back，`ACTIVE` 且具备
+  `Module_balance_set` 时显示 End。End 使用共享危险确认，写后刷新列表与已打开详情。
+- 历史列表、详情和操作栏复用共享 Scroll Feedback、Discussion Card、时间标签、
+  Button 与语义状态色；窄屏改为纵向任务行并保留内部滚动。切换到历史再返回创建时，
+  保留当前小时数和模块选择，不重建创建视图。
+- 分段轨道 `Create plan / Task history` 已改为与弹窗内容区同宽，两个选项等分轨道。
+  历史列表不再使用弹窗私有行样式，直接复用侧边栏任务中心的 `module-balance-*`
+  分组、Mode 胶囊、时间列、状态文案与 `danger-solid` End。弹窗内隐藏 Plant 列，
+  六列任务行收为五列并重新分配比例；侧边栏任务中心仍保留 Plant。
+- 任务详情仍保留在 `Task history` 视图内；详情打开时再次点击当前 `Task history`
+  会取消未完成的详情请求代际并返回任务列表。420×900 下弹窗保持完整入屏，列表
+  使用统一的两列卡片化任务行与内部滚动，无页面横向溢出。
+- 任务详情六项摘要左右各内收 `18px`，对应下方卡片倒角宽度；Balanced modules
+  卡取消左右留白并撑满内容区。滚动轨道改用共享 `railGutter:4`，从内容 viewport
+  外缘再向右 `4px` 起绘制，不再覆盖表格或任务行。历史列表移除底部空白，最后内容
+  直接贴到操作栏分割线。
+- 点击历史任务时，任务列表保持挂载直到详情请求返回，再一次性替换为详情；不再
+  经过空 DOM 或独立 loading 面，消除进入详情时的白色闪帧。延迟详情响应回归验证
+  请求期间 `.module-balance-task-row` 仍可见。
+- Cell balance 与 Module balance 的顶部切换已收口到共享
+  `.wd-segmented-control--dialog-tabs`：本体高 `36px`、全宽等分、上下 margin
+  `10 / 14px`；两者对话框均保持 `760 × 680px`。实测两处 tabs 的 dialog 相对位置、
+  宽高和 margin 完全一致。
+- 验证通过：`npm run check`、`npm run verify:module-balance`、
+  `npm run test:file -- tests/verify-plant-devices.cjs`、
+  `node tests/verify-routing.cjs`、`node tests/verify-build-config.cjs`、
+  `npm run build:site:public`、`npm run audit:assets` 与 `git diff --check`。
+
+### Module balance 待确认与后续
+
+- 任务时间已按 `plantId` 批量解析电站时区并缓存；解析失败显示 `--`，不再回退浏览器
+  本地时区。
+- 真实测试设备的 `module/info` / `multi/manual` 尚未执行；自动化通过 route mock
+  验证读取、payload、成功跳转与列表刷新，不得视为生产能力已接通。
+
+## 2026-12-02 Plants Overview Plant context 数据与布局
+
+- Plant context 在桌面统一保持四项同一行；`901–1450px` 的旧两行规则已移除，仅 `≤900px` 顺序展开。1402×1261 真实页面复核无横向溢出，四项 top 一致。
+- Plant context 的顶部距离保留页签 `16px / 14px` 与 viewport `8px` 的既有节奏，内容垂直居中。一次只留 `5px` 的试改已由用户明确撤回，当前不得继续靠近页签。
+- 状态与通信直接复用 Plants 列表的 `HEALTH_META / CONNECTION_META`、glyph 和语义色；当前中国测试站显示 `Attention / Partially online`，不再出现 `Plant ... / Comms ...` 第二套文案。
+- 天气与定位固定使用 `cloud-sun.svg` 和 `location-solid.svg` 实心图标。天气取真实 `weatherCurrent`，本地时间取 `runtime.now`。
+- 天气 glyph 已去掉 16px 下发碎的多根短射线，使用更完整的实心云日轮廓。live 本地时间按站点时区在每分钟边界原位更新，标签页重新可见时立即校准；不再停留为进入页面时的固定小时分钟。
+- `plant-timezone.js` 新增统一 `resolvePlantTimeZone()`：已知地址 / 国家优先校正错误接口时区，未知地点才回退 DTO。`live-detail.js` 将结果写回 `info / runtime / plant`，供 Overview、Statistics、Energy trend、Fault、Site details 和固件日期共同使用。
+- 当前中国测试 DTO 返回 `Africa/Accra`，已按地址校正为 `Asia/Shanghai`；真实 API 页面显示 `China · 11:19`（复核时刻）与 `15°C · Partly cloudy`。
+- 验证通过：`npm run check`、`verify-api-data-source`、`verify-plant-detail-overview`、
+  `verify-plant-detail-api`、`verify-plant-service-tickets`、`verify-service-ticket`
+  与 `verify-service-ticket-writes`。真实 API 专项使用可控时钟推进 60 秒，并延迟
+  权限请求验证按钮首帧占位与启用后尺寸不变。
+- `2026-12-02` 最终规则归档已完成：本次只更新规则文档，未改运行时代码、UI、资源或
+  测试。旧“中宽两行上下文、等高三卡、Fault / System log / Service tickets 内部滚动、
+  System log 占位 / 等宽字体、Plant `/logs|tickets` 占位、Service tickets 36px 卡头、
+  仅显示第一条 Ongoing、空态 `transform:none`”描述已从长期规则正文清理。
+  本次规则归档后 `npm run check` 与 `git diff --check` 通过。
+
+## 2026-12-02 Fault 真实历史与电站时间统一
+
+- Fault & warning Modal 在 test / live 模式已接入
+  `/plant/alarm/record/ongoing/list`、`/plant/alarm/record/complete/group` 与按需
+  `/plant/alarm/record/complete/month/list`。首次只取 Ongoing 和月份索引，展开月份
+  时才请求事件；系统筛选按当前 `subSysId` 同时作用于索引和月份请求。
+- 真实测试电站验证了约 2000 条 Closed 历史：首次只挂载当前展开月份的 2 条事件，
+  不再一次生成 2000 个隐藏按钮。接口失败显示错误和共享 Retry；重试后恢复真实数据。
+- `logType=3` 固定为 Fault，其他为 Warning；`alarmCode / startTime / endTime /
+  cause / solution` 已映射为页面 DTO。生产写操作、确认和清除仍未接入。
+- 所有绑定电站的可见时间统一使用电站 IANA 时区：Fault、Overview System log、
+  Energy trend、Site details、嵌入式 Service Ticket、设备固件日期和 Plants 列表绝对回退时间。共享
+  formatter 按 `timeZone` 缓存。
+- Energy trend 的自定义日期选择新增未来日期限制：未来日期格、下一月份按钮和
+  手动未来输入均不可用。Statistics 的 `Day / Month / Year` 周期控件同样以
+  电站当地日期封顶，顶部 Next、日期格、月份 / 年份选择和浮层翻页都不能进入未来。
+  Statistics 缓存键包含电站时区；站点时区保存后会清理旧详情与统计缓存。
+- Fault 系统筛选与月份加载增加请求代际 token；连续切换系统时，晚到的旧响应会被
+  丢弃，不会把旧 `subSysId` 的 Ongoing、月份索引或月份事件覆盖到当前列表。
+- 验证通过：`verify-api-data-source`、`verify-time`、`verify-fault-warning`、
+  `verify-statistics-periods`、独立 stub 下的 `verify-plant-detail-overview`，
+  以及当前 test 数据源下的 `verify-plant-detail-api`。
+- 2026-12-02 收尾回归：在独立 stub 预览服务器上完整运行 `npm test`，48 个套件
+  全部通过；`npm run check`、`npm run audit:assets` 与 `npm run build:site:public`
+  同步通过。stub 下 Following 行已补齐
+  `Open followed plant <名称>` 的可访问名称；仍按既定规则回退到 Plants 列表，
+  不伪造真实电站 ID。
+- Overview Service tickets 摘要卡改为展示全部 Ongoing，Closed-only 电站显示单行
+  `No ongoing service tickets`；专项 `verify-plant-service-tickets`、
+  `verify-plant-detail-overview` 与当前 test 数据源下的 `verify-plant-detail-api`
+  已重新通过。
+
+### 2026-12-02 Overview Operations 自适应与 Fault 直达
+
+- Operations 卡片打开路由弹窗改为原地叠加：已挂载 Overview 时不再重建图表、
+  Statistics 和设备轨，只有深链接首次进入才完整渲染。移动端浏览器中，点击至节点
+  插入实测 Fault 约 `59ms`、System log 约 `88ms`、Service tickets 约 `157ms`；
+  后台数据校验在弹层出现后继续执行。
+- System log 卡头同步压缩为 `20px`、卡头到正文 `6px`；日志行移除 `7px` 上内距
+  并改为 `18px` 行高。卡片不再创建内部滚动或滚动条，正文直接铺到卡片底边，
+  溢出时复用 Fault 卡的 `26px` 底部渐隐蒙版。`LIVE` 绿点改为 `1100ms` 单次
+  透明度心跳，opacity 在 `0–1` 之间平滑变化，不缩放、不回弹；减少动态效果时
+  保持静态。
+- Overview System log 将同一 `createTime` 与同一 `subSysId` 的记录合并，设备只
+  显示一次；消息中的 `•` 分段在右侧内容列各占一行，不压回时间列下方。Running /
+  Warning / Fault / Manual input 使用绿 / 橙 / 红 / 蓝的小状态标记。
+- System log 卡改为固定的黑色终端语境，填充复用 Current state 的 Solar /
+  Generating `#3A3A3A`，并叠加 `blur(18px) saturate(1.12)` 磨砂层；浅色与深色
+  站点主题下都保持同一材质。卡面阴影只保留内侧描边和高光，不向下遮住 Service
+  tickets。日志行使用固定时间列与右侧内容列，正文换行不会回到时间列下方。
+  首次载入与实时新增日志使用逐字显现效果，统一使用全站 SF Pro 通用字体和完整文本布局；实时
+  刷新每 `8s` 静默读取最新 8 条，仅数据变化时更新且只动画新增记录。Realtime
+  请求失败时保留最后成功内容。改版前实现和截图存档在
+  `Backups/WattDesk-overview-log-pre-terminal-20261202-145553/`。
+- Service tickets 取消只显示第一条 Ongoing 的限制，全部 Ongoing 进入摘要卡。
+  卡头使用 `20px + 6px`；1–2 条按内容增高，3 条以上再参与剩余高度分配。工单行
+  左右内距均为 `16px`、行间 `2px`；hover 灰面通栏且无圆角，`ONGOING` 保持橙色，
+  溢出时使用同一 `26px` 渐隐蒙版。空态卡与 Fault 空态同为 `80px`，标题顶部
+  `12px`、标题行 `20px`、到正文 `6px`；文案在剩余正文区域居中后再以
+  `transform:translateY(-6px)` 做光学上移。
+- Fault & warning 标题栏改为左侧标题、右侧 `{count} alerts`。Overview 活动行只显示
+  事件标题和代码徽章，删除行内系统名 / 类型说明；每行固定 `30px` 行高、上下内距
+  `0`、左右内距 `16px`，内容列 `row-gap:0`，相邻行直接相接。只有 1–2 条报错时
+  Fault 卡按内容收紧并在末行下保留 `10px`，空态保持 `80px`；3 条以上才参与剩余
+  高度分配，释放的高度交给 System log。
+- Fault hover / focus 灰面横向贯通卡片并在卡缘裁切，圆角保持 `0`；无告警行不再
+  产生 hover 灰底，圆形对号与文案的垂直中心重合。Overview 的 Service tickets
+  空态只保留文字、不加图标，并与 Fault 空态使用相同的 `80px` 高度。
+- Fault 卡取消内部滚动和滚动条。超过两条事件时由卡片高度裁切并以底部透明渐变
+  遮罩隐入背景；Operations 三卡使用内容权重布局，多条报错时 Fault 与 System log
+  大致均分剩余高度，Service tickets 保持紧凑，三卡仍固定 `8px` 间距。
+- 具体事件行点击后 URL 追加 `faultId`，Modal 直接选中对应详情；点击卡片背景或
+  标题进入列表，关闭后清除 `faultId` 并返回原 Overview。
+- `verify-fault-warning` 与 `verify-plant-detail-overview` 已更新并覆盖行距、通栏
+  hover、空态无 hover、遮罩、无滚动、三卡高度分配和 `faultId` 直达详情。
+- Service tickets 空态最终固定为布局居中后 `transform:translateY(-6px)`。此前的
+  `64px` 卡片、`transform:none` 与上移 `4px` / `10px` 都是已废弃中间态。
+
+### 收尾审计待优化 / 待确认
+
+- 跨电站混合列表的时区仍缺少稳定的单条记录字段：全局 Service Ticket 列表和
+  Cell balance 任务中心目前只能可靠使用传入的单一上下文时区；若要逐条显示不同
+  电站时区，需要先确认 `plantId → timezone` 的 DTO 或批量读取契约，不能按浏览器
+  时区猜算。
+- 生产 Statistics 的服务端聚合时区、跨月缓存、失败恢复、未来日期是否允许由
+  服务端拒绝，以及 Battery / Heater 的生产聚合口径仍待后端确认；前端已按电站当地
+  日期封顶，但不代表生产聚合已完成。
+- `verify-cell-balance` 在 stub 运行中仍会记录一个控制台 503 资源噪声，但页面断言
+  与流程通过；需要后续确认该请求是否应被完全移除或显式 mock，避免回归报告里出现
+  误导性的错误噪声。
+- 生产 API、正式权限、告警确认 / 清除、真实设备控制、真实标签写入和二进制导出
+  成功态仍未确认；测试接口通过不等于生产能力已接通。
+
+## 2026-12-02 Plant Service tickets route-backed Modal
+
+- 决定不在新工作区标签打开植物工单，而是在当前 Plants Overview 上打开
+  `1364×900` route-backed Modal；这样保留电站、设备、subsystem 和页面上下文，
+  也避免同时维护“全局工单页”和“电站工单页”两套交互。
+- `/plants/:id/tickets` 复用 `createServiceTicketPage()` 的卡片列表、详情、筛选、
+  回复、附件与测试接口；`fixedPlantId` 使 `POST /workOrder/list` 携带当前
+  `plantId`，默认状态为 Ongoing。列表卡点击在同一个 Modal 内进入详情，
+  `?ticketId=` 可从刷新、复制链接和浏览器后退恢复详情。
+- Overview Service tickets 卡保持“卡片容器进入列表，具体工单行进入详情”的两级
+  入口。关闭按钮、Escape、遮罩和 `Service ticket` 详情面包屑均可返回列表 /
+  Overview，并保留 `device / subsystem`。
+- Overview Service tickets 摘要卡展示全部 Ongoing 工单，Closed 不进入摘要；没有
+  Ongoing 时固定单行显示 `No ongoing service tickets`。空态卡与 Fault 空态同为
+  `80px`，标题顶部 `12px`、标题行 `20px`、标题到正文 `6px`，提示文字在剩余
+  正文区域内居中后再以 `transform:translateY(-6px)` 做光学上移。完整 Plant
+  Service tickets Modal 仍保留
+  Ongoing / Closed 状态筛选，并继续使用 `No service tickets yet` 作为自身零工单空态。
+- 默认 `Ongoing` 是入口预设，不视为用户应用了筛选。当前电站完全没有工单时显示
+  `No service tickets yet` 与电站无关联工单说明，并隐藏 `Clear filters`；只有
+  用户实际输入搜索或选择状态 / scope 后才显示筛选空态。
+- 筛选和搜索已改为静默刷新：当前卡片或空态在请求期间保持可见，响应返回后一次性
+  替换。专项用 MutationObserver 断言空态筛选过程中不出现 `service-card--loading`。
+- live 电站工单弹窗使用 Overview 已加载的 `serviceTickets` 摘要在首帧直接渲染
+  卡片或零工单空态，再静默读取完整列表；打开瞬间不出现骨架屏。
+- Modal 工具栏的 `New ticket` 从首帧即占位显示；live 权限未返回时保持禁用与
+  最终视觉重量，权限返回后原位启用。真实 API 专项通过延迟 `/permit/list/{userId}`
+  验证按钮 `offsetWidth / offsetHeight` 和工具栏位置不变。
+- Fault & warning 的 Overview 无告警态统一为更淡的 Quaternary 灰圆形对号，
+  图文间距 `8px`；live 卡补齐共享 `plant-overview-faults` 类，使图标 / 文案整组在正文中
+  水平、垂直居中并保留上移 `6px` 的光学修正。文案固定为单行
+  `No ongoing faults`，删除 `All monitored systems are normal`；文案使用与
+  `No ongoing service tickets` 相同的三级灰和 `Footnote/Regular`，图标使用更淡的
+  Quaternary 灰。
+- Fault Modal 默认只自动选中第一条 Ongoing。没有 Ongoing 时不选中 Closed，
+  所有月份保持折叠，右侧详情区上下居中提示暂无 Ongoing；已有 Closed 月份索引时
+  不再追加错误的列表空态。详情说明在
+  `No active fault or warning is currently ongoing.` 后强制换行，第二行从
+  `Open a closed month to inspect its history.` 开始。
+- Fault 月份展开改为局部更新：不重建月份列表，事件用 DocumentFragment 批量挂载，
+  屏外行由 `content-visibility:auto` 跳过绘制；大月份展开使用透明度与短位移，
+  收起同时动画高度、顶部边线、透明度和短位移，前半段保持内容可见，统一使用
+  compact disclosure `280ms` / `cubic-bezier(.4,0,.2,1)`，确保卡片背景与内容
+  同步收回。
+  月份在 pointerenter `80ms`、pointerdown 或 focus 时预取，加载期间不显示
+  Loading 文案；详情
+  占位标题提升为共享 `Title3/Emphasized`，并按共享占位规则居中后上移 `20px`。
+- Service tickets Overview 卡删除 `linked` 计数且不添加加号；电站工单弹窗工具栏
+  最右增加 36px 玻璃新增按钮，新标签打开 `/service/new?plantId=...&plantName=...`
+  并预选当前电站。新增按钮使用 `26px` 图标盒承载内缩加号，使可见笔画接近标题栏
+  关闭 X 的 `14px` 视觉尺寸。
+- 共享 Modal 的自动聚焦只在可见候选中选择目标；嵌入式 Service tickets 则显式
+  聚焦当前列表或详情滚动视口，避免隐藏的 `New ticket` 抢先获得焦点导致 Escape
+  失效。
+- 验证通过：`verify-plant-service-tickets.cjs` 覆盖卡片面进列表、工单行进详情、
+  `ticketId` 路由、Escape 返回和刷新恢复；Fault & warning、Service Ticket 与
+  Routing 专项在独立 stub 端口回归通过。
+
+## 2026-12-02 System log route-backed Modal
+
+- Plants Overview 的 `System log` 卡现在保留 Overview 并打开
+  `/plants/:id/logs` route-backed Modal；不再进入占位子页。Modal 使用 `1364px`
+  最大宽度与 `900px` 最大高度，并复用共享 Modal、Glass、Select、搜索、滚动和
+  Button。
+- Overview 卡的 8 条摘要与 Modal 共用 `POST /plant/log/page` DTO；Modal 首帧先
+  显示摘要，再静默读取 `size=50` 第一页。系统、分类、搜索与分页均会重新请求，
+  失败显示 Retry。
+- `type=0` 手动日志可在同一 Modal 内打开详情，URL 增加 `?logId=`；刷新恢复详情，
+  `Back to logs` 移除 `logId`。详情先回退到列表记录，再读取
+  `GET /plant/log/manual/{logId}`，兼容测试接口返回 `null`。
+- 工具栏已按通用宽度收紧系统 / 分类筛选，搜索框与右侧新增按钮组成动作组；日期
+  筛选改为共享单日日期浮窗并按电站时区生成 `startTime`。系统菜单按最长名称
+  自适应宽度，分类菜单完整显示全部类别；三个筛选有值时 hover 显示清除 X。
+  列表时间单行、类型 / 系统 / 消息提升到 `14px / 20px`、删除 Source 列，分页
+  居中且直接编辑 `Page [N] of M`，不再显示独立 Go to；列表底部分页与编辑操作栏
+  都复用 Add device 的共享 `68px` 操作区与按钮上下约 `16px` 留白。自动日志消息
+  使用 `pre-wrap` 保留 API 换行，同时继续对长行自动折行。
+- 新建日志视图会隐藏列表工具栏和重复页面标题，保留玻璃 `Back to logs`、
+  自适应系统菜单与大尺寸 Service Ticket 风格编辑卡；标题输入位于卡片顶部并
+  衔接正文。Cancel / Create 居中固定在底部，操作栏复用 Add device 的共享
+  `68px` 高度与按钮上下约 `16px` 留白；分隔线横贯弹窗左右边缘，编辑区无横向
+  滚动，返回按钮阴影不被裁切。新建时单设备电站自动选中唯一系统，多设备电站
+  继续要求手动选择。
+- 手动日志现在列表内展示标题和正文，超长折叠并提供 `Show full text`，点击整行
+  原地展开，不再进入次级详情。行 hover 显示 36px 玻璃更多按钮，支持 Edit /
+  Delete；标题与左侧内容顶部对齐并压缩标题 / 正文间距。PUT / DELETE 只经 stub
+  与 payload 验证。分类图标统一 18px 槽位，Running 改为运行符号；系统未选择时
+  错误贴在选择器旁并同步红色状态。未保存草稿通过共享 Modal close hook 和页面级
+  guard 弹出 Stay / Discard。
+- DTO 已保留类型、作者、附件和详情可用性；API 类型 `0 / 1 / 2 / 3` 映射为
+  Manual input / Running / Warning / Fault。所有可见时间继续使用电站时区。
+- 工作区 URL 同步新增 `logId` 的移除规则，避免从详情返回列表后地址栏残留旧详情。
+- 新增仅以 stub 自动化验证，没有修改共享测试数据；正式新增权限、附件、提及、
+  编辑和删除仍待确认。
+- 验证通过：`verify-plant-system-log.cjs` 覆盖 fixture DTO、Overview 入口、
+  系统 / 分类 / 具体日期 / 搜索、分页与页码编辑、手动详情、新增日志、`logId`
+  刷新恢复、返回列表、Escape 与 520px 响应式；`verify-routing.cjs` 通过。
+
+## 2026-12-01 Fault & warning route-backed Modal
+
+- Overview 的 `Fault & warning` 卡不再替换成整页，而是在保留的 Overview 上使用共享
+  `createModalDialog()` 打开 route-backed Modal。URL 仍为 `/plants/:id/faults`，
+  刷新恢复弹窗；关闭按钮、Escape 和遮罩返回同一 Overview，并保留
+  `device / subsystem`。
+- 桌面弹窗宽 `1364px`、高最多 `900px`，左右内距 `22px`，内部双栏仍为最大
+  `1320px`。详情卡右缘和底部留白与关闭按钮一致；左侧列表填满弹窗底部，并通过
+  `14px` 底部渐隐进入 Glass Surface 高光，不再露出硬切内容或制造整列空带。
+- 列表和详情滚动轨道使用共享 `railGutter:4` 放入外侧槽位；`fault-warning`
+  专项已覆盖弹窗语义、刷新恢复、Escape 关闭、重复打开防重、右侧/底部几何、
+  左侧高光遮罩、系统筛选、月份折叠、详情和窄屏堆叠。
+
+## 2026-12-01 Devices Sub-master 长 Model 换行
+
+- 移除 Sub-master Model 的强制单行规则。长 Model 现在在所属六列网格列内自然
+  换行，父网格行随内容增高，不再覆盖相邻 Hardware version。
+- 真实测试电站用 `Energy Block Sub-Master BMS GEN3 2.0` 验证：值占 3 行，
+  文字右缘停在 Hardware version 列左侧，Sub-master 与 Batteries 的列对齐不变。
+- `verify-plant-devices.cjs` 新增长 Model 的计算样式、实际行高和文字 Range
+  边界断言，防止重新引入 `nowrap` 溢出。
+
+## 2026-12-01 日终规则归档说明
+
+- **归档依据**：仅使用当前可访问对话、当前工作树 `git status / git diff`、运行
+  代码、专项测试和已落盘文档。无法访问的其他并行对话不补写、不推断。
+- **工作区与路由**：标签身份按规范页面位置 `pathForRoute()` 判定，Plants 列表
+  单例；同一电站的 Overview / Devices / Site details / 设置 / 不同 `subsystem`
+  分别保留。刷新恢复以 URL 为最高优先级，重复页面去重并合并活动快照；临时 Home
+  在导航成功后关闭。详细规则见
+  [ROUTING.md](./ROUTING.md) 与 [COMPONENTS.md](./COMPONENTS.md)。
+- **Plants 产品模型**：设备轨按实际产品实例生成，Inverter、每台 Battery、每台
+  Heater 分别持有唯一 `subSysId`；URL 同步 `device / subsystem`，统计、趋势与
+  Cell 条件均按当前产品收窄。Devices 与 Overview 共用电站级顺序，不再按设备类型
+  二次分组；排序通过完整 `{subSysId, sorted}` 提交，成功后保留当前 DOM 并同步
+  详情缓存 / Overview，失败恢复旧顺序。
+- **Energy trend 最终状态**：保留真实线上指标分组和完整读数，Inverter 使用
+  Metrics 卡片，Battery / Heater 使用扁平顺序列表，Battery Cell 使用独立电芯
+  模式；最终包括设备号、Balance status、多簇 `bcuSn`、Realtime 快照、密集数据
+  采样、请求取消、失败清理、完整全屏拆分、共享时间轴与 hover 索引。控制行不显示
+  可见标题；系统控件在左，随后 `Cells / Metrics`，日期、导出与全屏在右。
+- **Energy trend 视觉与动效**：主图上下留白约 `7 / 8px`，缩放条 `top:8px`，时间
+  标签 `top:14px`；Fault 只显示固定 `28px` 高度的事件条，无标题和灰底，无事件不
+  占位；手柄无黑色外圈。全屏进入保留轻缩放 / 模糊，退出先恢复真实 grid，再用
+  `120–160ms` 快照原地淡出，不缩小、不位移、不逐帧 blur。
+- **全幅分隔线**：Energy trend 与 Statistics 两条线均为 authored
+  `border-top:1px solid`，桌面左右各外扩 `32px`、窄屏 `16px`、移动端全屏
+  `18px`。原 `2px` border 保留为透明布局轨，避免正文移动；颜色使用统一不透明
+  `--plant-overview-separator-color`，避免渐变背景造成视觉粗细不同。DPR 1.5
+  下实际 used value 为 `0.666667 CSS px = 1 physical px`。
+- **Statistics**：Battery / Heater 使用线上统计能力、固定高度和透明表面。
+  Battery 主值与说明统一为 `18/590` 与 `12/400`，环保图标使用用户提供的
+  coal / CO2 / tree 几何；Heater 的 Today / Total 标题与各自圆环顶部对齐，指标
+  使用内容宽度轨道。Inverter 月 / 年 Grid 区分 Purchase / Injection，Combined
+  为 3 条线 + 2 组柱共 5 项；失败刷新保留旧图并显示 Retry。
+- **共享交互**：宽浮窗由 `registerPanel()` 根据实际宽度与圆角自动向外偏移，
+  页面不得重复固定偏移；图表节点、readout 和采样路径统一复用
+  `components/chart-primitives.js`；设备拖动使用列表内绝对源卡、占位符和
+  `280ms` FLIP。拖动开始时缓存卡片集合与中线，普通帧只写 `transform`；松手
+  动画结束前保持源卡绝对定位、拖动态和占位符；行分割线常驻绘制并通过共享
+  `wd-edge-opacity` 过渡。不得使用逐帧 DOM 重排、全卡布局读取或 fixed 祖先坐标。
+- **Plants 细节最终值**：Company 列默认隐藏，刷新和 live 回包不得自动显示；
+  Devices 的 Inverter / Heater Check code 默认显示四位明文；Sub-master 长
+  Model 在自身网格列内换行；Energy trend 的 Tag Add / Edit 统一为 `640px`
+  共享窄版。
+- **明确淘汰**：Energy trend 的假分段、隐藏折线、可见标题 / 来源行、独立
+  Inverter 式 Battery/Heater 图例、固定 `340px` 读数、`+N more selected`、
+  半透明分隔线、Fault 标题 / 灰底 / 动态高度、
+  同类设备类别聚合、按类型排序和设备拖动逐帧重排均不得恢复。同日新增废弃项还包括：
+  设备排序成功后的整页重建 / 立即重读回滚、松手前提前退出拖动态、拖动每帧查询
+  DOM、`fixed` 拖拽坐标和依赖兄弟关系绘制分割线。
+- **未决边界**：生产 API、正式权限、真实设备控制、真实标签写入和二进制导出
+  成功态仍不可宣称完成；Energy trend 内的 Cell / Module balance 细粒度能力仍暂缓，
+  独立任务中心按各自页面 README 接入。测试 API 与 route mock 的完成度不得写成生产能力。
+- **文档落点**：长期入口在 `AGENTS.md`；视觉与共享参数在
+  `DESIGN-SYSTEM.md`；组件 API 在 `COMPONENTS.md`；Energy trend 唯一契约在
+  `ENERGY-TREND.md`；页面细节在 Plants README；用户确认和防回归分别记录在
+  `USER-REQUIREMENTS.md` 与 `LESSONS-LEARNED.md`。
+
+## 2026-12-01 工作区标签页面身份与刷新去重
+
+- 工作区标签已改为按 `pathForRoute()` 的规范页面位置识别。Plants 列表只保留一个；
+  同一电站的 Overview、Devices、Site details、设置和不同 `subsystem` 按其不同
+  页面 URL 分别保留，不再只按 `plantId` 合并。
+- 已有 Home 时点击 `Add` 只激活原 Home；没有 Home 时才创建临时 Home。临时 Home
+  导航到已有标签后会关闭，避免切过去后仍留下多余的 Home。
+- `openRoute()` 与 `openRouteInNewTab()` 命中已有页面时直接激活并显示轻量
+  `Already open` 提示；带业务参数的入口会在激活已有 Plants 后继续应用新筛选。
+- 同名但不同页面的 tab 显示 `Overview / Devices / Site details` 等上下文；页面
+  后缀优先保留，基础标题过长时中间省略。
+- Site details、Service Ticket 编辑和回复草稿已接入 `onBeforeSelect` /
+  `onBeforeClose` dirty 拦截；`Stay` 保持当前标签、内容和焦点，`Discard` 后才
+  执行切换或关闭。
+- 工作区恢复与持久化都会按规范页面位置去重；保留第一个槽位，若活动项是重复项，
+  则把其最新路由参数和页面快照合并进保留项，并重映射活动 ID。当前 URL 的
+  `device / subsystem / section` 优先写回匹配标签，不再因保存竞态多建同类标签。
+- `verify-routing`、`verify-workspace-persistence`、`verify-workspace-tabs`、
+  `verify-workspace-tab-guard`、
+  `verify-workspace-live-persistence`、`verify-home` 与 `verify-plants-filters`
+  已覆盖 Home 单实例、列表单例、重复页去重、参数复用、临时 Home 关闭、
+  同电站不同页面并存、上下文标题、未保存拦截和刷新恢复。
+
+## 2026-12-01 Energy trend 线上补对
+
+- 重新核对线上 `PowerOverviewChart.vue`、`ChartsHeaderNew.vue`、
+  `useNewStatistic.ts`、`TagModal.vue` 与 `powerStation.ts`。真实测试 API 已确认
+  Battery 响应会同时返回 `maxVoltage / minVoltage / maxTemperature /
+  minTemperature` 及对应 `*DeviceNo`，设备号示例为 `C1-M1-C19`。
+- 修复 adapter 丢弃设备号与对象值的问题：稳定序列现在保留
+  `deviceNumbers`，兼容数值数组、`*DeviceNo` 配对数组和
+  `{value, deviceNo}` 对象；主图与全屏拆分图读数均在数值后显示设备号，
+  设备号数组不再成为独立折线。
+- Battery / Heater 的线上可见图例名称已补齐，包括 `SOC(%)`、`CCL(A)`、
+  `DCL(A)`、`Max. Cell(V)(ID)`、`Min. Cell(V)(ID)`、`Power(W)`、
+  `Total Charged(kWh)`、`Total Discharged(kWh)`、`Heating Power(W)`、
+  `EMS Target Power(W)` 等；未知字段仍回退接口 `legendName`。Battery / Heater
+  同时使用线上语义色区分不同指标，深色模式继续通过 luminance clamp 保持可读。
+- 修复删除当前趋势标签后的状态：立即恢复应用标签前的指标集合并重新查询，
+  不再出现标签已取消选中但图表仍停在已删方案的错位。
+- 图表交互与性能进一步收口：Metrics 未改指标就关闭时不再重复请求；关闭菜单后
+  的待执行指标查询仍会完成，周期 / 系统 / Retry 等新请求会取消旧查询。超过
+  24 条曲线时改用一次 group 揭示动画，避免几十至上百个独立裁剪动画同时运行。
+- 趋势刷新失败时会清理旧 SVG、读数 Glass Surface、Fault / 换机层、Cell 实时
+  快照和拆分卡，隐藏旧 Balance 轨并禁用导出；时间格式化器按站点时区缓存，
+  避免 hover 每帧重复创建 `Intl.DateTimeFormat`。
+- 继续保留用户已确认的本地差异：Cell 默认仅 `Cell voltage + Cluster SOC`、
+  单簇不显示簇选择、全屏拆分共享时间轴、浮窗视觉与动效、权限控制暂缓。
+- 趋势读数指标名以当前前端实现为准，统一使用
+  `--plant-overview-ink-secondary` 次级灰 `12/510`，不继承各条折线的语义色。
+- 验证通过：`npm run check`、`verify-energy-trend-line-layout`、
+  `verify-energy-trend-loading`、`verify-energy-trend-api` 与完整
+  `verify-plant-detail-overview`。真实 API 专项验证了 Battery 极值设备号、
+  Battery / Heater 线上名称与语义色、标签 payload、Cell 请求与 Cell 导出。
+  完整页面专项同时覆盖 420px 响应式；趋势容器的 `16px` scrollWidth 仅来自
+  设计要求的左右全幅分隔线画布外扩，页面本身仍无横向滚动。
+
+## 2026-12-01 Plants Company 列默认隐藏
+
+- Plants 的 Company 列恢复为默认隐藏；`Columns` 菜单中仍可临时显示。live
+  数据成功加载后不得再自动把它重新显示，手动显隐仍只保留在当前页面实例。
+- 页面内 `Refresh plants` 的默认列重置也保持 Company 隐藏；搜索、收藏与手动
+  显示 Company 后的会话行为不变。
+- `verify-plants-filters.cjs` 覆盖初始隐藏、手动显示 / 再隐藏和刷新恢复隐藏；
+  live API 专项先通过 Columns 显示 Company，再验证公司数据补取。
+
+## 2026-12-01 Cell / Cluster / Statistics 收尾
+
+- Energy trend 绘制层新增自适应采样：主图与拆分图按图表像素宽度生成最多
+  `96–1200` 个显示点，bucket 保留每段首尾、局部 min/max 与 null 断线；原始
+  数据仍供 hover、浮窗和导出。时间轴按实际宽度自动调整为时钟最多 6 个、多日
+  最多 5 个标签并避免重叠。Realtime 轮询不再重播折线动画，辅助请求仅阻塞
+  `320ms`，并移除 Fault 图层重复渲染；hover 更新与 ResizeObserver 均按 rAF
+  合并。新增 `verify:chart-primitives` 与真实 API 点密度断言。
+- Balance 浮窗取消 CSS 默认 `bottom` 首帧，改为 `visibility:hidden` 测量最终
+  尺寸和位置后再显示，修复偶发“先出现在上方再跳到下方”的闪烁。
+- Balance Function 已移除 `CELL / FROM / TO` 表头，开始/结束时间合并为与
+  Fault & warning 一致的单一范围文本。
+- 固定读数关闭按钮改为 `20px` 圆形共享玻璃控件，内部 X 收为 `10px`；
+  `pointerdown` 捕获会跳过读数内部交互，避免关闭点击被图表重新固定。
+- Cell chart 新增 `Balance status` 类别，接入 `POST /tsd/bat/cell/balance`；
+  状态轨以 64px 独立区域显示在主图上方，不带左侧标题，只用离散水平线段表示
+  连续均衡区间，不连接成 0/1 折线。Cell 导出改为
+  `BATTERY_MODULE + bmuSns`。
+- Cell 电压读数已按最新参照图重建：顶部为时间与 Cluster SOC，正文为模块卡，
+  每卡包含 Module Voltage、可选 Module balance 状态和两列全部 24 节 Cell。
+  均衡电芯不再单独列出，只在原 Cell 行使用柔和红色底高亮；多模块时卡片按
+  模块数使用 `520 / 620 / 720px` 宽度；模块大卡取消全部外描边和边缘光影，
+  仅保留背景与底部 `7px` 圆角。独立 Cell 小矩形按两列均分，中缝约 `10px`、
+  纵向无 gap，并恢复各自底边；均衡态四角统一 `5px` 圆角。Balance 状态悬浮改为
+  `max-content`、最大宽 `440px`、body 最大高 `285px` 的 `Balance Function`
+  表格，底部贴近状态矩形顶部上方约 `8px` 并内部滚动，层级高于控制按钮。
+- Battery 多簇选择收进左侧 `System / Cell` 分段控件：默认加载未过滤的 System，
+  文字右侧小三角打开共享菜单，选项为 `System / Cluster #1 / Cluster #2...`；
+  选中簇后触发按钮显示该簇名，普通时序和 Battery 导出携带 `bcuSn`，重新选择
+  System 时清空 `bcuSn`。菜单已改用共享 `menu-list + 36px menu-row`，不再出现
+  大块内边距或行间空档，选中项使用共享圆形对勾；菜单已移除会关闭
+  `_autoOutside` 的 `offsetX:0`，左缘按 30px 圆角正确外移。Cell 模式选择簇后，
+  Cell 与 Cell balance 请求使用同一簇。System/Cluster caret 和菜单已按线上
+  收紧为仅 `clusters.length > 1`；单簇 Battery 不再显示无效 Cluster 选项。
+- Cell + Realtime 新增最新电芯快照，显示模块电压、模块均衡状态与全部电芯值，
+  并随轮询原位更新。
+- Inverter Month / Year 的 Grid 改为 Purchase / Injection 双方向柱；Combined
+  使用 3 条折线 + 2 组 Grid 柱，图例与读数共 5 项。
+- Inverter Statistics 的周期请求失败保留上一次成功图表，并显示
+  `Update failed · Retry`。
+- 新增共享 `components/chart-primitives.js`，统一 SVG 节点和静态图表 readout
+  构造与采样路径；`energy-trend.js` 与 `statistics-charts.js` 已复用。
+- 验证通过：`npm run check`、`verify-energy-trend-line-layout`、
+  `verify-energy-trend-loading`、`verify:energy-trend-api`、
+  `verify-statistics-periods`、`verify-device-statistics`、
+  `verify-plant-detail-api`。权限控制按用户要求暂缓。
+
+## 2026-12-01 Energy trend 全屏退出与导出状态
+
+- 全屏退出改为视觉快照交叉淡出：先复制当前全屏画面，再把真实 section 立即恢复
+  到原 grid 占位；快照在 `120–160ms` 内原地淡出，不再缩小或位移。不再对全屏
+  大画布逐帧 blur、非等比压缩或等动画结束才切换布局。用户已确认该方案通过；
+  专项锁定退出快照 `transform: none`，防止重新引入缩小效果。
+- 导出请求期间通过高特异性蓝色 busy 样式覆盖 disabled Quaternary 灰，下载图标、
+  旋转环和按钮文字统一使用 `Accents/Blue`，opacity 保持 `1`。
+
+## 2026-12-01 Energy trend / Statistics 全幅分隔线
+
+- Energy trend 与 Statistics 顶部线统一为 `1px`，桌面用伪元素左右各外扩
+  `32px`，窄屏各 `16px`，移动端全屏 `18px`；当前 1693px 窗口中两条线都从
+  x=278 贯穿到 x=1673，实际跨度 `1395px`。
+- 线条改用 `--plant-overview-separator-color` 的不透明主题色，当前深色约为
+  `rgb(67,67,68)`。不再直接叠 `--plant-overview-line` 的半透明色，避免页面的
+  纵向渐变背景让上方线显得更亮、更粗。
+- 原 `2px` border 保留为透明盒模型占位，可见线由 `top:-2px` 的绝对伪元素绘制；
+  这样减半线宽时不会让 Statistics 内容上移，也不会产生第二条实线。可见线改用
+  `border-top:1px solid`，当前 DPR 1.5 下浏览器实际吸附为 `0.666667 CSS px`，
+  即两条线都只占 1 个物理像素。
+- 浏览器专项锁定两条线高度相同、颜色相同、两端都到达内容面板边缘；图表和
+  Statistics 的布局尺寸不变。
+
+## 2026-12-01 Energy trend 多序列曲线布局
+
+- Energy trend 不再为每条曲线单独计算 0–100% 高度。曲线先按单位共享缩放；
+  近似重合的组按顺序分配对称 lane，并压缩振幅。Inverter、Battery、Heater、
+  Cell 共用 `layoutTrendSeries()`。
+- 曲线改用平滑 cubic path，null 断线；浮窗、拆分图和导出保持原始值。24 节
+  Cell voltage 各有独立 center，密集组使用约 `.34` 的 lane span 与克制的振幅。
+- 新增 `verify-energy-trend-line-layout.cjs` 覆盖四类设备、同组共享 scale、
+  重合分组、24 节 Cell lane 与平滑路径。
+
+## 2026-12-01 Battery / Heater Statistics
+
+- Overview 的 Battery / Heater 统计已按线上模块补齐。Battery 通过
+  `GET /tsd/bat/statistic/{subSysId}` 显示 Total charged、Total discharged、
+  Recent 30 days trend、Coal saved、CO2 emission avoided 与 Trees saved；Heater
+  通过 `GET /tsd/wattmate/statistic/{subSysId}` 显示 Today / Total 的 Solar
+  energy、Grid energy 以及两个 Consumption ratio 环。
+- 新增 `pages/plants/device-statistics.js`，统一设备统计的标题、透明分隔、固定高度、
+  loading / error / Retry 和内部四组布局。Battery / Heater 不再使用旧的 5 项
+  `plant-overview-device-stats` 独立布局。按最新批注，统计区保持全站透明表面：
+  Battery 改为严格 1:1 双列，左半区为“两行总充放电 / 右侧趋势”，右半区横排三项
+  icon 在上的环保数据；趋势末点用独立 HTML 正圆保持 `1px` 描边。Heater 的 Today /
+  Total 拆成左右两个独立透明区块，每组各自拥有圆环和三列数据。Firmware、Model、Running
+  status、Heating power、Systems 等非统计信息已删除。
+- Statistics 高度固定且按内容分层：Inverter 保持 `>1320px / 224px`、
+  `901–1320px / 300px`；Battery / Heater 统一降为 `>1320px / 160px`、
+  `901–1320px / 220px`，并压缩统计标题与内容留白，释放出的高度交给 Energy trend；
+  `≤900px` 进入顺序流。
+- Battery / Heater 的最终排版已收口：Battery 主值与环保值统一为 `18px / 590`，
+  全部说明标签统一为 `12px / 400`；中缝 `36px`、数据到趋势 `16px`、环保列表左内距
+  `28px`。三项环保图标改为用户提供的 coal / CO2 / tree 面状几何，并通过主题色遮罩渲染。
+  Heater 的圆环到文字块为 `36px`，文字内部间距收至 `2px`；三项指标改用内容宽度轨道并
+  均匀分布，消除等宽单元格内的隐形空白，Today / Total 标题顶部与圆环顶部对齐。
+  Inverter Statistics 未改动。
+- 测试电站的 Battery 子系统已用真实只读响应验证：
+  `totalCharge / totalDischarge / totalChargeTrend / dioxide / trees / carbons`；
+  Heater 测试电站返回 `threePhase24H*Power` 与 `threePhaseTotal*Power`，Wh 在
+  adapter 中换算为 kWh。统计请求按当前实际产品 `subSysId` 发出，并在页面内缓存
+  30 秒。
+- 验证：`npm run check`、`verify-device-statistics.cjs`、
+  `verify-api-data-source.cjs`、`verify-plant-detail-api.cjs`；真实测试站 Battery
+  与 Heater 页面分别在桌面固定为 `160px`、内部无溢出，页面无控制台错误。
+
+## 2026-12-01 工作区 live 标签刷新恢复
+
+- 修复 live 电站标签在刷新时被误删：工作区恢复先读取已保存的稳定 ID 与标题，不再因为
+  `resolvePlantName()` 在冷启动阶段尚未完成而判定标签无效。
+- `plantsPage.plantTitle()` 同时读取详情缓存，后台详情返回后仍原位更新标题；不再把当前 URL
+  重建成新的 `route-N`。
+- 新增 `verify-workspace-live-persistence.cjs`：使用真实测试电站打开两个详情标签后刷新，
+  校验全部标签、顺序、标题、活动标签和 ID 保持不变。
+
+## 2026-12-01 Devices 产品排序
+
+- 线上设备页使用 `vuedraggable`，仅 `.handle` 可拖动；结束后将完整
+  `deviceSubList` 映射为 `{subSysId, sorted}` 并调用 `PUT /plant/subSys/sort`。
+- 本地 Devices 已在产品图片左侧加入共享实心六点手柄，支持鼠标 / 触屏指针拖动
+  与键盘 `Alt + ↑ / ↓`。排序 UI 先完成连续落位，接口成功后保留当前 DOM 顺序
+  并同步详情缓存 / Overview，不再触发整页重建或用可能滞后的列表响应回滚；
+  失败才恢复原顺序并显示 API 错误。
+- 拖动性能已改为列表内绝对定位源卡 + `translate3d()` 跟随指针，原位由同高占位符占住；
+  只有跨过卡片中线才移动占位符，避免 pointermove 逐帧重排含产品图和展开表格的
+  完整卡片。
+- 排序动画已加入 FLIP：占位符跨过卡片中线时，邻居卡片使用共享 `280ms`
+  content-grow 缓动从旧位置移动到新位置，透明度从 `.72` 经 `.94` 回到 `1`；
+  源卡松手后先平滑吸附到占位槽位，再提交排序。手柄同步下移，垂直中心与产品图
+  中心对齐。
+- 修复松手落位不连续：此前 `is-reordering` 在主卡 `220ms` 落位动画开始前就被移除，
+  源卡回到文档流并与占位符同时占高，导致卡片看似先跳到底部、关联设备也被推动。
+  现在源卡和占位符保持到动画结束，完成替换后才退出拖动态。
+- 修复拖动时设备行分割线闪断：原规则使用 `.plants-device-card + .plants-device-card`
+  绘制边界，占位符插入后相邻关系变化会让多条线瞬间消失或出现。现在卡片常驻
+  上下边界 pseudo，首行和占位符邻接状态仅用共享 `wd-edge-opacity` 做 `220ms`
+  透明度过渡；浮动的源卡不携带移动分割线。
+- 拖动主循环已移除逐帧 DOM 查询和全卡布局读取：开始时缓存卡片集合与中线，
+  `pointermove` 只写源卡 transform；跨过中线时才测量一次旧 / 新位置并启动 FLIP。
+  首个移动事件也只调度一次 rAF。真实 6 设备快速多级拖动采样中，拖动阶段无新增
+  long task，无重复同步更新。
+- 修复 fixed 卡片在 transform 祖先中重复计算坐标导致的右下跳：拖动源卡改为
+  list 内 absolute，松手动画首尾 left 相同、只改变 top。源卡和占位符改用不透明
+  主面板背景，重叠时不再透出下方卡片。
+- Overview 产品轨与 Devices 共用后端返回顺序，不再按 Inverter / Battery / Heater
+  类型二次分组。stub 模式也使用同一产品数组保存本地顺序，便于验证列表与详情一致。
+- 测试环境真实排序请求未执行；浏览器 live 回归通过 route mock 校验 `PUT`
+  方法、完整 `subSysId` 集合与连续索引，stub 回归校验指针 / 键盘换位和 Overview
+  顺序同步。
+
+## 2026-12-01 宽浮窗对齐后外扩一个圆角
+
+- 规则已经收口到共享 `registerPanel()`：普通 `start / end` 面板先对齐 trigger
+  对应边缘，实际宽度大于 trigger 时读取面板 CSS 圆角并自动向对应外侧偏移该半径。
+- 日期、历史、通知、设备更多和账户等宽浮窗不再逐页写固定偏移；统一由共享层
+  计算，并由视口 `12px` 安全边距限制。
+- 显式 `offsetX`、`alignRight`、`alignAnchor` 或既有特殊定位仍作为覆盖值保留，
+  避免改变已经确认的个别布局。
+
+## 2026-12-01 Energy trend 拆分布局与浮窗收口
+
+- 全屏拆分网格改为数量自适应：1 张跨满宽，2 张等宽均分，奇数最后一张跨整行；
+  容器按可用高度等分行高，卡片去掉固定 `300px` / 基础 `244px` 高度并默认等高，
+  最后一行撑满到全屏可用底边。
+- 拆分浮窗内容改为只更新内部 body，保留共享 `.wd-glass-material`；宿主增加
+  与 `.wd-glass` 匹配特异性的 `isolation:auto`。修复 hover 后浮窗变透明的问题。
+- 移除拆分卡 hover / focus-within 的边框变色，避免黑边；主图与拆分图数据折线
+  统一使用 `1.6px` 非缩放描边。
+- 全屏浮窗增加避让策略：在图表 / 拆分卡内垂直居中，根据曲线走向选择十字线
+  左侧或右侧，但保持在数据点旁；主图和多指标拆分卡 `10–12px`、单指标拆分卡
+  `6px` 安全间距，不吸底也不漂到外缘。
+- Battery / Heater 的 Metrics 已切换为约 `340px` 的扁平单列浮窗，不渲染组头、
+  组图标或分图入口；指标顺序按线上接口图例，已知字段沿用线上前端名称，未知
+  字段回退接口名称。折线读数为无分组单列并保持相同顺序，但宽度独立使用
+  `max-content`、最小 `220px`、最大 `280px`，不再固定 340px；Inverter 的四列
+  分组模式未改动。
+- 修复首屏默认指标不一致：`defaultShow` 已成为菜单勾选，但首次结果中的其余
+  序列此前仍会直接进入 `currentSeries`。现在首次渲染前按已选字段过滤，默认
+  6 条 Battery 折线与菜单勾选一致。
+- 修复长标签快速切换时偶发折成两行：标签文字盒现在强制 `nowrap`，在胶囊宽度
+  动画期间由内部文字按钮自行收缩和裁切；不再依赖共享玻璃宿主的 `overflow`，
+  因此取消选中、快速连续点击或编辑图标显隐时都保持单行。
+- Battery Metrics 采用混合行布局：SOC、SOH、Power、Voltage difference、
+  Fault & Warnings 等重要 / 独立项保持整行，相邻的 CCL / DCL、Max / Min
+  Cell、Current / Voltage、Max / Min Temp、Total Charged / Discharged 等
+  两两等宽排列。接口顺序不变，Heater 仍全部单列。
+- Battery 已接入线上 `dataType=2` Cell chart：系统选择显示 `(Cell)` 条件，
+  通过 `POST /tsd/bat/cell` 读取模块内 24 节电芯、模块电压、模块均衡和簇 SOC。
+  `Cells` 菜单支持四类数据开关和最多 3 个模块选择，默认显示 Cell voltage +
+  Cluster SOC；Cell 模式隐藏普通 Tags，读数使用无分组多列布局。真实测试 API
+  已验证 `bmuSns` 请求、系统名称、25 条默认曲线和标签隐藏。
+- Energy trend 的系统控件已移到 Metrics 后方左侧。两个条件时使用共享
+  `System / Cell` segmented control，三条件及以上使用共享 Select；两者宽度按
+  内容自适应，右侧日期与操作组独立对齐。
+- 左侧动作组最终顺序为系统切换在前、`Cells / Metrics` 在后；切换保留原
+  segmented control DOM，指标按钮使用 `280ms` 宽度与文字过渡。Cell 菜单的数据
+  类别和模块按钮统一样式，模块为三列且只保留最后点击的三个。
+- Energy trend 多系统 Select 已改为共享 `13px / 510 / 18px` compact 字体，
+  弹层左缘与 trigger 对齐，宽度受内容与共享最小值控制。浮窗定位规则已整理为
+  `start / end / outside / center / match-width` 五类语义，继续由共享 Popover
+  的布局尺寸测量和视口夹取执行。
+- Plants Overview live 设备轨已按产品实例重构：真实测试电站显示 1 台 Inverter
+  和 5 台独立 Battery，而不是 1 个 Battery 类目。产品按钮携带唯一 `subsystem`，
+  切换后 URL、统计、Energy trend 和 Cell chart 均针对当前产品；每个 Battery
+  内部只有自己的 System/Cell。刷新深链接可恢复同一产品，缓存原位刷新通过。
+- 修复 Cell / 普通趋势空态停在上方的问题：图表现在显式占用主绘图网格行，
+  不再因 Tags 隐藏而落入 `auto` 行。空态位置统一由 `24px` 安全内距和
+  `20px` 图表中心补偿控制；拆分图复用同一 padding、垂直偏移归零。
+- 本次验证覆盖单卡满宽、双卡等宽等高、共享玻璃材质、宿主 `isolation:auto`、
+  hover 边框不变、浮窗不与竖线重合、折线宽度、Battery / Heater 窄浮窗、
+  单列无分组、线上顺序、默认序列过滤、Battery 配对行、长标签动画中间帧和
+  Cell chart；Plants Overview 与 Energy trend API 专项通过。
+
+## 2026-11-30 日终规则归档说明
+
+- **归档依据**：本摘要只基于当前可访问对话、当前工作树 `git status / git diff`、
+  运行代码、专项测试和已落盘文档。无法访问的并行对话未补写、未推断。
+- **今日最终规则落点**：`AGENTS.md` 维护入口与长期执行规则；
+  `DESIGN-SYSTEM.md` 维护共享视觉 / 动效；`docs/ENERGY-TREND.md` 是 Energy trend
+  唯一功能契约；Plants README 维护页面行为；本文件维护最终状态；
+  `docs/USER-REQUIREMENTS.md` 与 `docs/LESSONS-LEARNED.md` 分别记录用户明确要求
+  和防回归根因。
+- **被今日最终规则覆盖的中间态**：Energy trend 读数不再是 1/2/3 列或限制首屏，
+  而是 1–4 列并完整显示全部值；Fault 轨道不再随泳道增高，而是固定 `28px` 内变细；
+  拆分图不再是普通页常驻卡片，而是只存在于全屏；空数据不再统一显示 Retry，
+  成功空态和全部指标清空使用 Reset，真实请求失败才使用 Retry。
+- **当前未决边界**：生产 API、正式权限、真实设备控制、真实标签写入和二进制导出
+  成功态仍未授权或仍以 mock 验证；不得把测试 API、fixture、UI 预览或线上只读源码
+  描述为生产能力。详情见 [API 接入计划](./API-INTEGRATION-PLAN.md) 与
+  [Energy trend 功能契约](./ENERGY-TREND.md)。
+- **本轮性质**：只整理和更新规则文档，不修改功能、UI、资源或测试代码。历史
+  `CHANGELOG.md` 条目保留过程值，若与当前最终规则冲突，以本索引指向的规范与
+  当前状态为准。
+
+## 2026-11-30 Energy trend 批注收口
+
+- 删除可见的 `Energy trend` 标题和标题旁参数标签行。控制行最左改为
+  `Metrics`，左侧使用折线图图标，右侧增加下箭头，不再显示 `Metrics · N`。
+- 导出 / 下载与全屏图标按原始 SVG 内边距分别校准，使用 `20px / 13px`
+  图形盒保持光学尺寸一致。
+- 新增标签入口改用纯加号。标签胶囊与新增按钮默认复用共享玻璃，按钮间距为
+  `8px`；选中态改用共享 `.wd-button--gray-solid` 灰色实底，文字和设置图标
+  固定白色，编辑入口使用 `16px` 简洁实心设置图标。再次点击选中标签会取消
+  选择并恢复套用标签前的指标；标签滚动容器上下各预留 `16px`，避免阴影裁切。
+  标签选中、取消、改名和编辑入口显隐造成的宽度变化使用共享内容生长动效。
+- Energy trend 未选中标签和新增按钮文字使用共享 `--wd-label-secondary`，与
+  当前未选中的 `Overview / Devices / Site details` 页签文字一致；选中标签继续
+  使用灰实底白字。
+- 修复标签切换抖动：不再重建标签列表或重挂玻璃材质，原节点只更新选中态、
+  `aria-pressed` 与编辑按钮；趋势 reload 在标签已加载时保留现有 DOM。宽度变化
+  继续使用共享 280ms 动画，并对同节点快速连点做动画续接。标签宿主禁用共享
+  玻璃 hover/press 缩放，避免点击时叠加“变长再收缩”。
+- 标签新增按钮已与标签胶囊统一为 `28px` 高，并保持 `8px` 间距。
+- `Metrics` 菜单已按线上截图恢复为桌面四列、同排卡片等高；直接指标占整行，
+  PV / Genset / Grid(Meter) / Backup Load / Inverter AC 的相数据保留原始
+  label 与等宽子行，Battery 成对项和 Grid Load / Grid-Tied Inverter 三相项
+  继续作为无标题子组显示。组顺序为 PV、Genset、Grid(Meter)、Backup Load、
+  Status、Battery、Inverter AC、Grid Load、Grid-Tied Inverter。
+- 指标 alias、单位和颜色已复制线上 `defaultInverterLegends.ts` 到
+  `pages/plants/trend-field-meta.js`；图表和 Tooltip 使用原字段颜色。菜单行
+  不再显示行首色点或单位；选中态现复用页面页签的
+  `--wd-fill-primary / --wd-label-primary / 1px --wd-label-quaternary`，
+  覆盖旧的 `#606060` 深灰底白字。
+- `Clear / Select all` 已改为共享中性玻璃按钮；Metrics viewport 隐藏原生滚动条，
+  只保留一个共享滚动轨道。对应 8 个分组图标已从线上 `wdi-icons` 原样复制到
+  `home-assets/plants/trend/` 并登记来源。
+- Genset、PV、Battery 与 Grid-Tied Inverter 的可见性继续按机型过滤。单电池
+  标题为 `Battery` 并移除重复 Power 行；`tsdType=7/12` 双电池拆为
+  `Battery #1 / Battery #2`。同一字段在两张电池卡中重复出现时，所有可见行
+  同步选中状态。
+- 修复复合设备电站的趋势“空白加载”问题：错误面板此前从未挂入绘图区，导致
+  `data-trend-state=error` 时只留下空白。现在错误面板和 Retry 始终可见；
+  `700ms` 后显示可读加载文案；Fault / 换机辅助请求最多阻塞主图 `1200ms`，
+  超时后先提交主折线，辅助标记晚到只更新绝对叠加层。真实预览电站从约 12 秒
+  无反馈缩短到约 3 秒内出图。
+- Metrics 菜单宽度最终收紧到 `1150px`，浮窗从 Metrics 触发点向右展开后按共享 `offsetX:-30` 左移一个圆角距离并落在工作区内。卡片已去描边、底色提高到 `5.5%` 中性墨，`Clear / Select all` 左缘与首卡内容线对齐。组头图标、组标题和子组标签改用 portal
+  外部也可用的 `Labels/Secondary` token；子组标签 `11px / 590`，选项
+  `13px / 510`，当前真实设备的全部标签与 `Power / Voltage / Current` 均无省略。
+  接口 `groupName` 现优先于本地字段映射，修复 `Inverter Frequency` 被错放进
+  Inverter AC 的问题。`dgLight=0` 时 Genset 已隐藏，单电池
+  `bat2PowerTotal` 已更名为 Battery Total Power 并排在首行。
+- Tag Add / Edit 弹窗已改用共享 Modal 标题和字段体系：说明副标题删除，Edit
+  标题图标改为编辑铅笔，Add 使用加号；共享 `40px` 底托内的 Tag 专用 glyph
+  收为 `18px` 并新增几何回归。两种弹窗宽度现统一为共享窄版 `640px`，
+  窄视口以 `calc(100vw - 40px)` 收边。Tag name 为外置标签 + `36px` Adaptive
+  输入面且打开时不再自动聚焦。选择卡片复用 Metrics 的无描边卡片、图标、字号、
+  选中态与机型过滤；正文左右 `22px` 且底部无额外留白。滚动组件新增共享
+  `railGutter` 外槽 API，Tag 传 `4` 后由默认 `10px` lane 自动计算
+  `right:-14px`；Tag 选择区同时恢复共享顶部 / 底部回弹。选择区按真实卡片行高
+  只展示最多两整行，第三行起滚动，
+  底部不再露出半卡或额外空白；弹窗卡片按自身内容高度贴合，不再被同排较高卡
+  拉伸出一整块空白灰面。
+  Edit 的 Delete 已移到标题栏关闭按钮前，底部 Cancel / Save 整体居中。
+- Plants Devices 的 Inverter / Heater `Check code` 直接显示设备真实四位值；
+  Add / Replace 校验和 Inverter settings 门禁数据源不变。
+- Energy trend 的标签整颗胶囊现为一次点击命中区，解决只点中内部文字才切换的
+  问题。时间范围条 `4/8px` 高度与圆角变化改用共享 `360ms` ease-in-out。
+  日期选择器日历底部增加 `10px` 净距。
+- 图表读数改为当前 WattDesk 静态 Glass Surface：不追指针 Y，按 Metrics 卡片
+  分组并保持组序和组内字段顺序。列数按数据量自适应为 1–4 列，同组过长时可
+  跨列续排并重复组头，完整列出所有选中值，不再显示 `+N more selected`。
+  浮窗优先位于图表上方并横向限制在绘图区内，
+  避免左侧裁切和遮挡十字线；高度上限为视口可用高度。主折线透明度统一为 `.72`；
+  深色模式将线上字段语义色转换为最低亮度 `0.64` 的 oklch 显示色并使用 `.82`
+  不透明度，避免发灰且让深蓝色保持可见；浅色模式保留原色和 `.72` 不透明度，
+  交点色点继续使用完整原色维持识别。
+  名称使用共享 `--plant-overview-ink-secondary` 灰阶 `12/510` 并保持单行完整显示。时间使用
+  `YYYY/MM/DD HH:mm:ss`，竖线改为 `1px` 主文字色实线并用 SVG `hidden` 属性
+  正确显隐；交点按非等比缩放补偿 `ellipse rx / ry`，屏幕保持正圆，色点 8px、
+  无阴影、仅 1px 细描边。周期按钮按完整日 / 月 / 年显示，前后切换改用日历
+  单位；时间轴首尾绑定查询边界并显示精确秒。设备换机图标移到绘图区垂直中心。
+- 刷新加载布局已稳定：标签行从首帧预留，高 `30px`；时间轴与坐标轴在
+  `ready` 前保留网格占位但隐藏，不再先出现一条会移动的缩放条。主时序、
+  Fault 和换机数据合并后才首次提交图表；Fault 事件条改为绝对叠加层，不再通过
+  画布行高或图表网格行切换，因此显示时画布、图表、缩放条、标签和 Statistics
+  的位置保持不变。
+- 详情缓存命中后的后台校验已改为原位更新：Overview 的 Plant context 原位替换，
+  Statistics 仅在日 / 月 / 年数据 revision 变化时更新内部图表；Energy trend
+  保持当前挂载。只有 Plant 身份、名称或设备结构变化时才重建 Overview，避免
+  Energy trend 与 Statistics 同时先消失再出现。
+- Energy trend 时间缩放条已复用 Inverter settings SOC 范围条：24px 命中区、
+  4/8px 轨道、16px 玻璃双端手柄、点击最近端点、连续拖动、SOC 式键盘步进和
+  跟随 Glass 时间浮窗；选中区间改为中性灰而非蓝色。
+- 导出 / 下载图标改为 `20px`，全屏图标改为 `13px`，修正两份原始 SVG 的视觉
+  尺寸差；绘图区下移 `7px`，图表框上下留白约 `7 / 8px`；缩放条下移 `8px`，
+  时间标签位于 `top:14px`，缩放条到时间约 `5px`，并验证 Fault 显隐两种布局
+  一致。标签行保留 `4px` 下外边距，胶囊及新增按钮间距为 `8px`。
+- Energy trend 的 Fault 叠加删除标题、空态文案、灰色底板和内描边，仅保留铺满
+  趋势宽度的红 / 橙事件区间条；重叠报错自动切换泳道并向下展开，不重叠事件复用
+  空余行，同一时刻的零时长报错也逐条占独立泳道；容器固定 `28px`，泳道增加时只把
+  事件条变细并均分行距，仍绝对覆盖、不参与布局；无可见
+  事件时整个叠加层隐藏。事件浮窗的左侧字段名与右侧值统一使用主文字色，通过
+  `placement:"above"` 放在线图上方；打开时清除折线读数、十字线和固定状态，
+  悬停事件条期间 pointermove 不会重新打开读数。
+- Energy trend 空数据动作已从 Retry 改为 Reset：接口成功但当前范围无读数，
+  或用户清空全部指标时，Reset 都恢复电站时区 Today、清空缩放与当前标签、
+  恢复设备默认指标并重新查询；真实接口失败仍保留 Retry。
+- Energy trend 分图交互已收口：点击任意分组分图入口会同时进入全屏并创建卡片。
+  主图与全部有数据的拆分卡共享唯一时间轴和 hover 时间索引，任一图触发读数时
+  所有对应图表同步显示十字线、交点和组内浮窗。时间轴与首排卡片增加净距；
+  拆分卡放大 / 关闭图标增至 `15px`，组指标浮窗上限收紧到 `500px`；Fault 区域
+  固定 `28px`，单泳道最大 `14px`，多泳道只缩小事件条高度并继续复用 Status 泳道。
+- Energy trend 全屏进入约 `200ms` 轻缩放与 `7px` 模糊；退出采用 `120–160ms`
+  快照原地交叉淡出，真实布局先恢复，快照不再缩小或位移。全屏状态、图标和
+  无障碍属性即时更新，焦点在快照清除后恢复；减少动态效果模式直接切换。
+- Energy trend 拆分状态已限制在全屏生命周期内：普通 Overview 不显示常驻拆分卡；
+  分图入口直接进入全屏；退出全屏时清空分组、放大状态和拆分浮层，恢复单主图。
+- Energy trend Fault 多泳道最终改为固定高度容器：区域始终 `28px`，泳道增加时条高
+  自动压缩，Status 拆分卡同样处理；不再因报错数量增加而扩大图表区域。
+- 时间缩放手柄 focus-visible 不再显示黑色外圈，焦点反馈继续由玻璃态、4 / 8px
+  轨道和时间浮窗承担。
+- 修复全屏进入 / 退出时按钮玻璃底消失：原实现用 `replaceChildren()` 切换图标，
+  同时删除了共享 `.wd-glass-material`；现在仅替换图标 glyph，专项在进入和退出后
+  都断言材质层仍存在。
+- Statistics 零值显示已收口：Savings 四项金额全零时不产生实心最大值端点；
+  Current state 对绝对值小于 `0.05` 的功率显示 `0.0 kW`，不再出现 `−0.0 kW`。
+  专项新增全零 Savings 和负微小 Current state 数据场景。
+- Statistics Today 周期触发区 hover / focus 时不再绘制内部灰色胶囊底，只保留外层
+  36px 共享玻璃与文字 / 图标颜色变化；专项新增背景透明断言并在真实预览标签复核。
+- 本次仍为 local-only；已刷新真实用户内嵌浏览器标签验证 Fault 选中态、空故障
+  折叠、时间轴留白与手柄 focus 态，页面无控制台错误和横向溢出。
+- 验证通过：`npm run check`、`verify-plant-detail-overview.cjs`、
+  `verify-energy-trend-loading.cjs`、`verify-live-overview-cache.cjs`、
+  `verify-components.cjs`、
+  `npm run verify:energy-trend-api`、`verify-api-client.cjs`、
+  `npm run build:site:public`、`npm run audit:assets`。未推送、未部署、
+  未访问正式 API。
+
+## 2026-11-26–27 日终规则归档
+
+- **归档依据**：本次只使用当前可访问对话、当前工作树 `git status / git diff`、运行代码、专项测试和已落盘文档。没有直接访问到的并行对话不补写、不推断；2026-11-26 与 2026-11-27 主题由本节最终规则摘录和各自契约文档共同承接。本轮仅更新规则文档，不修改功能、UI、资源或测试。
+- **归档覆盖**：最终规则以 [USER-REQUIREMENTS.md](./USER-REQUIREMENTS.md) 顶部的 `2026-11-26–27` 总索引为入口，覆盖线上版对照、共享字段 / 弹窗 / 按钮、账户、认证、测试 API、Plants / Devices、Home、Energy trend、Cell balance、Fault & warning、通知中心、Service Ticket、Site details 与 Statistics / Self-powered；详细页面契约继续由 `ENERGY-TREND.md`、`FAULT-WARNING.md`、`SITE-DETAILS.md`、`COMPONENTS.md` 和对应页面 README 承载，不在本文件复制第二套参数。
+- **2026-11-26 共享基础最终规则**：Adaptive 字段、Adaptive Select、设置式 `.wd-dialog-actions`、Primary / `danger-solid` 的 `.48` disabled 与浅色浮起阴影、普通弹窗图标体系是长期共享规则。Devices / Site details 只能声明业务布局，不得复制第二套字段、按钮材质或操作栏。
+- **2026-11-26 Plants / Site details 最终规则**：测试会话与列表快照跨刷新保留，首次无缓存才用表格骨架；Overview / Devices / Plant info / Operations 逐项接测试接口。Site details 六类选择器、Address、Grid price、标题字段、地图分区模糊、主题交叉淡变和玻璃定位点以 `SITE-DETAILS.md` 为准；旧 `form` 变体、双 URL 地图、无玻璃定位点等不得恢复。
+- **线上与 API 边界**：按线上版优化必须先读 `ONLINE-PARITY-AUDIT.md`，并以只读 `Source online/desk-v4` 的页面、组件、API 与 DTO 为参考。默认数据源仍是 `stub`，已登记测试 API 使用精确方法 / 路径白名单；production 只允许用户明确执行 API-10，源码、fixture 与本地实现都不构成正式环境授权。
+- **认证与账户最终规则**：认证路由、测试 API、密码规则、验证码、法律内容、个人 / 专业注册、账户资料、头像上传、修改密码和 Logout 使用单一认证状态机与共享组件；公开认证请求使用 `skipBootstrap:true / retryAuth:false`，登录只保存 Token，不保存密码。扫码登录已移出产品范围；production 账户修改和真实密码重置未执行。
+- **测试会话最终规则**：Token 与数据源以 `localStorage` 为主，仅在 localhost / 127.0.0.1 镜像到同源 Cookie；普通刷新、改代码后刷新和同一浏览器新标签继续沿用会话，不得重复登录。仅本地允许 `/dev/api-session` 使用 `.env.local` 凭据恢复；退出、切换样例或鉴权失效同步清理两处，正式域名不提供该入口。
+- **Home / Plants / Devices 最终规则**：Home Following 读取真实 focus 收藏，站点状态使用真实计数；Plants 收藏组优先且组内按 `Last update` 降序，保留 Company 树 / 列，`?` 只显示单一问号控件、不带 info 图标。列表刷新先恢复最近成功数据再校验，不能整页 Loading 或跳变。Devices 管理操作按测试 API 流程执行，有效 SN 自动带入设备名和 Check code，错误紧贴字段并进入共享 invalid；Inverter settings 保持本地配置预览但按钮必须打开设置页面。
+- **Fault & warning 最终规则**：Overview 与 route-backed Modal 共用事件 DTO 和 `fault-code-badge.js`。Overview 的 `{count} alerts` 固定在标题栏右侧，活动行仅显示标题与代码徽章，每行固定 `30px` 行高、上下内距为 `0`、左右内距 `16px`、内容列 `row-gap:0`，相邻行直接相接，不再显示系统名 / 类型。0 条保持 `80px` 空态；1–2 条按内容高度收紧并在末行下保留 `10px`，不得贴底，3 条以上才与 System log 分配剩余高度。hover / focus 灰面横向贯通卡片并保持直角，空态无 hover。Fault 卡不使用滚动条，超出时使用底部渐变遮罩。具体事件行通过 `faultId` 直接进入详情，卡片背景进入列表。徽章统一只保留类型图标与四位代码，不显示 `F/W`。
+- **Fault & warning Modal 最终规则**：从 Overview 卡打开 route-backed Modal，底层 Overview 和范围页签不卸载；URL 为 `/plants/:id/faults` 并保留 `device / subsystem`，刷新恢复弹窗，关闭 / Esc / 遮罩返回同一 Overview。弹窗使用共享 `createModalDialog()`，宽 `1364px`、高最多 `900px`，左右内容内距 `22px`；详情右缘和底部对齐关闭按钮，左侧列表填满底部并在最后 `14px` 渐隐入 Glass 高光。默认 `All systems`；Ongoing 在前，Closed 按月份倒序且默认折叠。月份箭头折叠朝右、展开朝下；Closed / Corrective measures 使用实心对勾。标题与摘要共享一条连续 `2px` 强调线；详情字段图标与标签同色且首次渲染即使用不透明遮罩；Ongoing 用与 Fault / Warning 一致的红色 / 橙色三柱活动图标，Closed 只显示文字；`Not ended` 与字段标签同层级，真实 Ended 时间使用主文字色。
+- **Fault 交互规则**：方向键只遍历可见事件和月份按钮，折叠事件不能获得焦点；筛选后若自动选中 Closed 事件，必须展开其月份。`≤900px` 选择事件后滚动详情到可视区，减少动态效果时直接定位。列表设备 / 时间图标、详情字段图标不得依赖刷新后才修正。
+- **Fault 时区规则**：共享 `time.js` 已支持 `timeZone`；Fault 页经 `plant-timezone.js` 解析电站时区：已知地址 / 国家优先校正错误接口时区，未知地点才回退 live `info.timezone / runtime.timezone`；stub 从地址国家派生。解析结果统一用于列表、详情、同日范围和月份 key，浏览器时区不得影响 Fault 文案。
+- **样例数据**：`p25` 当前为 5 条 Ongoing + 5 条 Closed、4 个月份、3 个系统；新增 Ongoing 用于实际验证 Overview 滚动，不得再恢复“最多两条”截断。
+- **数据边界**：stub 模式 Overview 与 Fault Modal 使用本地样例；test / live 模式已读取测试后端 Ongoing、Closed 月份索引和按需月份详情。正式 API、告警确认 / 清除、设备控制和持久化仍未授权。完整契约见 [FAULT-WARNING.md](./FAULT-WARNING.md)。
+- **今日统一交互规则**：再次确认 primary / `danger-solid` disabled 使用 `.48` 透明度，并完全退出 hover / focus 的提亮、缩放与玻璃状态；浅色可用态保留 `4px / 10px / .18` 抬升投影和 `.08` contact shadow。所有同类按钮必须复用共享实现，页面不得通过局部 class 或容器补第二套。
+- **Site details 今日最终规则**：资料卡左右独立堆叠；地图使用单一次请求的分区渐进模糊、主题交叉淡变和首次入场控制；图片使用单图满宽 / 多图两列瀑布、`440px` 上限、hover-only 右侧留白轨道、共享无边框图片预览、危险删除和顶部 toast；Owner / Visitor / 图片与 Manage access 的测试接口边界以 [SITE-DETAILS.md](./SITE-DETAILS.md) 为准。Manage access 每行直接显示接口 `permission.icon`，位于圆角行内文字左侧。
+- **Service Ticket 今日最终规则**：真实测试读写和写后静默刷新；图片附件在当前页使用共享图片预览，左右和上下方向键都循环切换，document capture 监听在关闭时移除；安全纯文本 / PDF 新页打开，Office / ZIP / HTML / 未知二进制下载。列表加载使用 `service-card` profile，按真实卡片 `18px` 内距、标题 / 摘要 / 分隔线 / Footer 坐标绘制，禁止通用 `text` 从卡片 `0,0` 覆盖。完整行为见 [Service Ticket README](../design-preview/src/pages/service-ticket/README.md)。
+- **共享滚动最终规则**：`createScrollFeedback()` 必须给所有 viewport 添加 `.wd-scroll-feedback-viewport` 并使用 `overscroll-behavior:contain`；`elastic:false` 只关闭 pull / 回弹，不能关闭滚动链隔离。固定编辑器滚轮先消费内部文本，文本仍在可滚动范围内时外层详情不得移动。
+- **今日新增真实页面模块**：通知中心、Energy trend 与 Cell balance 不再使用 Coming soon 或假数据描述。Energy trend 只按 [ENERGY-TREND.md](./ENERGY-TREND.md) 执行真实多序列、指标多选、日期、读数和缩放；Cell balance 只按页面 README 执行同一列模板的 Ongoing / Finished 可折叠分组、无表头透明行、`1180px` 居中内容区、权限、详情和状态写入边界；通知中心按共享浮层、固定高度列表、已读层级和边界回弹执行。
+- **今日废弃并禁止恢复**：Energy trend 的 `All / Default / Battery / Frequency` 假切换、隐藏全部折线与占位文案；Site details 的双 URL 地图、径向遮罩、旧 `75% / 34%` 定位和 `clip-path` 圆角裁切；Plant picture 的 `360px` 上限、预览序号 / 关闭按钮 / 底部卡片、整卡 Replace / Remove；通知列表只接轨道不接边界回弹、未读角标 hover 时数字变黑、`Mark all as read` 使用局部蓝字；Manage access 只使用默认锁图标；Fault 代码徽章恢复 `F/W` 字母。
+- **归档一致性修正**：继续清理入口规则、架构、项目地图、顶栏标签规范、Plants / Service Ticket README 中残留的 Energy trend 假分段 / 隐藏折线、Operations 全部占位、Service Ticket 仅本地样例或仍处 Coming soon、通知中心等待重做、`/plants/:id` 仅占位和“权限 / 上传 / 写入全未接入”等旧描述；最终实现与专题规格优先，日期历史只用于追溯。
+- **仍未确认的生产边界**：生产 API、正式权限、告警确认 / 清除、设备控制与持久化未授权；Owner、Service Ticket、Cell balance 写操作自动化仍以 mock 为主；Energy trend 标签写入与二进制导出成功态仍以 mock 验证；图片 OSS 只完成测试环境链路，不能写成生产能力。
+- **规则落点**：`AGENTS.md` 负责入口、会话、通用 Operations 例外和卡片规则；`DESIGN-SYSTEM.md` 负责共享视觉与滚动原则；`USER-REQUIREMENTS.md` 和 `LESSONS-LEARNED.md` 分别记录最终用户要求与防回归根因；`COMPONENTS.md` 记录共享 API、`service-card` 骨架和滚动 viewport 契约；`FAULT-WARNING.md` 记录唯一页面与 DTO 契约；Plants / Service Ticket README 记录页面级实现契约；`CHANGELOG.md` 保留本次纯文档归档记录。
+- **验证证据**：本轮规则归档随后已由 Energy trend 功能收口覆盖。`npm run check` 已通过（179 个 JavaScript 文件；165 个运行 JS/CSS 文件通过标准检查）；Energy trend、API client、Home、共享组件、构建与资产审计按各自章节记录。Fault & warning、Service Ticket、Cell balance、认证与 API 的其他既有边界仍以各自专项为准。
+- **归档期未决回归**：`verify-service-ticket.cjs` 当前稳定停在 `Editing must not move the reply card`，说明进入本人回复原位编辑时卡片或作者行的几何仍有跳动；该项已记录为待修复，不得用“专项已通过”表述覆盖。`verify-service-card-skeleton.cjs`、`verify-site-picture-gallery.cjs`、`verify-components.cjs` 已在本次文档整理前通过；归档本身没有修改运行代码。
+
+## 2026-11-27 Energy trend 线上功能本地化（历史实现，视觉交互以 2026-11-30 为准）
+
+- 线上入口定位为 `views/plant_v4/components/power-overview/PowerOverviewChart.vue`，
+  配合 `ChartsHeaderNew.vue`、`useNewStatistic.ts`、`useInverterDefaultLegends.ts`
+  与 `DateTimePicker.vue`。本地新增 `pages/plants/energy-trend.js`，保留 Overview
+  的连续画布、顶部 `1px` 全幅分隔线、`0.6px` 网格、共享玻璃控件与语义图表色，
+  不复制线上 Vue 布局。
+- 新增 `services/adapters/trend.js` 与 Plants repository 读取方法。只读接口为
+  `GET /tsd/condition/list`、`GET /seq/chart/config/legend/list`、
+  `POST /plant/subSys/tsd/list`；三条精确路径已加入本地测试代理白名单。
+- 逆变器当前返回 `{time, [field]: values}`，电池返回
+  `{xaxis, yaxis:[{...}]}`。adapter 统一为 `times / series`，页面只消费稳定
+  DTO；测试电站逆变器 24 小时约 289 点，电池约 287 点。
+- `Energy trend` 已移除占位文案和 `All / Default / Battery / Frequency`
+  假切换。默认指标来自接口 `defaultShow`，支持同类型子系统选择、指标多选、
+  Today / 自定义时间、前后周期、hover / focus 读数、键盘检查、横向拖动缩放与
+  Reset；首次加载使用共享 chart skeleton，更新保留旧图。当前最终状态进一步明确：
+  成功空态和清空全部指标使用 Reset 恢复默认，只有真实请求失败使用 Retry。
+- 2026-11-27 批注收口：删除系统名 / 时区来源行和 `sr-only` 读数状态句；标题旁
+  恢复当前参数色点与标签。`Metrics` 改为线上 `ChartsHeaderNew.vue` 的分组卡片
+  结构，包含组图标、选中实底行和 `Clear / Select all`。绘图区底部恢复可拖动
+  缩放条及左右键盘手柄；hover 读数后来已改为当前 WattDesk 静态 Glass Surface，
+  旧灰色 `e-tooltip` 视觉不再有效。
+- 本轮补齐线上完整交互：12 个时间预设与 `Realtime` 每 `4000ms` 轮询；点击图表
+  可固定读数；标题行增加导出与全屏；标签方案支持读取、切换、新增、编辑、删除；
+  `Status / Fault & warning` 使用独立区间轨道；换机记录显示原始竖线标记；
+  `Metrics` 组头可将该组拆为小图，并支持指标菜单、放大 / 还原、关闭和拖拽排序。
+- 新增 `GET /seq/chart/config/tag/name/list`、`POST/PUT /seq/chart/config/tag`、
+  `DELETE /seq/chart/config/tag/{tagId}`、`GET /plant/log/alarm/list`、
+  `GET /plant/product/replacement/record/list/subSys/{subSysId}` 与
+  `POST /tsd/download`。共享 API client 新增 blob 分支，读取
+  `Content-Disposition` 文件名；测试代理白名单已同步。
+- `createDatePicker()` 新增可选 `presets / resolvePreset / commitPreset` 入口。
+  Energy trend 使用线上即时提交和 12 个预设；Home 等其他页面仍保持预设写草稿、
+  `Apply` 提交。超过 8 个预设时共享浮层使用双列预设区，不产生横向溢出。
+- 当前边界：真实测试读写只读取标签 / Fault / 换机并验证导出接口；标签写与导出
+  响应通过 route mock 验收，未修改共享测试数据；无线实时推送、生产 API、正式
+  权限和电芯 `dataType=2` 专用图表仍未接入。完整契约见
+  [ENERGY-TREND.md](./ENERGY-TREND.md)。
+- 验证：`npm run check`、`verify-plant-detail-overview.cjs`、
+  `npm run verify:energy-trend-api`、`verify-api-client.cjs`、Home 与共享组件
+  专项、`npm run build:site:public` 和 `npm run audit:assets` 通过；真实用户
+  内嵌浏览器标签刷新后已确认 12 个预设、标签行、Fault 轨道、全屏、日期浮层和
+  标签编辑器实际可见。本次未提交、未推送、未部署，未访问正式 API。
+
+## 2026-11-27 Cell balance 任务中心
+
+- 线上参考定位为 `src/views/device/Balance.vue` 与 `components/BalanceDetail.vue`；本地 `/cell-balance` 已从 Coming soon 替换为真实任务中心。页面保留线上任务列表、Ongoing / Finished 分组、详情、BMU 电芯矩阵与循环历史，但视觉改用共享 40px 数据页头、语义状态、Glass 按钮、Modal、时间与双主题。
+- 新增 `services/adapters/cell-balance.js` 和 `services/repositories/cell-balance.js`。只读接口为 `POST /balance/task/page`、`GET /balance/task/detail/{taskId}`；状态操作使用 `PUT /balance/task`，wire value 固定为 `PAUSE / RESTART / CANCEL`。权限读取 `Cell_balance_read` 与 `Cell_balance_set`。
+- 真实测试环境只读校准确认：ongoing / finished 分页 DTO 包含 `bcuSn / successCount / failureCount / targetCount / taskStatus / createTime / endTime / plantId / plantName`；详情统一提供 `balanceCellVoList` 或 `multiBalanceCellVoList`、24 格 `balanceList` 与 `subTaskVoList`。当前测试账号拥有 read / set 权限。
+- 页面行为：首次 loading 使用共享 table skeleton；失败在正文提供 Retry。行和键盘 Enter / Space 打开详情，Plant 名称进入独立 Plant 标签。Pause / Continue 即时更新，End 使用危险确认；写后保留当前详情与内部滚动位置并静默刷新。无写权限显示 Read only，不渲染写按钮。
+- 最终视觉按用户连续反馈收敛：删除顶部三项汇总；Ongoing 与 Finished 各自使用 `36px` 高的浅色圆角分组标题和左侧实心三角，可点击折叠，标题右侧显示数量。分组内容不使用外层表格背景或表头，任务行默认透明，hover / focus 出现 `10px` 圆角填充，点击打开详情。两组共用同一列模板，唯一区别是最后一列为 Actions 或 Ended；BMS SN 完整显示，Plant 单元格右侧保留 `36px` 留白，后续 Cycle / Status / 时间列收紧。状态胶囊文字为 `12 / 590`。页面主体固定最大宽度 `1180px` 并居中，宽屏保留左右空白；Actions 从最后一列左侧开始对齐，Pause / Continue 与 End 均为 `80px` 等宽。169 条真实数据下无 BMS 截断，窄屏统一转换为任务卡式行。
+- `stub` 数据源提供确定性的任务、单簇 / 多簇电芯和循环历史，并可本地演示状态变化；`test` 数据源接入受控 API。自动化只对测试环境执行只读校准，没有执行真实 pause / restart / cancel 写请求。
+- 新增 `verify-cell-balance.cjs` 覆盖汇总删除、分组折叠 / 展开、Ongoing / Finished 列宽完全对齐、无表头、默认透明行、hover 圆角、BMS SN 完整可见、Plant 留白、详情、电芯数量、暂停、结束确认、分组迁移、只读权限、错误 Retry、真实写入 payload、420px 布局及深浅主题；路由专项加入 `/cell-balance` 真实页面断言。
+- 验证：`npm run check` 与 `npm run verify:cell-balance` 通过。当前未发布，未访问正式 API。
+
+## 2026-11-27 Self-powered 来源顺序与引导线修复
+
+- Self-powered 扇区继续按占比降序生成，但外置百分比、来源名和引导线不再按固定来源 ID 定位，而是复用同一排序后的扇区槽位索引。
+- 三个槽位固定为右上、右下、左上；`Grid 100% / Solar 0% / Battery 0%` 时按 `Grid → Solar → Battery` 对应，Battery 与 Grid 不再互换，三根引导线不交叉。
+- 来源电量改为读取测试 DTO 的 `solarToHomeKwh / batToHomeKwh / gridToHomeKwh`；三项均存在但合计为零时，Solar / Battery / Grid 全部显示 `0%`，不再把 100% 余量补给 Grid。
+- `Self-powered` 指标固定为 `(Solar to home + Battery to home) / 三项总来源`，Grid 始终排除。只有直接来源明细缺失且家庭用电大于零时才使用本地合成拆分兜底。
+- 每个扇区 mark 增加 `data-source` 与 `data-share`；`verify-plant-detail-overview.cjs` 新增 100% Grid 场景、标签顺序和线段相交检查。
+- 回归同时新增三项来源均为零的场景，断言所有百分比都是 `0%`；真实用户预览标签刷新后已确认 Grid / Solar / Battery 均显示 `0%`。
+- 本次保持 local-only，未推送或发布。
+
+## 2026-11-27 Site details Manage access 权限图标
+
+- `Manage access` 读取 `/user/permitGroup/relation/{userId}` 返回的 `icon`，每个权限行按“接口图标 → 权限名称 → 权限勾选状态”的顺序渲染。
+- 图标复用接口原始 SVG / 图片地址，以 `18px` 固定盒和 `object-fit:contain` 放在圆角权限行内部，与权限名称间距 `10px`；不额外染色或替换为本地近似图标。
+- 图标标记为装饰性内容（空 `alt`、`aria-hidden`），权限按钮的可访问名称继续由权限文本提供；保存 payload 仍只提交 `userId / permitGroupId / displayStatus`。
+- `verify-site-owner-dialogs.cjs` 已覆盖图标位于文字前、位于权限行内部、切换权限后图标节点保留，以及保存 payload 不夹带 `icon`。
+
+## 2026-11-27 Service Ticket 附件打开与图片预览
+
+- Plant picture 原有的透明全屏查看器已抽成共享 `components/image-preview.js` / `.css`；Plant info 和 Service Ticket 图片附件共用双图层预加载交叉淡入、30px 大图圆角、Previous / Next、方向键、Escape、空白关闭和焦点恢复，Plant 页面保留兼容类名，视觉与既有专项不变。
+- Service Ticket 附件按能力分流：图片在当前页打开共享查看器；PDF 与 TXT / LOG / CSV / TSV / JSON / XML / YAML / YML / MD 在新标签页打开；Office、ZIP、安装包、HTML 与未知二进制直接下载。分类优先 MIME，扩展名兜底；无 URL 不生成操作。
+- 附件容器现在使用 `is-preview / is-open / is-download` 和 `data-attachment-action` 明确状态，图片 cursor 为 zoom-in；点击与键盘 Enter / Space 共用同一路径，下载使用隐藏锚点且不替换当前详情页。共享图片预览在打开期间由 document capture 监听左右和上下方向键，即使焦点仍停在缩略图也能切换，关闭时移除监听。
+- 新增 `tests/verify-service-attachments.cjs`，覆盖图片预览、第二张缩略图对应索引、图片本体不关闭、PDF/文本新页、Office/ZIP 下载、HTML 下载、无 URL 不可操作和 MIME/扩展名分类。共享查看器继续由 `verify-site-picture-gallery.cjs` 覆盖 Plant picture 原有回归。
+- 尚未提交、推送或部署，未访问正式 API。
+
+## 2026-11-27 Service Ticket 卡片骨架对齐
+
+- 列表加载卡片原先复用通用 `text` 骨架，占位从卡片边框 `0,0` 绘制，导致整组贴左上且缺少状态、分隔线、作者和更新时间。现已新增共享 `service-card` profile，并让 Service Ticket 列表显式使用。
+- 新轮廓按真实 367×184 卡片测量：编号 `18/18`、右侧状态、标题 `58/73`、摘要 `83/102`、分隔线 `133`、头像 `18/144`、元信息 `150`；保留卡片 `18px 18px 16px` 内距和 184px 高度。
+- 新增 `tests/verify-service-card-skeleton.cjs` 和截图 `tests/output/service-card-skeleton-aligned.png`，锁定占位坐标，防止回退到通用 text profile。
+
+## 2026-11-27 通知中心
+
+- 线上入口为 `layouts/default/header/components/notify/Notify.vue`，完整页参考 `views/notification/Notification.vue`；本地保留现有左下角铃铛和视觉体系，不复用线上旧版卡片。
+- 新增 `services/adapters/notifications.js` 与 `services/repositories/notifications.js`。未读数使用 `GET /plant/messageCenter/unread`，列表使用 `POST /plant/messageCenter/page`，已读使用 `PUT /plant/messageCenter/read`；三个精确路由已加入测试代理白名单。
+- 铃铛新增未读角标。浮窗约 380px、列表视口 500px，使用共享 Glass Surface、`64px + 1fr + 1fr` 类型筛选、32px Avatar、危险/成功图标、共享时间标签和稳定高度内部滚动；支持 All / Service ticket / Firmware update、空态、加载和错误 Retry。`Mark all as read` 使用共享中性玻璃按钮。
+- 未读角标内的数字在浅色和深色主题下始终保持白色；hover / focus 时只提亮铃铛图标，不能由共享 `.wd-control-label` 状态把角标数字改为主文字色。
+- `Mark all as read` 继续使用共享中性玻璃按钮，删除组件内独立的蓝色文字覆盖，文字颜色跟随共享按钮默认状态。
+- 未读通知保持完整对比度并显示蓝点；已读行整体透明度 `.68`，hover / keyboard focus `.88`，用于快速区分状态而不压缩布局。
+- 通知列表已补上共享顶部/底部越界回弹：`createScrollFeedback()` 使用真实列表内容节点和默认 `elastic:true`，轨道仍为 hover 显示。`verify-notifications.cjs` 通过缩短测试视口并分别滚到顶部/底部，验证两端都出现 pull surface。复核现有 Plants、Service Ticket、Inverter、Site details、认证与选择器调用后，未发现其他可浏览列表仍误用无回弹模式；固定 Select/日期选项继续按契约保持 `elastic:false`。
+- 通知列表宿主使用 `overflow:hidden` 和 `24px` 底部圆角，滚动视口/内容同步使用 `23px` 内圆角，修复末行 hover 背景在浮窗底部露出直角的问题。
+- 通知分段筛选改为 `64px + 1fr + 1fr`：All 紧凑，Service ticket 与 Firmware update 平分剩余宽度，避免长标签拥挤。
+- 通知浮窗内容是自定义 DOM，已显式登记为 `panel._wdFade`。关闭时正文、玻璃 fill 与 optics 使用同一共享退场时长，修复“背景先消失、通知正文仍停留”的错误中间态。
+- RelationType 映射为 `0 Mentioned / 1 Reply ticket / 2 Reply comment / 5 Publish ticket` 与 `3 Update success / 4 Update failure`。点击工单通知进入 `/service/:id`，点击固件通知进入对应 Plants Devices；点击或全部已读会调用真实测试接口并刷新列表和角标。
+- 真实测试接口只读确认当前共 21 条通知、未读 0；`verify-home-api` 验证 live 未读和列表请求，新增 `verify-notifications.cjs` 使用 stub 覆盖角标、筛选、全部已读和开关浮窗，未修改共享测试通知数据。
+
+## 2026-11-27 Service Ticket 真实数据与写操作接入
+
+- 线上对照入口为 `src/views/ticket_v4/Ticket.vue`、
+  `src/views/ticket_v4/detail/Detail.vue` 与
+  `src/api/wattspace/serviceTicket.ts`；本地实现继续保留现有 Service Ticket
+  卡片、详情、Properties、讨论卡、共享滚动和主题，不复制线上 Vue 视觉。
+- `POST /workOrder/list` 已接入状态、范围和关键词查询；`GET /workOrder/{id}` 与
+  `GET /workOrder/reply/list/{id}` 已接入详情和树形回复，`replyCount` 使用服务端
+  数量。关联电站、附件、作者头像和真实时间均完成 adapter 映射。
+- live 模式显示真实 58 条工单和实际详情；列表等待使用卡片骨架，详情等待使用正文
+  骨架，错误态提供 Retry。刷新详情后工作区标签会在 API 返回后更新为真实工单标题。
+- 写操作已按线上契约接入：`POST /workOrder`、`PUT /workOrder`、
+  `DELETE /workOrder/{id}`、`PUT /workOrder/status`、`POST /workOrder/reply`、
+  `PUT /workOrder/reply`、`DELETE /workOrder/reply/{id}`。覆盖新增、编辑、删除工单，
+  顶层评论、回复评论、回复楼内回复、编辑/删除回复及关闭/重开。
+- 所有写后详情刷新改为静默刷新：当前正文和讨论继续显示，滚动位置保持；后台重新
+  读取完成后一次性替换，不再出现清空内容、整页骨架或白屏闪烁。浏览器专项人为延迟
+  详情响应，验证响应等待期间旧回复仍在且 `.service-detail-loading` 不出现。
+- New ticket 的电站来自 `GET /v2/plant/list/currentUser/page`；`@` 用户、
+  `#` 公司分别使用 `/user/list`、`/company/list`；图片和附件先上传 OSS 再写入
+  association list。live 权限完整读取 `/permit/list/{userId}`，按钮和菜单按真实权限
+  显示。
+- 验证：`npm run check`、`npm run test:api-data` 与
+  `npm run verify:service-ticket-api` 通过；真实测试 API 请求只做读取。
+  `npm run verify:service-ticket-writes` 通过路由 mock 验证全部写入 endpoint、
+  payload、association 类型、编辑/删除、回复层级和写后刷新，不修改共享测试工单。
+- 未提交、未推送、未部署，未访问正式 API。
+
+## 2026-11-27 线上版对照全局规则
+
+- `AGENTS.md` 已增加强制流程：任何“按线上版优化 / 对齐线上 / 参考官网版本”任务，必须先读 [线上版对照与接口核查](./ONLINE-PARITY-AUDIT.md)。
+- 线上参考源码固定为 `E:\OneDrive\Design files sync\AI\Proj. WattDesk\Source online\desk-v4`，只读；页面从 `src/router`、`src/views` 定位，API 从 `src/api/wattspace`、模型目录和 HTTP 封装追查。
+- 每次对照必须核对接口 method、payload、响应 DTO、错误态、权限、写后刷新和弹窗反馈，并把本地缺口与修复结果返回用户；可确认的缺口继续实现。
+- 线上源码、测试响应和 fixture 冲突时以测试响应校准；正式环境仍只在用户明确执行 API-10 后访问。
+
+## 2026-11-27 Site details 资料卡独立堆叠
+
+- 桌面资料区从五张卡片直接参与同一 grid 改为两个独立纵向流：左列 `Energy & tariff / Owner information / Visitor access`，右列 `Installer & support / Plant picture`。
+- 列内卡片间隙与列间距统一 `16px`；列内卡片显式 `align-self:stretch`，保持满列宽，修复 flex 列中 `align-self:start` 造成的内容宽度收缩和中间空白放大。
+- `≤760px` 时两个列容器使用 `display:contents` 合并为单列，并通过顺序声明保持 `Energy / Installer / Owner / Picture / Visitor` 的移动端阅读顺序。
+- 实际用户标签刷新后实测：左列间距 `16 / 16px`，右列间距 `16px`，左右列间距 `16px`，五张卡宽度一致。`verify-site-details-v2` 已覆盖桌面双列 DOM、列内固定间距、列间固定间距、满列宽和移动端视觉顺序。
+
+## 2026-11-27 Site details 图片图库与预览
+
+- Installer 的 Alarm email 行顶部内距由 `6px` 收紧为 `2px`。
+- Plant picture 支持单图满宽与多图两列独立瀑布布局；图片区最高 `440px`，只有实际溢出时才启用共享 `createScrollFeedback({elastic:false,visibility:"hover"})`。滚动条默认隐藏、hover 后出现，并放在卡片现有右侧留白中，不增加内容 padding 或压缩图片列宽。有图媒体卡移除底部内距，滚到底直接抵达卡片下缘。
+- 点击图片打开透明的全屏预览；无标题栏、卡片、底栏、`1 / N` 序号和关闭按钮，只显示一张四角均引用 `--wd-radius-large`（与共享弹窗一致的 `30px`）且无投影和灰底的大图与固定在预览最底部操作区的 Previous / Next，并支持左右方向键、Escape 与焦点循环。点击图片本身不能退出；点击图片外的舞台边距、预览容器空白或遮罩必须关闭。两层 `.wd-crossfade-layer` 预加载后交叉淡入，旧图保留到新图可显示，切换时按钮位置不变且不闪灰黑底；预览关闭 Modal 内容高度动画，避免底部按钮聚焦造成整体上滚。
+- Installer 联系方式的邮箱和电话行相对联系人名称上移 `4px`，仅改变视觉位置，不改变卡片高度、字体、分隔线和复制行为。
+- 每张图片恢复共享中性玻璃圆钮，保留 `20px` 红色危险图标；取消确认不调用接口，确认后按 `picId` 调用 `onRemovePicture` 并显示顶部 toast。页头旧 Replace / Remove picture 操作已移除，只保留 Add picture。
+- Add picture 直接打开多文件选择器，只接受 JPEG / PNG 且单文件严格小于 `10MB`。测试模式先读取 `/oss/token`，本地预览经同源 `/dev/plant-picture-upload` 代理完成 OSS V4 `public-read` 上传，再通过 `POST /plant/pic` 一次提交本批 URL；只有 OSS 返回 URL 后才显示成功。stub 仅使用当前会话对象 URL。
+- OSS V4 的 endpoint 区域保留 `oss-cn-shanghai`，但签名 scope 必须使用标准区域 `cn-shanghai`；此前使用完整 endpoint 区域导致 `InvalidArgument: Invalid signing region` 和 HTTP 400。已用项目内测试图片完成一次实际 OSS 上传并删除该诊断对象，确认最终 URL 可生成。
+- 图片使用 lazy loading、async decode、有序 alt、最小稳定占位和加载失败文案。`verify-site-picture-gallery.cjs` 覆盖单图、多图瀑布、条件滚动槽位、卡片底部无白带、无关闭按钮、固定切换按钮、双层淡入、中性玻璃删除、取消/确认、直接文件选择、类型/大小校验与批量新增；`verify-api-client.cjs` 覆盖 STS、OSS 签名、同源上传代理和代理路径。
+
+## 2026-11-27 Add owner 邮箱检查与绑定
+
+- Site details 的 Add owner 已按线上流程接入 `GET /user/email/check?email=...`。测试环境响应中的 `ownerType:1` 表示已有账户，自动回填 `name / mobile / sex` 并锁定 Name、Mobile；`ownerType:2` 为公司员工邮箱，禁止添加；`ownerType:0` 为新账号，允许手工填写并在提交时附带默认密码。
+- 已存在于当前电站 Owner 列表的邮箱会在前端直接查重，Email 输入框下方显示 `This account is already an owner of this plant.`，并阻止任何绑定请求。已注册但未加入当前电站的账号在弹窗内显示资料已回填状态。
+- Add owner 表单新增弹窗内状态区。邮箱检查、重复 owner、员工邮箱、校验错误、绑定接口失败都显示在弹窗内；提交失败保留弹窗和输入，只有绑定成功后关闭，并在刷新真实 Owner 列表后显示 `Owner added`。
+- `PUT /owner/bind` payload 已通过浏览器路由 mock 验证：已有账号发送已回填的 `ownerName / mobile / sex / ownerType:1`，新账号发送 `ownerType:0` 与默认密码；两种路径都各只发送一次绑定请求。测试没有向共享测试环境创建或修改真实 owner。
+- Owner 卡片原先只渲染前 3 条，导致第 4 个绑定成功的新账号不可见；现已改为渲染全部 owner。绑定成功后先重新读取 `/owner/list/{plantId}`，若接口列表暂未包含刚绑定的邮箱，则把已确认成功的绑定结果合并进页面与详情缓存，立即显示新 owner；后续真实刷新会自然覆盖该临时记录。
+- 新建账号成功后显示 `New owner added` 凭据弹窗，包含姓名、邮箱、默认密码、登录地址和 Copy all；绑定已有账号显示 `Owner added` 成功弹窗。重置密码确认成功后立即显示 `Password reset successful` 凭据弹窗，不再保留 `480ms` 额外延迟。编辑账号、保存权限、移除 owner、访客增删继续使用成功弹窗；电站图片新增和删除只使用顶部 toast。
+- Reset password 确认按钮改为共享 `danger-solid` 红色实底，并与密码语义图标一起使用危险状态。
+- `Remove owner` 不再从菜单直接调用解绑：先打开共享危险确认弹窗，Cancel / Escape / 遮罩关闭均保留绑定；确认后才调用 `PUT /owner/unbind`，成功后显示 `Owner removed`。接口失败时显示独立错误弹窗，不用外面 toast 代替。
+- 共享 Modal 增加基于 frame `ResizeObserver` 的高度动效。内容增加或减少时，弹窗从当前渲染高度使用 `280ms` / `--wd-ease-content-grow` 平滑生长或收缩，连续变化可中断续接；入场阶段不叠加高度动画，reduced-motion 直接切换，动画结束后自动释放临时高度样式。
+- Add owner 标题改用专用新增用户头像 `icons/account/add-user.svg`；Reset password 菜单从普通锁改为个人中心同款 `icons/account/modify-password.svg`（锁 + 旋转箭头）并保持菜单遮罩状态。
+- 邮箱检查失败统一归类为 Email 字段错误，只显示一次。后端返回 `Email format error`、重复 owner、员工邮箱或网络检查失败时清除表单状态区，不再与字段错误重复。
+- New owner / Password reset 凭据弹窗将账号信息正文与 `.wd-dialog-actions` 拆成同级节点：正文单独保留内距，操作栏横跨弹窗全宽并只使用共享按钮行的标准底部内距，移除了正文容器额外 22px 下内距造成的双留白。
+- 实际测试环境只读验证 `ccc@cc.com`、`mq120901@enduser.com`、另一个非当前站 owner 账号和公司员工邮箱的 `checkEmail` 响应；非当前站已注册账号在真实预览中成功回填 `Oscar Wu`、手机号和 `sex`，新 owner 未提交，避免改动共享测试数据。
+- 新增 `verify-site-owner-dialogs` 全本地回归，使用注入回调验证第 4 个 owner 立即出现、新 owner 凭据弹窗、Copy all、Remove owner 的取消 / 确认分支和重置密码成功弹窗；该专项同时检查 `22px` 标题图标、Add owner 新增头像、Reset password 旋转箭头锁、Email 错误不拉伸 Mobile，以及凭据操作栏全宽 / 标准底部内距。
+- 共享组件专项新增 Modal 高度动效门禁：增长和收缩都使用 `280ms`、`cubic-bezier(.22,.8,.25,1)`，动画结束后 `height` 回到 auto；截图输出到 `tests/output/site-owner-created.png` 与 `site-owner-remove-confirm.png`。
+- `npm run check`、`verify-api-client`、`verify-components`、`verify-site-details-v2`、`verify-site-owner-dialogs`、`verify-plant-detail-api`、`verify-build-config` 和公开构建通过；未提交、未推送、未部署，未访问正式 API。共享测试 API 在最终复验中有一次临时不可达，重试后已恢复通过。
+
+## 2026-11-26 全站弹窗图标
+
+- 共享 `createModalDialog()` 为所有标准标题弹窗自动生成 `40px` 图标位与 `22px` 语义 glyph；调用方未传 `titleIcon` 时使用共享信息图标兜底。新增导出 `createDialogTitleIcon()`，Devices、Site details、App 下载、ToU Price、Inverter settings 与 IPS Check Record 均复用同一图标盒或同一尺寸 token。认证 Terms of Use / Privacy Policy 继续使用共享标准标题图标，不设特殊规则。
+- `createConfirmDialog()` 现在始终渲染顶部居中 `64px` 图标位与 `28px` glyph；未显式传图标时，普通确认使用信息图标，危险确认使用删除图标。Reset owner password、Logout、设备解绑、删除和未保存警告继续可按业务传更精确的语义图标。
+- Site details 的 Add/Edit owner、Add visitor、Plant picture、Manage access、Reset password 已分别接入账户、访客、图片、权限锁和密码语义图标；法律条款、下载 App、IPS Check Record 也补齐标题图标。
+- 通用弹窗标题、按钮图标、确认结构与 `modal-surface.css` 共享样式已从 Devices 页面 CSS 收回到 modal surface；任何独立模板页和未来新弹窗无需依赖 Devices 样式即可获得完整图标尺寸、关闭 glyph、深浅主题与响应式结构。
+- 2026-11-27 最新批注将标准标题图标从 `18px` 提升到 `22px`；Inverter settings、初始化向导和 ToU Price 的独立标题图标同步为 `22px`。Site details Owner 双列表单改为顶部对齐，Email 错误只增高自身行，不会把同排 Mobile 字段拉伸。
+- 实际预览已检查新增账户、管理权限、重置密码、访客、图片、下载 App 弹窗，浅色与深色主题的图标均可见；刷新后测试会话仍保留，不需要重新登录。共享组件专项新增标题与确认弹窗图标、默认语义和危险图标断言。
+- 因共享 CSS 后加载，迁移时同步用低优先级共享基类避免覆盖 Devices 的 18px Cluster 箭头和 Inverter settings 的宽弹窗；`verify-components`、`verify-auth`、`verify-site-details-v2`、`verify-ips-check`、`verify-plant-devices`、`verify-inverter-settings`、`verify-plant-detail-api` 与 `npm run check` 均通过。
+
+## 2026-11-26 账户浮窗
+
+- 左下角账户按钮重新接入本地可用浮窗，但未恢复旧上下文/通知内容。最终浮窗约 `272px` 宽、24px 圆角，从左下向上展开并与触发按钮左缘对齐，内容整体左对齐，使用共享 Glass Surface、`.wd-menu` 菜单行和共享 popover 开合逻辑。
+- 身份区最终只保留 `48px` 头像、`17px` 姓名和 `13px` 邮箱，不显示角色行。test 数据源有 Token 时读取 `GET /user/current`，姓名、邮箱、头像和底部职称使用 `name / email / avatar / position`；stub、无 Token 或请求失败时保留 Carl Wang 预览资料。`position` 是职称唯一数据来源，`roleNameList` 不得作为职称。
+- 操作项为 `Edit Profile / Download APP / Modify Password / Logout`。资料和密码弹窗均使用 520px 共享窄版；资料弹窗头像与 Change photo 居中上下排列、移除上传说明，Title Select 可用且覆盖 Modal，操作栏分隔线通栏并贴齐弹窗底边。资料保存 `PUT /user/current`、密码保存 `PUT /user/password`、头像上传走测试 OSS、Logout 走确认后 `GET /logout`；不再以“未接入提示”代替真实交互。
+- 用户补充素材后，四个操作图标分别替换为 `people / appdownload / reset / signout`；右上角 Language 图标由旧地球替换为 `Aa` 语言符号，旧 `asset-28.svg` 已清理。最终批注要求账户按钮中的缩写保持原字号，因此底部 `CW` 恢复共享 Avatar 的 `14px`；浮窗最终收小到 272px，身份头像由 `56px` 调整为 `48px`、姓名改为 `17px`，菜单行保持共享 `36px`。左侧图标先提升到 22px，随后按“略微克制”反馈最终收为 `20px` 图标盒，均不改变行高和点击区域。
+- Logout 已改为共享危险确认流程：点击后 account popover 关闭并打开 `Log out of WattDesk?` 480px 确认层，使用 `signout` 图标、Cancel 与危险实底 Logout；Cancel、Escape、遮罩或程序关闭都不清理会话并把焦点还给账户按钮，只有确认 Logout 才清 Token、cookie 镜像和 Plants 缓存后进入 `/login`。专项回归覆盖取消保留会话与确认后退出。
+- 最新批注删除账户浮窗身份区的角色行，仅保留 48px 头像、姓名与邮箱；底部账户触发按钮的角色文字不变。
+- 右上角 Language 的 `Aa` 图标盒提升到 22px，按钮外框和其他顶栏工具保持原尺寸。
+- 账户浮窗菜单内容再收一档：操作项图标由 22px 调为 20px，文字由 14px 调为共享 13px 字阶；36px 行高和点击区域保持不变。
+- 账户浮窗 48px 头像补回共享头像的轻阴影：新增 `.wd-avatar--elevated` 修饰类并复用 `0 0 4px rgba(0,0,0,.16)`；浅色主题下普通小头像仍保持无外阴影。
+- 账户身份数据完整读取 `/user/current`：姓名使用 `name`、邮箱使用 `email`、两处头像使用 `avatar`、底部职称优先使用 `position`；当前测试账号显示 `Carl Wang / carl.wang@wattsonic.com / Designerrrrr`，不再把 `roleNameList[0]` 的 `SALES` 误作职称。头像使用互斥分支：图片成功后直接显示 `<img>`、描边和外阴影并隐藏首字母；无图或失败时才回退填色 Avatar + 首字母。
+- 按线上 `UserDropdown.vue`、`Profile.vue`、`PasswordModal.vue` 补齐账户菜单交互：Edit Profile 使用共享资料弹窗，包含头像、称谓、姓名、职位、只读邮箱和手机；保存调用 `PUT /user/current` 后重新读取用户。Modify Password 使用三字段共享密码弹窗，包含显隐、必填、至少 6 位及大小写和数字校验；成功后清理会话并返回登录。Logout 调用测试 `GET /logout` 后清理本地会话。
+- 头像上传使用现有共享 OSS V4 链路：`GET /oss/token` 获取临时凭证，本地预览经 `/dev/avatar-upload` 同源代理完成 `public-read` 上传，成功后才替换资料预览图并在保存资料时提交 URL。自动化通过 mock 验证上传请求和预览更新，不向共享测试 OSS 上传真实文件。
+- 本轮没有对共享测试账号执行资料更新或密码更新写操作；自动化只验证弹窗、字段、校验、上传 mock 和取消边界。`Add Plant` 只在线上 `END_USER + Add_plant` 条件出现，当前测试账号不满足；Language 按用户要求继续只在右上角。
+- 账户资料弹窗的 Title Select 原先把浮层挂到 `#overlays`（z-index 100），但 Modal 为 1200，导致选项实际展开却被遮住。现在共享 `#overlays` 提升到 1300、toast 到 1310；Select 可在 Modal 上方正常展开、选择并返回焦点。称谓控件也改用更高特异性撑满左侧网格列，与姓名输入框的实际间距回到 8px。
+- Language 继续只保留右上角入口，账户浮窗不重复显示语言列表。Download APP 已抽成共享 `openAppDownloadDialog()`，登录页和账户菜单共用同一二维码弹窗与原始资产。
+- 共享账户组件专项 `tests/verify-account-menu.cjs` 覆盖左对齐、位于账户按钮上方、272px 浮层、48px 身份头像、无角色行、四个菜单项与图标、二次点击 / Escape、下载弹窗、资料与密码弹窗、Title Select、头像上传 mock，以及 Logout 取消 / 确认分支；`verify-home`、`verify-auth`、`verify-floating-surfaces` 与 `npm run check` 通过。真实用户当前标签已刷新，并检查浅色模式下的账户浮窗和实时身份数据同步。
+
+## 2026-11-27 登录注册最终收口
+
+- 认证页继续沿用共享状态机、Adaptive 字段 / Select、Modal、Glass 与滚动代码；本轮只收口交互与几何：协议到主按钮间距最终为 `--auth-consent-action-gap:16px`，管理员资料页 `Position + Telephone` 同行等宽。
+- Country 等长列表使用共享 `searchable` combobox：触发框本身可输入，默认淡色 placeholder 在 focus 后消失，输入即时过滤；浮层内不再有第二个搜索框，与触发框同宽左对齐，选项区最大高度约 `320px` 并使用共享轨道。
+- 公司 ID 输入满 6 位后自动查询一次，成功直接进入下一步；失败只在字段下显示一条内联错误。连续输入和手动 Next 不得形成并发重复查询。
+- 法律弹窗规则固定为：使用共享标准标题图标、右侧关闭按钮可见、滚动轨道独立右侧槽位、Agree / Disagree 固定在弹窗内、Agree 同步勾选、Disagree 清除勾选。登录 footer 使用 `Cloud Version 2.0.1`，Download APP 同时显示 logo 与 WattDesk 文字。
+- 验证：`npm run test:file -- tests/verify-auth.cjs` 覆盖自动公司查询、Country 直接输入 / 过滤 / 同宽、弹窗几何与滚动槽、Agree / Disagree、字段轮廓、同行字段、footer 和 420px；`npm run test:file -- tests/verify-components.cjs`、`npm run check`、构建与资源审计通过。
+- 法律弹窗与普通 Modal 一致使用共享标准标题图标，不设无图标特殊规则。
+- 数据边界：认证登录固定走测试 API 并保存 Token，但不会因此自动把整站业务数据源从 `stub` 切换到 `test`；数据页仍由现有数据源开关决定。
+- 待后端确认：`GET /countryMap/list` 的实际样例中 `longitude / latitude` 数值看起来与常见地理坐标轴顺序相反（例如 Afghanistan 返回 longitude `33`、latitude `65`）。当前不得自行交换字段；注册提交坐标前需用测试响应或后端契约确认轴向。
+- 本轮废弃：协议后额外 `8px`；所有专业步骤固定同一按钮底边 / 内部字段滚动；Country 浮层中的第二个搜索框；公司在字段与状态区重复报错；滚动条覆盖正文；公开认证请求自动 bootstrap 测试账号。
+
+## 2026-11-26 登录注册页面
+
+- 新增 `src/pages/auth/` 共享认证状态机与 `screens.js` 路径映射，覆盖 11 个可直接刷新路由：完整邮箱/密码登录、密码兼容页、找回密码单页、验证码兼容页、重置完成态、账户类型选择、个人注册、专业注册三步和注册完成态。
+- 认证视图复用全站 logo、语义 token、共享玻璃、标准按钮、`.wd-edit-field`、共享 Select、Modal、滚动反馈和深浅主题；路由显示时隐藏 Home 工作区与已登录侧栏/顶栏，退出认证后恢复。
+- 根据真实页面批注，登录、密码与找回密码已改为纯中性画布上的无边框居中单列表单，不再显示左侧插画、卡片边框或蓝色背景渐变；桌面统一为 `620px` 舞台、约 `360px` 内容列和 `472px` 最小舞台高度，所有登录注册页统一先在工作区垂直居中，再通过 `--auth-content-shift:-104px` 上移，不再逐页调整。注册流程继续保留左侧品牌与插画区。顶栏品牌字使用 `Title3/Emphasized`，`Preview environment` 标签已删除。
+- 认证输入统一改用 `.wd-edit-field--adaptive`，Title / Country Select 使用 `variant:"adaptive"`；主按钮和流程操作按钮采用全圆端胶囊，表单控制点的尺寸、描边和 hover / focus 状态与站内设置页一致。
+- 登录认证卡移除边框、阴影与表单下方的固定空白；品牌/主题顶栏在视口两侧撑开。`/login` 默认同时显示 Email、Password、协议选择与提交按钮，登录成功后只保存测试 Token 并进入 Home；`/login/password` 保留同一表单作为兼容直达页。两者标题均为 `Sign in to WattDesk`，标题上方标签和说明段均已删除，找回密码改为单页完整表单，默认展示 Email、Code、New password、Confirm password、`Get code` 与两个底部操作；`Get code` 使用共享 Primary Glass 紧凑按钮并位于 Email 输入框右侧，空邮箱或错误格式时禁用，合法后调用测试接口并启动 60 秒倒计时，`/forgot-password/verify` 复用同一表单。邮箱失焦时显示格式错误；新密码和确认密码按线上规则校验。找回密码删除 kicker、说明段和 preview note。条款选择改用共享 `selection/check-circle.svg` 圆形图标。
+- 当前认证表单使用统一舒展节奏：协议行到登录主按钮使用 `--auth-consent-action-gap:16px`，最后字段到操作行保持舒展间距；不再逐页微调。
+- 注册流程已改为左侧小卡片、右侧登录式操作区。左侧使用用户导出的透明 Figma 插画 `home-assets/auth/register-art.png`，`500px` 上限、中性灰多层渐变、`28px` 圆角与双层阴影；标题和蓝色强调文字由 HTML/CSS 生成，字号为 `22px / 30px`。卡片内不重复 logo，站点 logo 保持登录页相同的全局左上角位置。右侧表单统一为 `360px`，删除注册页营销 kicker、说明、账号类型 note 和全局 preview footer，密码/确认密码等长字段改为整行；内容到操作按钮统一约为 `30px`。移动端隐藏左卡并保持单列表单。来源记录在 `design/figma/auth/register-hero-source.json`。
+- 注册页进一步收口：桌面左卡高度提升到 `700px` 上限并相对舞台上移 `32px`；浅色保持中性灰渐变，深色切换深灰卡片、浅色文字与更深投影。账号类型卡无默认描边，选中态使用更深中性填充和圆形对勾，不再使用蓝色或额外外框。专业注册标题缩短为 `Connect your company`，步骤条按设计稿使用人物、信息、账户图标与 `Superior Company / Your Company Info / Your Info` 标签；当前和前序步骤均高亮，连续强调线按 `1/3 → 2/3 → 全宽` 增长，说明文案全程保留。三个步骤标题顶部基线保持一致；Company ID / Company info 可固定底部操作，管理员资料页取消内部滚动并允许按钮下移，`Position + Telephone` 同行等宽；进度到字段增加 `14px`。`Use WATT01...` 提示与公司资料页 Logo 上传均已删除。
+- 邮箱/密码登录、密码显隐、表单启用逻辑、返回、验证码 60 秒倒计时、公司 ID 六位输入与键盘导航、国家选择、法律弹窗、个人/专业完成态和窄屏布局均由页面状态真实驱动；认证业务接入 `services/repositories/auth.js` 的受控测试 API。
+- 登录调用 `POST /login`，成功后只保存 Access / Refresh Token，不保存密码；找回密码调用 `POST /user/password/reset/sendVerifyCode` 与 `PUT /user/password/reset`；个人注册调用 `POST /user/end/register`；组织注册调用 `GET /company/queryByCode/{6-digit-code}` 与 `POST /company/register`；国家选项调用 `GET /countryMap/list`。公开认证请求均 `skipBootstrap:true`、`retryAuth:false`，不会为了找回或注册先登录测试账号。
+- 线上校验规则已采用：新密码至少 `6` 位并同时包含大小写字母和数字；公司 ID 固定 `6` 位数字；性别 wire value 为 `Mr.=1 / Ms.=2 / Mx.=0`；个人注册 payload 为 `email / mobile / password / name / sex`，组织注册在完成三步后一次提交公司和管理员资料。真实只读校验确认国家接口无 Token 返回 238 项，公司 `951236` 无 Token 可解析。
+- Terms of Use 使用 Wattsonic Legal Statement 真实内容（2026-03-30），Privacy Policy 使用官网 2025-04-27 版本。两个法律弹窗已统一为固定高度布局，继续使用共享标准标题图标，共享关闭图标保持可见，正文使用 `createScrollFeedback({elastic:false})`，底部操作固定在弹窗内；`Agree` 会同步勾选触发页面的协议，`Disagree` 会清除勾选。登录页底部已加入版权、Download APP、Cloud Version 2.0.1、公安备案与 ICP 链接，footer 统一字号与较深次级色；Download APP 使用原始二维码资产并显示 WattDesk 文字。
+- 法律弹窗进一步给共享滚动轨道预留独立右侧槽位，正文与滚动条不再重合；`Disagree` 现在会清除触发页面的协议勾选。认证表单字段容器增加横向轮廓余量，找回密码与公司 ID 的 focus / invalid 红框不再被左右裁切；公司 ID 查询失败仅保留一处内联错误。
+- 共享 `createSelectControl()` 新增可选 `searchable` 模式：触发框本身变为可输入 input，默认空值只显示淡色 placeholder，focus 后占位消失并进入纯输入态；用户直接在框内搜索并即时过滤，浮层不重复显示第二个搜索框，并提供空结果态、约 `320px` 的最大选项高度和共享滚动反馈。认证 Select 使用触发器同宽、左边缘对齐，Country 已启用该模式。管理员资料页取消内部字段滚动，标题基线保持不变，底部操作允许下移以确保字段在一屏内完整呈现；`Position` 与 `Telephone` 改为同一行等宽。公司 ID 输入满六位后自动查询一次，成功直接进入下一步，失败保留单条内联错误。
+- 扫码登录已从当前产品需求移除，不再新增或维护二维码登录路由、入口、占位页和专项；历史实现若仍残留在代码中，应作为清理项处理。注册与重置自动化只使用 mock API，不随机建号、发送真实验证码或重置真实密码。
+- 工作区快照只保存当前认证屏幕，不保存密码或表单值；认证专项覆盖统一上移 token、验证码按钮位置及共享蓝色玻璃状态、邮箱失焦错误、线上密码长度/复杂度、密码显隐、法律弹层、登录/找回/个人注册/专业注册请求 payload 与错误态、兼容直达路由和 420px 响应式。`npm run test:file -- tests/verify-auth.cjs`、路由专项、构建配置和静态检查通过。
+- 当前用户实际打开的认证标签需刷新后才加载本轮实现；未执行 `git push`、Cloudflare 部署或线上验证。
+
+## 2026-11-26 API 接入基础设施
+
+- `Source online/desk-v4/` 继续只作为接口参考；所有改动只发生在自有站点
+  `Source/design-preview/`，未推送远端或部署线上。
+- 新增 `scripts/probe-wattdesk-api.cjs` 与 `npm run probe:api`。真实测试 API
+  `http://121.40.203.12:8888/` 的根路径、无 Token `/user/current` 和登录预检均通过；
+  无 Token 用户响应为 `0202`，CORS 允许 WattDesk 鉴权请求头。
+- 新增 `src/services/api-config.js`、`api-errors.js`、`auth-session.js` 与
+  `api-client.js`。客户端统一自有 Token 会话、`Access-Token` / `Refresh-Token`
+  请求头、20 秒超时、`{code,msg,data}` envelope、`0000` 成功、`0202` 单次刷新
+  重试及失败后清会话。
+- `server.js` 新增仅 `test` 模式启用的 `/api/test/*` 同源代理；当前精确白名单只有
+  `POST /login`、`POST /refreshToken`、`GET /user/current`。未列入路径返回 404，
+  不提供开放代理。
+- `home.html` 通过运行时 meta 声明数据源；默认仍为 `stub`，未配置
+  `WATTDESK_DATA_SOURCE=test` 时现有页面数据不变。
+- 新增 `npm run test:api` 与 `tests/verify-api-client.cjs`，覆盖登录、请求头、
+  Token 刷新、刷新失败清理、同源代理、测试配置注入与路由拒绝；本地 mock 上游
+  回归通过，`npm run check` 通过。
+- 新增 `scripts/capture-api-fixtures.cjs` 与 `npm run capture:api`，用于登录后
+  只读采样测试数据。脚本只从
+  `WATTDESK_TEST_USERNAME` / `WATTDESK_TEST_PASSWORD` 读取凭据，原始响应写入
+  gitignore 的 `output/api-capture/test/`，Token / 密码字段自动脱敏。
+- 测试账号已真实登录；`npm run capture:api` 完成 34 个只读请求，覆盖用户、179
+  项权限、1824 个电站中的第一页、单站资料 / 运行时 / Overview、6 个设备子系统、
+  逆变器实时详情、天气、故障、System log、Service ticket 和 Home cards。
+- `npm run verify:api-fixtures` 通过：34 个本地响应文件均未残留密码或 Token。
+  响应字段、分页结构、枚举样本、时间单位和待补采项见
+  [API-CONTRACT-observations.md](./API-CONTRACT-observations.md)。
+- 当前测试电站没有 Ongoing Fault；所选 System log 详情返回 `null`。业务页面
+  仍未切换真实 API。阶段计划见
+  [API-INTEGRATION-PLAN.md](./API-INTEGRATION-PLAN.md)。
+- 新增 `services/adapters/plants.js` 与 `services/repositories/plants.js`，建立
+  stub / live 数据源切换边界。live 模式映射 Plants 分页、站点资料、运行时信息、
+  Overview、设备、子系统和逆变器详情；缺失数值保持 `null`，`plantPower`
+  保留四个分量，不擅自求和。`npm run test:api-data` 通过。
+- `API-05` 已把自有 Plants 列表接到测试环境：继续使用 `preview-start.cmd` 的
+  `4173` 预览，只需重新打开 local-only `/dev/api-login.html`。登录页把
+  `test` 数据源覆盖和 Token 写入浏览器 `localStorage`，并镜像到同源 Cookie
+  作为刷新兜底，本地 4173 直接请求测试 API；
+  登录后读取 `POST /v2/plant/page` 第 1 页 100 条记录并显示真实总数。无需另起
+  `dev:test` 进程或重启预览；刷新和同一浏览器新标签保持测试会话，点击
+  `Use sample data` 才恢复 46 条本地样例。
+- live 列表保留搜索、排序、列显隐、书签及 Company / Device / Connection /
+  Running status 筛选，但只作用于已加载 100 条。点击 live 行、直接打开详情
+  链接和刷新详情工作区均已进入真实测试数据。开发登录页不进入静态构建。
+- Plants live 最近一次成功列表和真实公司树按数据源写入 `localStorage`。浏览器
+  整页刷新时先同步恢复缓存行，再在后台重新读取测试 API；已有行在请求期间保持
+  原样，不会先被清空。没有缓存的首次加载只在现有表格内显示骨架行，不再显示
+  居中的整页 `Loading plants…`。登出、切换样例数据或确认鉴权失效时清除缓存。
+- `npm run verify:plants-api` 使用默认 `stub` server 启动，仅依靠当前标签数据源
+  覆盖连接测试 API，并使用真实测试账号和浏览器验证 100 条列表加载；
+  `verify-plants-filters.cjs` 默认 stub 筛选回归通过。正式 API 仍未读取或调用。
+- Home 首批真实数据已接入：Following 使用完整测试电站列表的 `focus` 字段筛选，
+  当前显示 5 个固定槽位；Sites online 与 Needs attention 使用
+  `/plant/statistics/status/count`。测试账号当前为 `2 / 1824` 在线、142 个
+  Attention；Connected devices 与 Self-consumption 尚无确认聚合源，live 模式
+  显示 `--`。
+- 测试后端会忽略 `/v2/plant/page` 的 `focus:true` 参数，因此 Home 以
+  `size:2000` 一次读取 1824 条后在前端筛选；当前共 6 个收藏电站，Plants live
+  列表也从相同的 `focus` 字段初始化置顶收藏。详情收藏修改已在 API-06C 接入
+  测试接口 `PUT /v2/plant/focus`，成功后同步 Plants 与 Home Following。
+- `npm run verify:home-api` 通过：在默认 stub server 上切换浏览器数据源后，
+  真实加载 5 个 Following 项与两张实时状态卡，无额外 API 请求；测试还覆盖同一
+  页面刷新和同一浏览器新标签，均不再次调用 `/login`。
+- Plants live 已恢复真实 Company：`/company/tree` 当前返回 125 个组织节点，
+  Company 列默认隐藏但可从 Columns 菜单显示；首屏 100 条通过单站
+  `installerId / installerName` 补取
+  公司字段。列表分组规则固定为收藏在前、其他在后，两组默认按 `lastUpdateTime`
+  倒序。
+- 未命名电站既可能是空字符串，也可能由接口直接返回字面量 `?`；两种都只显示
+  单一的 `22px` 圆形问号控件，不得再在按钮内添加 info 图标。hover / focus
+  通过共享 `bindHoverPanel({align:"center"})` 打开说明浮窗，`setup.` 仍可进入
+  电站。后台补取 Company 时改为原位更新单元格，不再整表重绘并销毁正在 hover
+  的行。已验证 Company 筛选、真实公司树、收藏分组排序、单一问号、浮窗及移出
+  关闭和刷新无跳动。
+- 本地测试会话增加服务端恢复兜底：仅绑定 `127.0.0.1` 的 `/dev/api-session`
+  在没有 Token、Token 过期或刷新失败时，使用 `.env.local` 的既有测试凭据重新
+  获取 Token，并让原请求自动重试。实际浏览器已验证代码更新后直接刷新仍恢复原
+  详情页，不再要求手动登录。
+- `API-06A` 已接入电站详情首批真实数据：点击 live 行会读取单站资料、Owner、
+  Visitor、运行信息、Overview、设备平铺列表、各子系统详情与天气。Overview
+  展示真实运行状态、通信、天气、站点本地时间和逆变器日统计；Devices 展示真实
+  设备型号、固件、SN、在线状态和 BCU / BMU；Site details 展示真实类型、容量、
+  投运时间、时区、地区、价格、安装商、联系人、Owner、Visitor 与图片。所有
+  设备管理已按官方测试接口恢复。
+- Devices 页已接入官方管理流程：Add 先通过 `/plant/product/sn/{sn}` 校验 SN /
+  Check code 后再绑定；Rename、Replace precheck / replace 与 Unbind 使用对应
+  测试端点；固件按钮读取最新包，用户确认后才请求升级。自动化只验证弹窗和读取
+  流程，不执行破坏性写操作。
+- Plant 详情收藏按钮已改为 `PUT /v2/plant/focus`。Add 校验成功后自动带入默认
+  设备名并展开 Check code；SN 校验错误显示在 SN 输入框下方，并同步使用共享
+  `.wd-edit-field` 红色 invalid 状态。Inverter settings 入口会在测试数据详情中
+  打开现有共享设置页面，但仍不扩展为真实配置保存。
+- Site details 的 live 测试页已恢复 `Edit`，并通过 `PUT /v2/plant` 保存现有
+  基础资料编辑项。国家选项读取 `/countryMap/list`；国家显示优先使用地址末段，
+  当前测试站从错误的 Germany 修正为 China，保存时提交 `region: "CN"`。Owner、
+  Visitor、图片上传和删除仍保持未接入边界。
+- 打开成功的电站详情会按测试数据源缓存最近 12 个电站快照。刷新详情时先直接
+  恢复上次 Overview / Devices / Site details，再后台校验；瞬时鉴权失败不会用
+  “Plant details could not be loaded”覆盖已有内容。首次无快照时显示与详情
+  画布同构的加载骨架；最终错误态的标题与说明在正文区域水平、垂直居中。
+  后台校验完成时如果设置页或设备弹窗正在 body 下打开，必须保留当前详情与弹窗，
+  不得销毁后重开设置页；弹窗检测不能只查 `#overlays`。
+- Overview Operations 已接入测试只读数据：Fault & warning 读取真实 Ongoing
+  接口，当前电站为空时显示 `No ongoing faults`；System log 显示最近设备日志；
+  Service tickets 显示真实总数和最新工单。三张卡恢复整卡 hover、按压和点击进入
+  子页。Overview 日 / 总统计改用 `/pcs/statistics/daily` 与
+  `/pcs/statistics/total`；月 / 年统计使用 `/pcs/statistics/aggregate/list`。
+  原 `Day / Month / Year / Total` 四视图、日期导航与 Separate / Combined 布局
+  已恢复。当前日发电力 0，但累计 Savings 已显示接口值。
+
+## 2026-11-26–27 Fault & warning 列表与详情
+
+- Plants Overview 的 `Fault & warning` 卡与 `/plants/:id/faults` Modal 使用同一进行中事件来源；`p25` 的多条 Ongoing 样例用于验证 Overview 底部渐变裁切，不再使用内部滚动。
+- `/plants/:id/faults` 已从占位页替换为电站级事件历史：默认 `All systems`，可切换 Inverter / Battery / Heater；进行中事件永远排在已结束事件前，已结束事件按开始时间月份倒序分组，所有月份默认折叠。
+- 首轮双栏卡片方案已被用户否决。最终页面占满右侧工作区，不再套外层小卡片；标题、筛选、事件列表与详情直接铺开。列表沿用线上结构，只保留事件标题、类型与代码、系统名与 SN、开始时间，不再重复说明、设备类型和结束时间。
+- 系统名位于事件标题上方；月份使用单层轻量摘要卡片，详情元信息使用一块轻量底卡，两者都不叠加描边或字段分隔线。原因与解决方式分别使用信息与完成图标引导。
+- 右侧详情沿用线上板式并使用一块轻量内容面：先显示 `Event {code}`，再显示事件标题与说明，下方以 `Device / Event type / Status / Started / Ended` 展示完整信息，并继续显示原因 `Explanation` 与有序 `Corrective measures`。
+- 2026-11-26 批注收口：宽屏内容最大 `1320px` 并居中；标题、筛选与事件卡左对齐，筛选与事件卡同宽；Ongoing 事件合并为一张卡并使用内部分割线，Closed 月份也合并为单张分组卡，状态标题删除重复数量；Closed 行补开始和结束时间，事件标题为 `15px / 510`。
+- 右侧详情卡与左侧分组卡共用同一主题表面；`Device / Status / Started / Ended` 统一 `14px / 510 / 20px`。Closed 分组和 Corrective measures 改用共享 `check-circle.svg` 实心对勾。
+- 最新批注继续收紧左栏：分组标题外边距为 `0`，分组标题、月份标题和事件行统一 `18px` 左右内距；事件行上下内距为 `12 / 13px`。时间删除 `Start / End` 文案并与设备同色，Closed 的开始与结束时间以一行连接；月份卡之间增加 `8px` 间距。代码徽章图标间距收到 `2px`，数字字重降为 `510`。右侧详情卡自适应铺满右列。
+- 卡片材质最终直接复用 Service Ticket 的共享 `.wd-discussion-card`：Ongoing 分组、每个月分组和右侧详情使用同一套深浅主题表面、内描边与阴影规则。
+- 最新批注删除页头重复图标与副标题，页头改为 `14px / 24px` 上下留白；分组标题到卡片恢复 `8px`，Ongoing / Closed 两组间距增至 `26px`；详情卡内距扩为 `36px / 40px`。
+- 系统筛选器下方留白增加到 `20px`，与 Ongoing 分组形成更清楚的段落分界。
+- 页头增加至 `24px` 顶部留白并向左缩进 `18px`；系统筛选器外框与卡片等宽，内部文字左内距为 `17px`，下拉浮层与筛选器同宽、同左缘。详情字段与段落标签全部改为同色图标加全大写文字，详情内距保持 `36px / 40px`。
+- 最终文字与状态收口：`Fault & warning` 与 `Event {code}` 字重为 `590`；Ongoing 标题改深灰，状态圆点加入共享 pulse 动效且 reduced-motion 静止；分组分割线改用选中行填充色，hover 时隐藏相邻白色边界；同一天的 Closed 时间只保留一次日期；标题左侧竖线为 `2px`；月份箭头接入共享 disclosure 旋转动画。
+- 最新批注继续收敛细节：详情列顶部额外留白删除，详情卡从列顶开始、底部保留 `12px`；Explanation 与 Corrective measures 正文为 `15px / 22px`，列表事件标题降为 `15px / 510`。
+- 月份箭头最终以朝右表示折叠、朝下表示展开；Closed 的完整圆形对勾使用 `11px` 绘制盒，与 `13px` 的 Ongoing 状态图标保持相近的光学大小。
+- 详情标题与简要说明改为共用一个 `.fault-warning-detail-title-block` 的连续 `2px` 左线；Device / Event type / Status / Started / Ended 的图标切换到 `masks/` 不透明遮罩，与标签文字使用完全相同的颜色。Ongoing 状态文字与 `16px` 内三根 `3px × 12px`、`1100ms` 周期活动柱使用事件类型色，Fault 为红、Warning 为橙；Closed 状态改为纯文字；`Not ended` 使用字段标签次级色，只有明确存在的 Ended 时间使用主文字色。
+- 列表和 Overview 徽章最终都只显示类型图标与四位代码，不保留 `F/W` 字母前缀。方向键导航改为仅包含可见事件与月份按钮；筛选后自动展开所选 Closed 事件的月份。窄屏点击事件会把下方详情滚动到可见位置。
+- 事件列表的设备与时间图标改用 `masks/` 不透明副本，首次从 Overview 进入详情页时即与文字同色，不再依赖刷新修复。
+- Overview 的 Fault & warning 卡取消“最多两条”截断，显示全部进行中事件，但最终不使用内部滚动：卡头为 `20px + 6px`，数量在右侧，活动行只保留标题和代码徽章；0 条为 `80px` 空态，1–2 条按内容收紧并在末行下保留 `10px`，3 条以上才与 System log 分配剩余高度，溢出内容由底部渐变遮罩裁切。
+- Explanation 正文与 Corrective measures 列表正文改用主文字色，浅色主题下为黑色。
+- 桌面使用列表 / 详情双栏，窄屏上下堆叠；列表和详情滚动复用共享反馈，系统选择器复用共享 `createSelectControl()`，月份展开复用共享 `bindDisclosure()`。深浅主题与键盘焦点已接入。
+- 当前数据来自 `pages/plants/fault-data.js` 的确定性本地样例，DTO 与未来后端一致；完整字段、排序、接口参数和验收见 [FAULT-WARNING.md](./FAULT-WARNING.md)。真实后端查询、事件确认 / 清除、权限、持久化和硬件控制仍未接入。
+- 新增专项 `tests/verify-fault-warning.cjs`，并同步更新路由专项中的 `/faults` 断言。
+
+## 2026-11-26 日终规则归档
+
+- **归档依据**：当前可访问对话、当前工作树 `git diff`、运行代码、Devices / Site details / 组件 / Inverter settings / 初始化专项测试及现有规则文档。未访问到的并行对话不补写、不推断。
+- **全局新增**：`.wd-edit-field--adaptive` 成为 Inverter settings 风格共享文本 / 数字字段；`.wd-dialog-actions` 成为设置式弹窗共享底部操作栏。后者统一居中、`8px` 间距、最小 `100px` 按钮、长文案按内容增长与 `≤680px` 等分。
+- **共享按钮修改**：primary / `danger-solid` 的 disabled 透明度统一为 `.48`，disabled hover / focus 不改变 tint 或 transform；浅色可用态使用纵向 `4px`、模糊 `10px`、主投影 `.18` 与 contact `.08` 的浮起阴影。
+- **Site details 最终规则**：六类 Select 使用 Adaptive Select；Address 使用 `.isw-wifi-field`，Grid price 使用 `.isw-number + .isw-number-unit`；标题外壳 `44px / 22px`、textarea `42px` 透明且视觉外扩 `15px`。Select 浮层固定默认 `200px`、右缘 `+30px`、顶部 `8px`。Hero 四角只由 `border-radius + overflow:hidden` 裁切，地图保持一张响应、`42%–78%` 的 `0 → 10px` 分区模糊、主题 `620ms` 交叉淡变与首次显示才入场；浅色定位点恢复共享玻璃盘、蓝芯、呼吸、aura 与双波纹。
+- **Devices 最终规则**：Add / Rename / Replace / Heater settings 共用 Adaptive 字段和 `.wd-dialog-actions`；弹窗主按钮与 Inverter settings 使用同一 class、玻璃层、字体、hover 与 transition。宽度默认最小 `100px` 但可随长文案增长，确认弹窗按钮继续继承同一实底材质与阴影。
+- **今日废弃**：旧 `variant:"form"` / `.site-details-input` Select 视觉、标题外壳 14px 外扩、设备弹窗右对齐操作栏、固定不可增长按钮、`.68` disabled 与浅色定位点无玻璃无动画的旧终态。历史章节保留追溯，但不得覆盖上述最终规则。
+- **归档文件**：`AGENTS.md`、`DESIGN-SYSTEM.md`、`docs/COMPONENTS.md`、`docs/INVERTER-SETTINGS.md`、`docs/SITE-DETAILS.md`、`docs/USER-REQUIREMENTS.md`、`docs/PROJECT-STATUS.md`、`design-preview/src/pages/plants/README.md`。本轮只改规则文档，不改功能、UI、资源或测试。
+- **一次性记录**：Devices 改版前备份位于 `Backups/WattDesk-devices-dialogs-pre-inverter-style-20261126-095327`；该路径用于回退，不设为运行时规则。
+- **仍待确认**：生产后端、正式权限、未登记的设备控制、文件上传、访客邀请和硬件完成态；测试环境的设备管理与收藏写入已按 API-06C 接入，其他并行对话未被访问，不能据此补充未落盘需求。
 
 ## 2026-11-25 初始化页面独立域名发布
 
@@ -36,7 +1540,7 @@
 - **Initialization 最终规则**：两个机型的 MPPT 都是 4 路，仅电池路径不同；无 Review 页；最后设置页直接 Apply；完成页自动或手动关闭；BMS Communication / Protocol、Permissions、模式 wire value、计划与 MPPT 阻断规则由设置页同一契约约束；接线图使用透明 PNG 并复用 `.isw-panel`。
 - **明确废弃**：不再把 initialization 写成有 Review；不再使用白色私有插画卡面；不再把初始化计划排序、校验、电池字段或 Grid profile 解释留在页面私有分支；不再把 14px 完整圆形 check 当 CSS mask；不再为非 passive 主滚动做兼容；不再使用深色按钮 rim `.20 / .15` + 透明 inner / optical 的“完全无发光”中间态，也不再使用未限主题的高亮白团；不得把全局 `*.035` 回弹阻尼重新应用到 Inverter settings。
 - **一次性范围**：具体截图中的局部像素位移、单次刷新验证记录和中间色值不回填为全站规则；只保留最终确认的稳定尺寸、状态、组件入口与禁止项。
-- **仍待确认**：Battery Protocol 生产候选值仍只有预览 `Wattsonic`；Forecast Mode 未实现；真实后端保存、认证、权限、设备写入、`Device_Init_Flag`、IPS 固件命令和 `Output_Capability_Mode` 枚举仍待生产契约。
+- **仍待确认**：Battery Protocol 生产候选值仍只有预览 `Wattsonic`；Forecast Mode 未实现；生产后端保存、正式权限、未登记的设备写入、`Device_Init_Flag`、IPS 固件命令和 `Output_Capability_Mode` 枚举仍待生产契约。
 - **归档检查**：最终归档后重新运行 `npm run check` 与 `git diff --check`；本轮仅整理规则文件，不修改运行代码、页面 UI、资源或测试。未运行全量 `npm test`，因为项目规则要求只在用户明确要求完整回归时执行。
 
 ## 2026-11-25 原生优先滚动
@@ -249,6 +1753,10 @@
 - MPPT 本轮验证：`npm run check`、`npm run test:file -- tests/verify-inverter-settings.cjs`、`npm run audit:assets`、`npm run build:site:public`（291 文件 / 2.91 MB）和 `git diff --check` 通过；深浅主题选择器、单组、双组和空组错误均已实拍检查。
 - CT Detection 新增 `CT Self-check → Current Mode`，使用共享分段提供 `Meter Current / CT Current`，映射 `Grid_Current_Mode_Set` 的 `0 / 1`；`Run check` 继续独立对应 `CT_SCAN_ENABLE`，不改变电流来源。页面明确不把 `100 A CT / 50 A CT` 作为枚举。
 - `ctCurrentMode` 独立于瞬态 `ct` 运行结果，已进入当前页 Save / Cancel、dirty 与 Operation Log；回归覆盖默认 Meter Current、仅两个选项、运行检查不改变 Current Mode、评级文案不存在和保存后的可读前后值。
+- CT Detection 已按最新 PRD 和标注替换旧结果表：保留 Current Mode / Direction check，在其下上下展示内容自适应的成功与失败结果卡，并增加每页 5 条、最多 50 条的自检历史。结果卡无描边、复用 CT 图标和语义色；成功时间固定展示，失败与历史 Reason 支持多个错误标签换行，历史状态与时间使用共享格式。`verify-ct-self-check.cjs` 覆盖上下排列、卡片 `min-height:0`、多错误、分页、两次模拟检查、窄屏无横向溢出和控制台错误。
+- Battery 页面删除重复的 `Battery Protocol` 行；并联拓扑从 live `pcsVo.batParallelSwitch` 恢复，并在取消失效时展示 `Battery #1 / Battery #2` 两套配置。每簇新增 `Battery Enabled`，单簇关闭后卡片折叠到只有使能行，另一簇与共享 SOC 不受影响。Plant detail cache 升级到 v5，确保旧缓存不会继续隐藏新拓扑能力。
+- 独立 `/settings` 页面恢复设置窗口右上角的共享关闭 X，但该按钮在 standalone 中只显示共享 hover / 按压 / 焦点交互，点击不关闭窗口且不跳回 Plants / Devices。专项回归继续覆盖独立路由、stub 数据、浅色初始主题和主题切换。
+- 修复独立预览在本地 4173 与 4175 均可能空白的问题：`/settings`、`/setup/20kw`、`/setup/50kw` 现在强制使用 bundled stub 数据，不再继承浏览器中保存的 test 数据源，也不会等待不存在的 `p25` live 详情。
 - Operation Control 的 Factory reset 已替换为 `Reset & Recovery` 嵌套弹窗入口。弹窗提供按分类恢复和 Full reset 两条路径；分类下分别映射 `Reset_operation`、`Reset_gridparameters`、`Reset_network`，Full reset 单独映射 `Reset_allcustomersettings` 并覆盖前三类效果。
 - Reset & Recovery 使用共享 modal stack、标准按钮、Glass Surface 和最终确认；本地命令只显示 preview 模拟结果。主弹窗、分类、四类详情、取消返回、危险确认、提交锁和断线提示均纳入专项回归。
 - Reset & Recovery 样式收口：详情和确认按钮保持共享默认 `36px` 尺寸，只调整操作组居中并压缩底部留白；Cancel 使用共享 neutral 玻璃，Continue / Reset 使用新增的共享 `danger-solid` 实心红玻璃和白色文字，不再增加页面私有按钮材质；分类行 hover、18px 箭头、Warning 对齐和 `16px` 内容节奏均已覆盖。
@@ -342,7 +1850,9 @@
 ### 归档口径与证据边界
 
 - 本次归档基于当前可访问的对话记录、当前工作树 `git status` / `git diff`、运行代码、专项测试与现有文档。其他并行对话无法直接访问，未出现在当前记录、代码或文档中的要求不作推断。
-- 本文件顶部的 2026-11-20 条目、`AGENTS.md`、`DESIGN-SYSTEM.md`、`docs/COMPONENTS.md` 与 [INVERTER-SETTINGS.md](./INVERTER-SETTINGS.md) 共同构成当前交接入口；页面 README 只作指针，同日更早条目只用于追溯。
+- 本文件顶部的 `2026-12-01` 日终归档才是当前交接入口；本段 2026-11-20 内容仅用于
+  Inverter settings 历史追溯。长期执行仍以 `AGENTS.md`、`DESIGN-SYSTEM.md`、
+  `docs/COMPONENTS.md` 与 [INVERTER-SETTINGS.md](./INVERTER-SETTINGS.md) 为准。
 - 当前有效参数以运行代码和专项断言为准，例如 switch `600ms / 480ms`、分段 `600ms`、条件卡 `280ms`、Running Mode `320ms`、页面交叉淡变 `260ms`。被覆盖的中间时长和方向位移不得恢复。
 
 ### 今日最终规则分类索引
@@ -376,10 +1886,10 @@
 - `2026-11-20` **纯日期统一走共享格式**：`foundations/time.js` 新增 `formatAbsoluteDate()`，输出 `YYYY/MM/DD`；Parameter Export 的 `17.11.2026` 已改为 `2026/11/17`。相对时间和带时分的时间继续使用现有 7 天规则与 `YYYY/MM/DD HH:mm`。
 - `2026-11-20` **文案改动与待决项归档**：`src/pages/inverter-settings/COPY-AUDIT.md` 现在同时记录已完成项的改前/改后和尚未批准的页面结构、术语、档案清单及演示数据问题，供直接回退与后续选择。
 - `2026-11-20` **设置初始模式与设备状态同步**：设置窗口创建模型时从设备当前模式初始化 Running Mode；当前 p25 设备显示 `ToU mode`，设置窗与顶部状态同步显示 `ToU`。Save 仅在当前页面为 Running Mode 时更新 `device.mode`，保存 Battery、Networking 等其他页面不再意外把设备模式改成 General。
-- `2026-11-20` **设置合法值修正**：`Command timeout` 最小值改为 `0`，表示不超时；固定功率因数与 cos φ 曲线范围改为 `-1–1`，允许原国别档案中合法的负 under-excited 值。Devices 的 Check code 掩码长度跟随实际值，不再固定为六个圆点。
+- `2026-11-20` **设置合法值修正**：`Command timeout` 最小值改为 `0`，表示不超时；固定功率因数与 cos φ 曲线范围改为 `-1–1`，允许原国别档案中合法的负 under-excited 值。
 - `2026-11-20` **普通设置 Save 写入 Operation Log**：当前页面保存时比较保存基线，将本次所有变更字段合并成一条新日志，每个参数独立一行并显示保存前/后值；Grid Code 切档与 Reload 继续保留自身即时记录，Save 不重复生成。当前仍使用本地预览操作者，生产需要与登录账户及 Check code 验证记录关联。
 - `2026-11-20` **点位元数据接入边界**：当前 `settings-validation.js` 的 label/unit/range 仅作为后端未接入时的 preview fallback。生产必须由后端点位 meta 提供 `label / unit / min / max / step / enumList`，不能把这些本地值固化为固件规格。
-- `2026-11-20` **本轮设置校订验证**：`npm run check` 通过（105 个 JavaScript 文件），`node tests/verify-time.cjs` 通过，`npm run test:file -- tests/verify-inverter-settings.cjs` 通过，`npm run build:site:public` 通过（287 个文件 / 2.87 MB），`git diff --check` 通过。专项覆盖设备模式初始化、非模式页保存不反向改写设备模式、timeout `0`、负功率因数、4 位 Check code 掩码与普通 Save 操作日志。
+- `2026-11-20` **本轮设置校订验证**：`npm run check` 通过（105 个 JavaScript 文件），`node tests/verify-time.cjs` 通过，`npm run test:file -- tests/verify-inverter-settings.cjs` 通过，`npm run build:site:public` 通过（287 个文件 / 2.87 MB），`git diff --check` 通过。专项覆盖设备模式初始化、非模式页保存不反向改写设备模式、timeout `0`、负功率因数、4 位 Check code 展示与普通 Save 操作日志。
 - `2026-11-20` **Inverter settings 上方状态窗入场**：每次设置窗通过共享 Depth Reveal 进入时，上层状态窗从 `translate3d(0,20px,0)` 使用 `--wd-motion-modal-content-in` / `--wd-ease-spring` 上浮归位。只能在应用 `data-ready` 后再经过两个 `requestAnimationFrame` 加启动类，避免直接刷新时动画在首帧可见前结束。该动画只作用于状态窗 transform，不得给玻璃宿主加局部 opacity / filter、不得带动下层设置窗、不得在页面切换或局部更新时重播；减少动态效果时不启动。
 - `2026-11-20` **Inverter settings 上下窗倒影**：继续修改既有 `.isw-main-shell` 的向上 `box-shadow`，不新增伪元素或第二套投影。接触线为 `0 -1px 0 rgba(0,0,0,.06)`，渐变衰减为 `0 -10px 28px -10px`；浅色 `22%` 黑、深色 `34%` 黑，两种主题都必须保持黑色，不能改成白色或浅色反光。阴影不得写到共享 `.wd-glass` 宿主。
 - `2026-11-20` **共享滚动反馈跟手性**：滑块在每个 rAF 读取最新 `scrollTop`，回弹期间也不得暂停；弹性状态下反向滚动立即清除 pull 并把当前滚轮事件交还 viewport，不能继续 `preventDefault` 导致页面停住。轨道滚轮按 `deltaMode` 归一为像素距离。该规则同时覆盖 Inverter settings 左右栏、Plants 筛选树与表格、Service Ticket 列表和回复输入等所有共享滚动调用方。
@@ -464,6 +1974,10 @@
 
 说明：本节按时间倒序保留实现快照；同一主题存在多条记录时，较新的最终状态覆盖较早中间态。长期开发规则以 `AGENTS.md`、`DESIGN-SYSTEM.md`、`docs/COMPONENTS.md` 和页面 README 为准。
 
+- `2026-11-26` **Devices 弹窗复用 Inverter settings 字段与共享操作栏**：Add、Rename、Replace 与 Heater settings 字段改用 `.wd-edit-field--adaptive` 的 36px / 18px 胶囊，复用 Inverter settings 的 13/510 字体、1px 描边和深浅主题状态。新增共享 `.wd-dialog-actions`，Inverter settings、初始化向导和 Devices 共同使用居中操作区、`8px` 间距、最小 `100px` 按钮、长文案扩展与窄屏等分。浅色 Primary / `danger-solid` 增加 `4px / 10px / .18` 抬升投影和 `.08` contact shadow，避免实底按钮贴住操作栏；disabled 透明度改为 `.48`，并排除 hover / focus 的 tint 与缩放。专项比较 Devices 与 Inverter settings 的按钮 class、glass layer、字体和 transition，并覆盖 disabled 不变、浅色阴影层次与 420px 弹窗布局。
+- `2026-11-26` **Site details 编辑选择器统一 Inverter settings**：移除旧 `.site-details-select-trigger` / `variant:"form"` 视觉路径，Country、Timezone、Price area、Currency、Installer company、Contact 六处全部改用共享 `variant:"adaptive"` Select。统一为内容自适应宽度、36px 高、18px 圆角、1px 描边、14/510 字体、轻阴影和 30px Glass 浮层；页面类只保留左右对齐。专项覆盖 adaptive class、边框、圆角、阴影、字体、Glass blur、30px 浮层偏移与六处消费。
+- `2026-11-26` **Site details 输入组件直接复用 Inverter settings**：Address 改用 `.isw-wifi-field`，Grid price 改为 `.isw-number + .isw-number-unit`，数字和币种处于同一胶囊；Plant name 使用 44px 高自适应胶囊、22px 半圆端、14px 左右内距和垂直居中。专项覆盖三类字段的 1px 描边、胶囊圆角、轻阴影、字段高度、单位复合结构与标题 X/Y 对齐。
+- `2026-11-26` **Site details 聚焦态与选择浮层修正**：标题 textarea 在浅色 hover / focus 下强制保持透明，避免旧白底覆盖 Adaptive 胶囊；填充、边框和轮廓统一由外层绘制。Site details Select 移除页面 `menuWidth` 覆盖，恢复共享菜单默认 `200px`，以 `align:"end"`、右缘 `+30px` 和顶部 `8px` 间距定位。专项覆盖浅色标题透明焦点面、无内层 outline、Installer/Contact 浮层宽度与右缘偏移。
 - `2026-11-20` **MPPT Scan interval 完全使用共享 Select 几何**：移除页面私有 `.isw-interval-trigger` 固定 `124px` 宽度，触发器现在由共享组件按内容自适应，并完整继承 `12px` 左右内距、`6px` 图文间距和 `14px` 箭头。浮层、选中态和业务更新路径不变。
 
 - `2026-11-20` **MPPT 与 Economic Mode 共用 Select 变体**：Scan interval 与 Economic Schedule Mode 现在都使用 `createSelectControl({variant:"adaptive"})` 生成的 `.wd-select--adaptive`；旧 `.isw-eco-field.isw-eco-select` / `.isw-eco-select-value` 页面覆盖已废弃。组件统一提供编辑框材质、自适应宽度、内距、字体和箭头。
@@ -514,7 +2028,9 @@
 - `2026-11-19` **Inverter settings 局部更新稳定性（导航滚动语义由 2026-11-20 覆盖）**：开关、分段、数字、模式和行内操作修改不再重建侧栏或重播页面入场；内容重绘会保留 `scrollTop`、页面顶部位置和等效控件焦点，侧栏状态值原地同步。内容滚动容器关闭浏览器滚动锚定，并在新内容 hydrate 完成后恢复原滚动值，避免局部更新被自动补正。Grid profile 仅额外刷新二级导航。页面导航当前语义为：首次访问或无记录从顶部开始，回访恢复该页自己的记录。专项回归覆盖局部更新不位移、不淡入、不重建侧栏和焦点保持，以及页面级位置记忆。
 - `2026-11-19` **Running Mode 卡片选中态与生长动效（尺寸/字体仍有效；动效已由 2026-11-20 覆盖）**：选中卡使用轻量选中填充和 `1px` 中性描边，浅色保持黑字、深色保持白字；hover / focus、`18px` 标记、`3px` 内容节奏和 `13/400/18` 次级文字仍有效。旧 `380ms` disclosure 已废弃；当前展开和收起统一使用 `320ms` 的 `--wd-motion-panel` / `--wd-ease-panel`，说明只淡变透明度，中断从当前可见高度与透明度续接。侧栏模式值列完整显示 `Peak Load Shifting`。
 - `2026-11-19` **Inverter settings 独立页面与功能基线接入**：逆变器设置移入 `src/pages/inverter-settings/`，通过 `/plants/:id/devices/inverter-settings?device=inverter&serial=<SN>` 以 route-backed modal 打开。视觉使用上下两层窗口：上方为较短、较窄的设备状态窗，只有顶部两角圆角；下方为完整设置弹窗，常规四角圆角，两个窗口边对边贴紧，并以 `.isw-main-shell` 的轻阴影表现叠层。两层复用完全相同的共享 Glass Surface 材质和共享圆角 token。下方窗顶部是 `iHybrid settings` 标题和关闭 X（上、右内距同为 `20px`），左侧为 `288px` 透明、延伸到底部且支持分组折叠的侧栏式导航，导航与内容间不画竖分隔线。右侧设置区是共享 `.wd-main-panel`，向右、向下各留 `12px`，内层 `18px` 圆角与 `30px` 外窗圆角同心。页面标题、blur 与 1px 规则最终位于滚动和回弹节点之外的 `.isw-title-layer`；左右滚动轨使用共享 `createScrollFeedback({visibility:"hover",elastic:true,content})`。`Cancel` 只回滚，只有 X 关闭；Grid 门禁和展开细节以本节之后的最终条目为准。
-- `2026-11-18` **浅色地图定位最终简化为纯色单点**：浅色模式保留 36px 透明按钮命中区，但视觉上只显示 8px 纯色 `--wd-accent-blue` 圆点；共享玻璃面、两圈波纹、`::after`、中央呼吸光晕、hover 指针高光、渐变、外描边、阴影和动画全部隐藏。深色模式仍保留原有玻璃与波纹。专项回归锁定浅色纯色背景、`box-shadow:none`、`animation:none`、玻璃/波纹/aura/glint 均为 `display:none`。
+- `2026-11-18` **浅色地图定位简化为纯色单点（已被 2026-11-26 最终态覆盖）**：该历史版本只显示 8px 蓝点并隐藏玻璃、波纹和动画；当前有效规则恢复浅色共享玻璃盘、蓝芯、呼吸、aura 与双波纹，见上方 `2026-11-26` 两条最终记录。
+- `2026-11-26` **浅色地图定位动画恢复**：浅色模式继续隐藏玻璃盘、白色 `::after` 光点、hover 高光和阴影，但恢复 8px 蓝色核心的呼吸、淡蓝光晕与两圈 `1.3s` 错峰波纹。波纹使用深蓝灰 `currentColor` 与克制蓝色 glow，核心仍无外描边和投影；减少动态效果时停止动画并保留静态蓝点。专项更新浅色核心/aura 动画、双波纹 display、动画名与 Reduced Motion 断言。
+- `2026-11-26` **浅色地图定位玻璃圆盘恢复**：浅色模式重新显示 36px 共享玻璃圆盘，沿用 `blur(18px)`、`rgba(238,238,238,.64)` tint 与 `isolation:auto` 的真实背景模糊；保留 8px 纯蓝核心、呼吸、淡蓝 aura 和双波纹。白色 `::after` 光点、hover 白色指针高光和额外外描边/阴影仍隐藏。专项更新浅色 material display、玻璃 blur/tint、动画与静态降级断言。
 - `2026-11-18` **Hero 描边与地图宽度冲突已解决**：Hero 外层保留 `1px var(--wd-separator-nonopaque)` 浅描边，地图覆盖 Hero 的 padding-box 内容区，因此在 Hero 外宽 `1000px` 时地图宽为 `998px` 属于正确结果。核心规范、页面规格和专项断言均已统一为“地图铺满 Hero 内容区”，不再要求等于含边框外宽。
 - `2026-11-18` **当日规则归档收口**：`AGENTS.md`、`DESIGN-SYSTEM.md`、`docs/COMPONENTS.md`、`docs/SITE-DETAILS.md`、`docs/USER-REQUIREMENTS.md`、`docs/PROJECT-STATUS.md` 与 Plants README 均以同一份最终快照记录当日结论；旧地图、旧定位坐标、旧图标和已废弃交互保留在明确标注的历史段中，不再作为可执行规则。当前地图以工作树为准，只请求一个 Mapbox Static Images URL，再将同一响应渲染为清晰底层与 `blur(10px)` 渐进蒙版层。
 - `2026-11-18` **当日最终规则归档**：验证采用页面快速路径；新增/返工图标默认实心面状；共享 `.wd-edit-field` 为浅灰半透明底 + blur（深 14px / 浅 16px），不挂完整 Glass Material；可见 Site details 当前地图只请求一张 `dark-v11 / light-v11`、方括号 bbox、zoom `13` 图片，并用同一响应做 0 → 10px 的分区渐进模糊，通过 `setfilter` 隐藏道路文字；定位点位于 Hero `75% / 39%`，地址右侧 `24px`、底部 `28px`，两者交互保留；Owner 联系方式点击复制、账户分隔线全宽；范围页签滚动层保留 8px 垂直缓冲。下方同日较旧记录均视为迭代历史，冲突时以本节和核心规范最终段为准。
@@ -557,7 +2073,7 @@
 - `2026-11-18` **Site details 下拉箭头组件优化**：共享 `.site-details-select-chevron` 最终放大到 `14px`，两个 Site details 页面同时更新。
 - `2026-11-17` **Site details 2 新版对比页**：新增 `/plants/:id/site-v2` 与第四个页签，原 Site details 保留。Hero 与下方卡片均无描边、无阴影；Hero 使用更高一级实色表面而不是投影建立边界。Hero 左侧只保留类型、状态、名称、PV、储能和投运日期，地址移入右侧地图并拆成地址、国家两行。Mapbox 定位图贴齐 Hero 上、右、下边，地图及地址层左缘渐变融入 Hero；定位改为单个面性图标，移除圆形底盘、浮动徽标、经纬度和 token 占位文案。下方卡片标题、图标与加号放回卡内；所有卡统一 `16px` 标题到正文间距，并移除标题下横线。第一行 Energy & tariff + Installer & support 紧凑等宽等高；Installer 使用整行公司/联系人摘要与底部邮箱/电话双列信息块，编辑态 Company / Contact 可选择，Email / Phone 自动带入且只读，Alarm email 使用共享开关。第二行 Owner information + Plant picture；Owner 展示三个完整示例账户，均有头像、联系方式与三点菜单，标题恢复为 `Owner information`。Visitor 位于 Owner 下方左列，空态文字与 Plant picture 同色并收紧底部留白。Plant picture 使用面性标题图标、紧凑空态和小圆形加号。专项回归覆盖标题回卡内、统一间距、无标题下横线、地图拆地址、面性标记、Hero 实色边界且无阴影、紧凑卡高、三账户完整性、字级/间距、同色空态和原有编辑交互。完整 `npm test` 通过；`npm run check` 通过（96 个 JavaScript 文件、99 个运行 JS/CSS 文件）；`npm run build:site:public` 通过（248 个文件 / 2.45 MB）；`git diff --check` 通过。
 - `2026-11-17` **Devices / Site details 内容结构优化**：Battery Cluster 收起行在箭头左侧增加淡色 `6 modules` 摘要。Site details 调整为左列 Basic information、Electricity price、Installer contact，右列 Owner information、Visitor management、Plant picture；Installer company、Contact email、Alarm email recipient 与 Address 改用加宽值列，Visitor 空态高度从 `132px` 压缩到 `88px`，开发预览说明只在本地 hostname 显示。Danger zone 仅在编辑态出现，并改为横跨内容网格两列、位于全部资料模块底部。专项回归覆盖新列顺序、宽度、空态高度、开发说明和危险区全宽。
-- `2026-11-17` **Depth Reveal 背景模糊连续化**：Add device 入场时背景 blur 出现两段式推进。逐帧采样确认遮罩 opacity 恒为 `1`，没有合成断帧；根因是 `wd-modal-backdrop-in` 在 25% / 50% / 75% 设有三个中间关键帧，每到一个边界速度变化都会重新开始，形成阶梯式节奏。现已移除中间关键帧，blur 与 tint 只从 `0` 插值到终值，并使用单段 `cubic-bezier(.32,.08,.2,1)` 平滑缓出；`520ms` 总时长和窗口/内容同步结束保持不变。专项回归锁定遮罩只有 `0 / 1` 两个关键帧和同一缓动曲线。
+- `2026-12-03` **Depth Reveal 背景模糊最终方案**：旧的 blur/tint 逐帧插值方案已废弃。系统 Chrome 会在重建 animated `backdrop-filter` 时突然叠深；现在最终 blur、饱和度与底色首帧固定，遮罩只以 `opacity` 和 `linear` 节奏淡入，`will-change` 仅保留 `opacity`。共享回归锁定入场关键帧只包含透明度，且多个采样点的滤镜与底色完全一致。
 - `2026-11-13` **全站锚定浮层同触发器开合**：Popover controller 新增共享 `toggle(anchor, open)`，按 anchor 是否拥有已打开 panel 分流；同一触发器第二次点击只收起，第三次再打开。覆盖顶栏 Language / Appearance / WattDesk、Recent activity、Home 图表菜单与日期选择、Plants 筛选 / 列 / 追加筛选、设备更多操作、Site details 自定义下拉与 Owner actions、Statistics 周期，以及 Service Ticket 状态 / 电站 / 工单 / 回复菜单。回归覆盖各入口打开、二次关闭、`aria-expanded=false` 和再次打开；hover tooltip 与 `@` 自动选择器保持原生命周期。
 - `2026-11-12` **Battery Cluster 自然开合动画**：Devices 的 Cluster 改用共享 `bindDisclosure()`，展开与收起以 `380ms` 共享 disclosure 时长和缓动完成高度、透明度过渡；详情上下 padding 与高度同步收起，避免实际高度卡在 `22px` 形成残影停顿，动画期间临时裁切内容并在结束后解除，标题箭头同步旋转。整块 Cluster 仍可点击收起，SN 复制继续独立且不会触发折叠；`prefers-reduced-motion` 下直接切换。设备布局观察器只在宽度变化时重算列对齐，避免高度动画逐帧触发卡片样式读取/写入。专项回归覆盖展开、整块收起、动画参数、padding 收敛、裁切清理、布局样式稳定与 Reduced Motion。
 - `2026-11-12` **Devices 连接图标与 Plants 列表统一**：设备身份行删除自定义 6px 圆点，并把设备状态收敛为单一设备的 `Online / Offline` 两态。两者复用 Plants 列表 Connection 列的内联 SVG 信号图，在设备行收至 `16px` 并上移 `1px` 与文字对齐：Online 为四根主墨色信号柱，Offline 为 55% 不透明信号柱加红色 X；图文间距 `4px`，不再使用 Status 列勾选或设备 `Attention`。`p25` 的 BMS 示例固定为 Offline，Inverter 与 Heater 保持 Online。Connection 图形抽到共享 `connection-icon.js`，列表与设备页不再复制路径。
@@ -565,8 +2081,8 @@
 - `2026-11-12` **Devices 图标可读性与 Cluster 指针焦点修正**：Offline 静音柱从 30% 提升到 55%，且循环动画只控制整体 opacity，不再与静音填充透明度相乘压暗；深浅主题下均保持可辨。Cluster 整块高亮由普通 `:focus-within` 改为 `:has(:focus-visible)`，鼠标点击后保留的按钮焦点不再锁住高亮，指针移开即消失，键盘导航仍保留 focus-visible 反馈。
 - `2026-11-12` **Battery 产品图替换为 R13 原稿**：iStorage-G3 从旧 R11 产品图切换到用户提供的 `R13_list_dark.png`。该图是 `600×600` 已透明 PNG，因此按原像素复制到 `r13-list-dark-source.png` 和运行的 `istorage-r13.png`；旧 R11 来源继续保留在 `istorage-source.png` 作回退，未引用的旧运行副本已移除。专项回归锁定运行文件、自然尺寸和本地加载，设备卡仍使用 `120×96`、`object-fit:contain`。
 - `2026-11-12` **Replace device 改为窄版弹窗**：Replace 不再复用 Settings 的 `1160px` 宽版，改为 Add / Rename 同档的 `640px` 窄版并沿用窄版 `80px` 上移。旧设备信息与替换表单由左右两栏改为单列纵向，替换字段维持 2×2；Settings 继续使用 `1160px` 双栏。专项回归锁定实际宽度、单列内容、字段网格和垂直位置。
-- `2026-11-12` **设置 / 确认弹窗独立共享动效**：新增 `components/modal-surface.css`，设备 Add / Rename / Replace / Unbind / Settings 不再套用搜索 `.wd-search-*` 的纵向入场。背景遮罩、窗口与内容统一在 `520ms` 内完成入场；遮罩继续复用搜索同等级 tint 与 `28px / 16px` blur并采用 `52% / 78% / 93%` 的分段比例。内容 frame 在同一 `520ms` 内按 `16 / 10.5 / 6.5 / 3.8 / 2 / .8 / .15 / 0px` 清晰化，前段快速去除主体模糊，后段单次变化量递减，最后平滑归零，避免动画尾端突然消失并保持整体利落。退场时弹窗、内容 frame 与背景共用 `420ms`、均从 `0ms` 开始；背景没有满模糊保持段，tint 与 blur 从第一帧同步下降，并采用前快后慢的 `64% / 27% / 8%` 分段比例，让主要模糊在前半段消退、尾部平滑收尾，避免最后突然归零。弹窗本体在 `1400px` perspective 中从屏幕近端 `translateZ(64px)` 的轻微放大状态单调收拢到实际尺寸 `0`，不会穿过目标平面或产生生硬回弹。退场向 `translateZ(42px)` 轻微放大、淡出并模糊 `8px`。新增 modal motion token 与 enter/exit duration helper；搜索原动效不变，Reduced Motion 直接切换。
-- `2026-11-12` **弹窗入场末帧闪暗修正**：根因是入场完成后移除 `data-entering` 会同时撤销动画填充和遮罩合成提示，使 `backdrop-filter` 在最后一帧重新合成。现在开放状态保留入场终态与 `will-change`，只写入 `data-entered`；直到关闭的同一帧才移除 `data-entering` 并进入 `data-closing`。遮罩动画终帧和静态背景统一使用同一 color-mix 表达式，避免颜色空间切换造成亮度跳变。
+- `2026-12-03` **设置 / 确认弹窗独立共享动效最终版**：继续复用 `components/modal-surface.css` 与 Depth Reveal。遮罩 `220ms`、内容清晰化 `300ms`、窗口落位 `360ms`；遮罩最终 blur/tint 首帧固定，只以 opacity 线性淡入，避免 Chrome 合成跳变和半秒模糊等待。退场时窗口、内容与背景共用 `420ms`，从第一帧同步收尾；具体模糊与窗口参数以当前设计规范和组件手册为准。
+- `2026-11-12` **弹窗入场末帧闪暗修正**：根因是入场完成后移除 `data-entering` 会同时撤销动画填充和遮罩合成提示，使 `backdrop-filter` 在最后一帧重新合成。现在开放状态保留入场终态与遮罩的 `will-change: opacity`，只写入 `data-entered`；直到关闭的同一帧才移除 `data-entering` 并进入 `data-closing`。遮罩动画终帧和静态背景统一使用同一 color-mix 表达式，避免颜色空间切换造成亮度跳变；`2026-12-03` 起遮罩本身只做 opacity 入场，不再动画 blur/tint。
 - `2026-11-12` **Depth Reveal（景深浮现）命名与共享范围归档**：将共享设置 / 确认弹窗动效正式命名为 **Depth Reveal（景深浮现）**。当前 Add、Rename、Replace、Settings、Unbind 全部经 `createDialog()` 使用 `.wd-modal-*` 与同一套 motion token；后续同类弹窗也必须复用，不得复制动画或回退搜索样式。
 - `2026-11-12` **Site details 删除确认统一**：移除 `Delete plant` 的浏览器原生 `confirm()`，改用共享 `createConfirmDialog()`。弹窗与设备 `Unbind device` 同构：`480px` 居中、危险图标底托、Cancel / Delete plant 两按钮，并使用 Glass Surface 与 Depth Reveal。确认后仍只提示本地预览未连接后端，不删除样例电站。
 - `2026-11-12` **全站原生确认框清零**：Site details 的丢弃未保存资料、Service Ticket 的删除工单、删除回复、关闭 / 重开工单全部改为共享 `createConfirmDialog()`。`components/modal-dialog.js` 统一弹窗外壳、焦点循环、Esc、外点关闭和 Depth Reveal；`confirm-dialog.js` 提供 480px 居中确认内容。`npm run check` 新增静态检查，运行代码出现 `confirm / alert / prompt` 即失败。
@@ -587,7 +2103,7 @@
 - `2026-11-10` **全屏弹窗统一复用首页搜索表面与 motion**：设备 Add / Rename / Replace / Unbind / Settings 共用 `.wd-search-fullscreen`、`.wd-search-backdrop`、`.wd-search-panel--fullscreen`、`.wd-search-panel-frame` 和共享 Glass Surface。深色遮罩为 `28px` blur，浅色为 `16px`，圆角统一 `30px`；入场沿用 `980ms` 搜索序列，退场沿用 `560ms` 遮罩长尾，并新增共享 `fullscreenOverlayEnterDuration()` / `fullscreenOverlayExitDuration()` 供首页搜索和设备弹窗共同调用。最终定位统一为视口居中后按档位上移：普通窄版 `80px`、宽版 `24px`、确认版 `80px`；不得使用固定顶部偏移。专项测试覆盖共享类、玻璃分支、遮罩参数、圆角、尺寸档位、纵向位置和打开/关闭状态。
 - `2026-11-09` **Statistics 图表材质精修**：外层 Statistics 保持透明、无底色、无边框、无圆角和无投影；颗粒分别裁切在 Self-powered 底扇区、Savings `16px` 轨道和 Current state 胶囊上，不使用覆盖整块图表的矩形噪点层。Self-powered 另含收缩后的中性白光、径向底盘渐变及底环/数据环共享的左上亮、右下暗中性渐变描边；Energy 为双层顶点辉光；Current state 为横向大范围高光且无描边、无内外阴影。原玻璃浮窗保持原材质并位于图表材质上方。材质作用域为 `.is-statistics-optimized`，页面下方不增加存档副本。改动前三个相关文件的备份位于 Source 外 `Backups/plants-statistics-pre-material-2026-11-09/`。
 - `2026-11-09` **Energy 顶部点与浅色辉光**：顶部数据点半径放大到约 `3.35`，仍保持与下一点的安全间距；浅色主题 Supply 点改为 `#73726d`，Supply 辉光使用低透明中性灰，避免黑点与脏边。
-- `2026-11-09` **Energy trend / Statistics 顺序交换**：Energy trend 移至 Statistics 上方，DOM、桌面网格、`901–1450px` 的 2×2 和 `≤900px` 单列顺序同步调整；趋势保留标题、模式切换、Today 和 `0.6px` 网格，三条数据折线通过 `.plant-overview-chart.is-line-hidden .plant-overview-chart-line{display:none}` 全部隐藏。
+- `2026-11-09` **Energy trend / Statistics 顺序交换**：Energy trend 移至 Statistics 上方，DOM、桌面网格、`901–1450px` 的 2×2 和 `≤900px` 单列顺序同步调整。该阶段的隐藏折线状态已由 2026-11-27 真实时序接入覆盖，不再有效。
 - `2026-11-06` **Statistics 宽屏七列与可见间距均分**：宽屏使用 `窄 / 弹性间隙 / 宽 / 弹性间隙 / 窄 / 弹性间隙 / 宽` 七列，窄内容 `clamp(176px,11.8vw,205px)`、宽内容 `clamp(289px,calc(27.2vw - 119px),720px)`、三条间隙均为 `minmax(32px,1fr)`。Energy 从内容区左缘开始，Current state 在右缘结束。Self-powered viewBox 为 `34 0 206 116`，Energy 为 `0 0 228 116`。`1499px` 三个可见间隙均约 `68.41px`，`1793px` 均约 `94.54px`，`2551px` 均约 `209.76px`。
 - `2026-11-06` **Energy 图例与读数精修**：图例圆改为复用动态柱顶圆半径，Supply / Demand 文字提高到 `12px / 600`；圆点按字体视觉基线做少量上移并与文字共用垂直中线，实测中心误差小于 `1px`。两组图例之间增加净空，`1499px` 视口实测约 `7.3px` 且断点下不低于 `6px`。柱顶整数改为直接舍去小数，精确值继续保留在浮窗与 `aria-label`。浮窗纵向锚点从柱顶圆改为整组最高柱顶数值，并再上移保留至少 `5px`；横向中心回到当前柱组并在模块边界内夹取，不再为了避让图例漂到其他柱组。
 - `2026-11-06` **Savings 轨道细节精修**：行框描边提高到 `2px` 并提高对比；框内文字增大到 `12px / 400`。灰轨与右端空心圆同步放大到 `15px`；左侧状态点改为整数位置的 `11px` 并完整包在轨道内部。两个端点均由 HTML 圆改为内联 SVG circle，左点消除小尺寸 CSS 圆的锯齿，右端空心圆的描边也在 SVG 内完成，不使用阴影或投影。深色轨道与空心内部统一为 `#4d4d4d`，右端改为平切并藏入端点下方；最短轨道保留 `24px` 宽度，使两个端点保持接近但不重叠。轨道尾部另预留 `6px`，最长值实心端点与行框的右侧留空因此与轨道上下留空一致。轨道长度仍按真实 kr 相对最大值计算。
@@ -610,18 +2126,13 @@
 - `2026-11-05` **Self-powered 底盘提亮**：底扇区改为独立主题变量，深色主题使用前景色 28% 的浅灰，浅色主题使用 12% 的浅灰；数据花瓣、圆角路径、均匀间隙和文字反差逻辑不变。
 - `2026-11-05` **主视觉区彻底透明**：删除 `.plant-overview-canvas::before` 和 `.plant-overview-flow::before` 两层渐变，并把空舞台的背景、边框、圆角、阴影全部归零。Energy flow 仍保留原网格行与完整高度作为后续内容占位，Operations 对齐关系和 Statistics 起始位置未改变；回归新增伪元素无渐变、舞台透明、无边框/圆角/阴影断言。
 - `2026-11-05` **Statistics 读数玻璃浮签**：Energy、Savings、Self-powered、Current state 四个图表读数统一挂载共享静态 Glass Surface（`.wd-glass--surface` + `.wd-glass--static`），不再使用图表局部半透明底。读数按当前 hover / focus 行线条的真实屏幕位置动态上移，左缘与线条起点对齐并保留 `6px`；Savings 采用标签与金额同行布局，在 1440×900、1519×1252 和 1640×1252 下均不覆盖线条、组标题或总额。玻璃材质与文字内容分层，切换读数时不会删除材质。Savings 来源文字提高到 `11px`，增加 `1px` 光学下移后与线条中心误差不超过 `1px`；四行 pitch 增至 `26` 个 viewBox 单位，在 1519px 视口实测约 `23px`。
-- `2026-11-05` **Plants Operations 三卡与子页**：右侧 rail 改为 `repeat(3,minmax(0,1fr))` 三卡等高、8px 间距；三卡直接复用全局 `.wd-discussion-card`，浅色统一纯白无投影、深色保留共享描边和双层阴影。整卡支持 hover 放大、鼠标与键盘进入当前标签内的 `/plants/:id/faults|logs|tickets` 占位子页，面包屑增加到 `Plants / 电站 / 子页` 三层。Fault 移除 `Clear`；System Log 删除内部终端矩形并直接排版在外层卡上；Service Tickets 在标题行右侧使用 36px 中性玻璃加号，底部 New ticket 已删除。新增共享 `plants/sections.js` 作为 slug/标题来源，路由支持刷新、历史、device 查询参数与未知子页拒绝。
-- `2026-11-05` **Operations 卡与子页页头精修**：Operations rail 改为从上下文条顶边开始，与 Energy flow 同高结束；三卡继续等高。卡片标题提升到 `14/14 medium`，正文和票号至少 `12px`，日志从 `10px` 提升到 `12px` 等宽字。Ticket 玻璃加号的材质注册半径由 `14px` 修正为 `18px`，最终 `36×36 / border-radius:50%` 为正圆。子页面包屑中分隔箭头后的电站父级取消负左边距，电站名文字与 Overview 同 X 起点且 hover 胶囊不再覆盖箭头；电站收藏按钮改为挂在电站面包屑项内，子页继续显示。回归新增圆按钮、状态条同顶、字号、面包屑起点/hover 边界和收藏保留断言。
-- `2026-11-05` **Operations 卡内距与标题节奏**：三卡保持 `18px` 圆角，四边内容内距统一 `12px`；标题从卡片顶部和左侧各内缩 `12px`，标题行固定 `36px`，标题到下方内容增加到 `20px`。Ticket 的 36px 正圆玻璃加号改为卡片右上角绝对定位，上下/右侧各距边缘 `6px`，与标题中心仅差 `4px`；玻璃材质注册半径保持 `18px`。
+- `2026-11-05` **Operations 卡内距与标题节奏（历史，已被 2026-12-02 覆盖）**：三卡保持 `18px` 圆角，四边内容内距统一 `12px`；当时标题行固定 `36px`，现行三卡已统一为 `20px + 6px`。Ticket 的 36px 正圆玻璃加号改为卡片右上角绝对定位，上下/右侧各距边缘 `6px`，与标题中心仅差 `4px`；玻璃材质注册半径保持 `18px`。
 - `2026-11-05` **Operations 卡左右留白**：三卡上下内距保持 `12px`，左右从 `12px` 增至 `16px`；标题行、正文间距、18px 卡片圆角和 36px 右上玻璃加号几何保持不变。回归断言同步为标题左侧 `16px`、顶部 `12px`。
-- `2026-11-05` **Plants 子页页头与占位收敛**：子页隐藏 `Overview / Devices / Site details` 标签行，详情视口从页头下直接开始；空白占位区改为填满正文内容区后水平、垂直居中。多级面包屑中电站父级链接保留左右各 `8px` 内距，hover 胶囊与 Plants 一致且不覆盖箭头；收藏按钮以 `-8px` 左外边距抵消链接内距并紧贴电站名。回归增加 tabs 隐藏、占位居中、父级左右内距、收藏间距与 hover 边界断言。
 - `2026-11-05` **Operations 标题字阶回调**：三卡标题从 `14px` 调整回共享 `Footnote/Emphasized` 的 `13px / 590`，正文、日志和元信息保持 `12–13px`，避免标题压过内容层级。
 - `2026-11-05` **Overview 空白流动区与透明上下文**：删除 Energy flow 的标题和 LIVE 整行，空舞台从 flow 容器顶边铺满；Plant context 的四项状态信息保留，但移除背景、圆角和面板表面，只让图标与文字直接落在画布上。
-- `2026-11-05` **Operations 文案与空态**：三卡标题改为 sentence case：`Fault & warning`、`System log`、`Service tickets`。无关联工单时删除 `None`，Ticket 空态与无故障内容分别在卡片剩余正文区域内水平、垂直居中。System Log 继续使用等宽字体，消息改为 `white-space:normal`、`overflow-wrap:anywhere`，取消 ellipsis。
 - `2026-11-05` **Operations 空态光学居中**：no-fault 内容恢复图标在左、标题与说明在右的原始排版，以整组形式在剩余正文区域居中并上移 `6px`；无工单文案同样居中上移 `6px`。Ticket 数量为空时不渲染 `None`。
-- `2026-11-05` **System Log 行内代码流**：日志取消固定三列，时间、设备、消息按行内顺序连续排布；换行回到最左侧，时间/设备/消息三级颜色保留，消息无省略号。新增 5 行样例内容和共享非弹性内部滚动，便于验证长消息换行。
-- `2026-11-05` **下半区纵向节奏与分隔线层级**：画布行间距增至 `16px`，Statistics 行高 `210px`、上下内距 `20px`；Energy trend 顶部内距 `20px`、底部归零。两个模块顶部分隔线改为 `2px`，图表网格保持 `1px`。趋势折线上下各只保留约 8 个 viewBox 单位并占满约 94% 的图表高度，回收底部大块留白。
-- `2026-11-05` **Plants Overview 全页信息层级精修**：主视觉继续保留空舞台，不提前填充内容。站点上下文拆为 System status 与 Site environment 两组；宽屏左右分布，`901–1450px` 两行两列，窄屏顺序展开。设备轨、主列和运维栏在宽屏调整为 `152px / flex / 284px`、列距 `20px`；`≤1180px` 使用 `144px / 246px`、列距 `16px`。Statistics 统一 12px 标签与 15px 数值，Savings 改为总额加 8px 比例条和语义来源列表，Self-powered 环图增加中心百分比；BMS / Heater 单行摘要压缩到 136px 并居中，消除原来的大块空区。Trend 主系列 2.4px、比较系列 1.5px 并降低透明度，使用非缩放描边。Operations 三卡统一标题行与正文区，Fault code 使用中性小胶囊，Ticket 行增加整行 hover，System Log 的 LIVE 增加状态点。浅色内容辅助文字只在 Overview 内提高可读性。专项回归新增上下文分组、比例条、环图中心值、趋势层级结构与设备摘要高度断言。
+- `2026-11-05` **下半区纵向节奏与分隔线层级（历史中间态）**：画布行间距增至 `16px`，Statistics 行高 `210px`、上下内距 `20px`；Energy trend 顶部内距 `20px`、底部归零。该日曾把两个模块顶部分隔线设为 `2px`，现已被 2026-12-01 的 `1px` 全幅不透明线覆盖；图表网格保持 `1px`。趋势折线上下各只保留约 8 个 viewBox 单位并占满约 94% 的图表高度，回收底部大块留白。
+- `2026-11-05` **Plants Overview 信息层级**：站点上下文分为 System status 与 Site environment；当前最终布局为桌面单行、空间不足时收窄地点文字、`≤900px` 才顺序展开，旧 `901–1450px` 两行规则已废止。设备轨、主列和 Operations 的尺寸、Statistics 图表与设备统计的最终参数以当前设计规范和 Plants README 为准。
 - `2026-11-05` **Statistics 四组对齐收口**：Statistics 行高增至 `224px`，四组改为严格等宽并以 `32px` 列距分隔。每组使用相同的 `20px` 标题行、`10px` 标题到正文间距和 109px 正文区；组标题统一 `14px / 510`，同顶对齐，第一行属性同基线。Energy 改为每行左右标签与读数对齐的双列规则；Savings 改为单列四行来源列表并在底部显示总占比条，避免等宽后文字省略；Self-powered 与 Current state 同步使用一致的行高。专项回归新增组宽、组高、标题 y、正文 y、首行 y、标题字号以及 Savings 无截断断言。
 - `2026-11-05` **Statistics 语义重排**：根据原始设计重新映射四组含义。Energy 使用 `3×2` 方向化指标，标签在上、数值在下，分别表达购售电、电池充放、光伏与家庭用电；Savings 保留总额、四行来源收益和比例条；Self-powered 的来源行增加对应 kWh，与百分比并列；Current state 把状态和瞬时功率合并进同一实底语义胶囊。宽屏保持四等宽，`901–1450px` 改为 2×2 等宽组网格并将 Statistics 行高设为 `370px`，保证 Energy 标签完整、Self-powered 双值可读。Self-powered kWh 暂由本地样例家庭用电量乘以来源占比派生，不是后端分项读数；专项回归新增 Self-powered kWh/百分比组合、Current state 语义胶囊、三列 Energy 和无截断断言。
 - `2026-11-05` **Statistics 接入 lieflat-charts**：新增 `pages/plants/statistics-charts.js`。按 skill 要求先比较 Lupi 与 Basics：选定 F6 Paired Rungs 表达 Grid / Storage / Site 两组能源方向，L3 Barcode Lollipop 的横置版表达四项节省收益，F4 Tick Donut 表达 100% 来源构成，F1 Rung Bars 表达四项实时功率。L2 Dot Cascade、L14 Hundred Field、F12 Dumbbell Queue 分别因排名语义、区域过密和前后对比语义不适配而淘汰；未使用 Glance。四张图使用统一黑白灰 ladder，梯档、lollipop 和刻度加粗到可辨认的实体重量；Energy / Savings / Self-powered 的精确值默认隐藏，hover / focus 显示，Current state 默认显示文字状态与 kW 数值。图表组沿用共享 chart 动效 token。回归覆盖模板身份、100 个百分比刻度、3 个来源图标、4 个 Savings/Current 行、无彩色描边、默认读数隐藏、focus 读数出现、Current state 常驻文字和线条最小重量。
@@ -629,9 +2140,9 @@
 - `2026-11-05` **共享分段组件收束**：移除 Plants 专属 `plant-overview-trend-switch` 类和页面级 `max-width` 覆盖，默认高度、外框内缩、选项内距、圆角、字形光学校正与响应式最大宽度全部收回 `components/segmented-control.css` 的组件级 CSS 变量。页面只传入选项、标签与业务回调。组件继续提供移动指示层、键盘、ResizeObserver、快速连续切换和销毁能力；专项测试改从页面上下文定位共享 `.wd-segmented-control`，验证页面不再依赖专属类。
 - `2026-11-05` **Statistics / Energy trend 双横线分隔**：按最终反馈移除两区圆角外框和四周描边，只在 Statistics、Energy trend 各自顶部保留一条 `1px` `--plant-overview-line`，不画左右与底部线；两区仍保持透明背景、四边 `16px` 内距和 `12px` 区块间距。同步移除 `Energy flow` 标题、趋势图例、纵轴刻度与底部时间范围文字；`Energy flow` 仅保留右上角 `LIVE` 与空容器，趋势内部保持 `40px` 标题和自适应图表行。统计行高为 `200px`，窄屏分段控件在共享组件内自动将选项内距降为 `8px`。
 - `2026-11-04` **Plants Overview 页头收藏微调**：收藏按钮与电站标题间距收紧到 `4px`，图标下移 `0.5px` 做光学居中；按钮不挂玻璃材质，避免出现玻璃底缘。外层按钮命中区和布局盒固定不动，只让内部图标以自身中心放大：hover / focus `1.28`、按下 `1.38`。专项回归增加标题间距、图标中线、hover 中心不横移和按压缩放断言。
-- `2026-11-04` **Energy trend 分段切换与周期按钮（历史中间态，动效与标签已由 2026-11-19 规则覆盖）**：本条记录早期选项与 `320ms` panel ease。当前最终实现使用 `All / Default / Battery / Frequency`、`600ms` soft-spring 胶囊和 `0px` 标签偏移；`Today` 继续是独立 36px 玻璃周期按钮，复用 Home 的日历图标、14/14 标签、`createDatePicker()` 与 Apply。
+- `2026-11-04` **Energy trend 分段切换与周期按钮（历史中间态）**：早期 `All / Default / Battery / Frequency` 分段选项已由 2026-11-27 的真实指标选择替换；`Today` 仍继续复用 Home 的日历图标、14/14 标签、`createDatePicker()` 与 Apply。
 - `2026-11-04` **Plants Overview 范围页签统一**：`Overview / Devices / Site details` 共同使用 `.wd-scope-button` 的 36px 胶囊、13px / 510 标签与 4px 间距，标签行复用 Service Ticket 工具栏的上 `16px` / 下 `14px` 留白；未选中无外描边并使用 `Fills/Quaternary`，选中使用 `Fills/Primary` 与共享内描边。三个页签 hover 均提亮并放大到 `1.045`，按压到 `1.09`；`Devices / Site details` 仍保持 disabled 且不触发跳转。
-- `2026-11-04` **Plants Overview 详情首版（本地交互预览）**：`/plants/:id` 从占位页升级为 Living Field 连续画布。默认选中设备顺序第一台，多设备通过左轨切换并同步 `?device=`；只有一台设备时整轨隐藏并回收画布。`Overview / Devices / Site details` 复用共享 `.wd-scope-button` 和 Service Ticket 范围控件样式：36px 胶囊，未选中为无描边的实体 `Fills/Quaternary`，选中为 `Fills/Primary` 与共享内描边，标签行复用服务工具栏的上 `16px` / 下 `14px` 留白且无底部分隔线；详情页左右内距 32px，统计与趋势横跨整行，画布填满工作区高度。玻璃材质只用于可操作控件，静态上下文条和统计面板使用普通实体表面；`Energy trend` 的四段切换与独立 `Today` 周期按钮使用共享玻璃，统计整卡不得玻璃化。顶部上下文条恢复运行状态、通信、天气、地点与本地时间四项，以图标 + 值呈现且不再显示重复字段名；`901–1450px` 使用两行两列，`≤900px` 使用单列 Flex 流并按顺序展开，不重叠。`Energy flow` 当前按用户要求只保留标题与空容器，内部设备、节点、连线、读数和圆环全部移除，后续重新设计后再接入。逆变器默认显示 `Statistics / Today` 天视图，以普通实体面板承载 Energy、Savings、Self-powered、Current state 四组；电池放电计入 From battery、电池充电计入 To battery；电池、加热器保留对应设备统计，Day / Month / Year / Total 后续接入。设备切换继续同步统计、趋势和系列显隐。右侧 Operations rail 拆成 Fault & Warning、System Log、Service Tickets 三张独立普通卡片，使用 8px 间距；Fault 卡直接展示两条告警、设备上下文与 4300 / 8093 错误码，System Log 使用深色等宽终端与共享 `HH:mm:ss` 时钟，Service Tickets 的票号和状态位于首行、标题最多两行并可直接打开。收藏复用列表存档；Devices 与 Site details 仍禁用。`tests/verify-plant-detail-overview.cjs` 覆盖设备默认与 URL、单设备隐藏、空 Energy flow、仅交互控件玻璃、实体范围控件、四张独立控件/卡片校验、四项站点上下文、无重复分割线、告警/日志密度、逆变器默认天视图、趋势切换与日期浮窗、状态条与右栏列边界、统计/趋势全宽、深浅主题、移动端无重叠与 420px 无横向溢出。
+- `2026-11-04` **Plants Overview 详情首版（本地交互预览）**：`/plants/:id` 使用 Living Field 连续画布，默认选中设备顺序第一台并同步 `?device=`；单设备时隐藏设备轨。`Overview / Devices / Site details` 使用共享范围控件，玻璃只用于可操作控件。顶部上下文四项、Operations 三卡、Statistics 与 Energy trend 的后续最终变化分别由 2026-12-02 与 2026-12-01 规则覆盖；旧 `901–1450px` 两行上下文、占位子页与等宽 System log 描述均不再有效。
 - `2026-10-30` **项目整合与标准入口统一**：新增 [项目地图](./PROJECT-MAP.md)，集中说明当前路由、数据边界、标准应用顺序、记录职责、清理与交接流程。运行时抽出 `foundations/dom.js`、`components/time-label.js`、`createStandardButton()` 和 `createMaskedIcon()`，Plants / Service Ticket 不再各自复制文本节点、时间节点、标准按钮和遮罩 DOM 工厂；移除日期选择器过期的 `.wd-date-action` 兼容类、停用的 popover/toast token、无引用的 `addMentionAction()` 与状态字段。当前页面布局、视觉、路由和交互按原样保留；另清理 1393 个可再生产物文件（约 161.97 MB），整理前快照覆盖全部被清理内容。
 - `2026-10-30` **Plants 深色筛选条与表头表面（已用真实 Chrome 验证）**：已应用筛选条从普通 `Backgrounds/Tertiary` 的 `#2C2C2E` 改为 `Backgrounds/Tertiary Elevated` 的 `#3A3A3C`，解决左侧与斜向渐变面板重合的问题；表头改为滚动区外的独立同步表格，深色透明显示父面板背景，彻底移除实色矩形和 `backdrop-filter` 模糊带。浅色纯白筛选条和主面板同色表头保持不变。
 - **规则优先级**：本文件按开发阶段追加，越靠上的同日条目和 `AGENTS.md` / `DESIGN-SYSTEM.md` 的最终规则优先于旧快照。下方 `2026-10-29` Service Ticket 条目中的“列表内草稿 New ticket”“textarea 回复输入”“58px 楼内行高”“深色/浅色均带描边阴影”等描述仅代表当时阶段，已被 10-30 的新工作区 New ticket、contenteditable、49px 行高和浅色纯白讨论表面取代。
@@ -732,7 +2243,7 @@
 - Figma 文件 `7hGGOqflIMGWTYQMm9tce0`；深色 **Home-主画板** `14434:3261`，浅色 **Home-主画板 - 浅色模式** `14704:3871`，所在 page `14405:17661`。
 - 原生 HTML/CSS/ESM。双主题颜色变量、命名字体 style、原始图标和本地 SF Pro 已保存；语义 token 引用生成色表，已确认固定几何保持原稿。
 - 侧栏与顶栏使用语义组件；内容仍使用首页专有场景适配。原始 509 节点用于溯源，生成场景保留 328 个，运行场景再排除已删除的 Period metadata 整枝后渲染 326 个。
-- 顶部工作区标签默认只有一个 Home（不预置 Plants 占位），宽度在 58–180px 内自适应；可新增、关闭、横向滚动，并可用键盘切换；多 Home 标签统一显示 Home，各自保留路由、搜索、周期与滚动状态。侧栏导航在当前标签内切换内容，不新建标签；地址栏跟随当前标签。Plants 与 Service Ticket 显示真实本地页面，其余未建页面显示共享的“图标 + Coming soon”占位，图标沿用该路由原始彩色/中性素材。
+- 顶部工作区标签默认只有一个 Home（不预置 Plants 占位），宽度在 58–180px 内自适应；可关闭、横向滚动，并可用键盘切换。现行规则进一步收敛为单 Home：已有 Home 时再次点击 Add 只激活原 Home，没有 Home 时才创建临时 Home；临时 Home 导航到已有页面后关闭。每个标签保留自己的路由、搜索、周期与滚动状态。侧栏导航在当前标签内切换内容，不新建标签；地址栏跟随当前标签。Plants 与 Service Ticket 显示真实本地页面，其余未建页面显示共享的“图标 + Coming soon”占位，图标沿用该路由原始彩色/中性素材。
 - 顶栏后退 / 前进已接入**当前标签内**的本地页面历史：切换路由时写入该标签，端点处使用真实 `disabled` 并阻止鼠标与键盘，新路由会截断前进分支；切换标签恢复该标签自己的历史位置，关闭标签时删除对应记录。页面 URL 也已接入：刷新、复制链接、浏览器后退/前进和标签切换都会还原对应路由；标签内前进/后退使用 `replaceState` 收回规范地址。多标签集合、顺序、活动标签和滚动快照在刷新后恢复；标签内前进/后退栈仍每次刷新从当前页重新开始。
 - 新增标签的最终槽位在节点插入前按“插入后”的标签数量算好；既有标签首帧直接采用新槽位，新标签只从 0 连续展开，Add 按钮随槽位移动。压缩状态下不再出现旧平均宽度的一帧闪跳。
 - 无真实内容的路由使用共享空状态 `components/empty-state.js` / `.css`：图标 64px、文字 18px / 510 灰色 Coming soon，水平居中，整组相对面板垂直中心上移 119px；彩色素材保留原色，中性素材使用不透明遮罩，进入时 4px 淡入。Plants 列表、`/plants/:id` 占位、Service Ticket 列表与详情不使用该空状态作为主内容。
@@ -744,7 +2255,7 @@
 - `2026-10-22` 首页三列快捷入口行恢复实际跳转：Workspace 的 Plants、Service ticket、Statistics 分别进入各自路由；Following 的五个示例电站行暂时统一进入 Plants，因为名称尚未对应真实电站 ID；不新增虚假的站点页面。全部行复用共享 `enhanceControl()` / `openRoute()`，鼠标、Enter 和 Space 均可在当前标签内打开，不新增标签，下划线与 hover / focus 不变。单行聚焦回归见 `tests/verify-shortcuts.cjs`。
 - 首页 `Recently visited` 使用浏览器 `localStorage`（`wattdesk.recent-visits.v1`）保存最近 8 条 `{route, params}` 访问记录，刷新后仍在；连续重复位置不追加，首次进入至少保留当前 Home。所有工作区标签共用这一归档，左上角历史浮窗读取同一数据；顶栏后退 / 前进仍按标签独立。它只是本地预览归档，不能称为云端同步或跨设备历史。列表行左侧固定使用原始中性时钟图标，路由彩色图标只出现在历史浮窗中。电站详情按 `Plants / 电站名` 展示层级并保留完整名称。两条 `View all` 均是真实按钮，共享下划线与 hover / 键盘 focus 的主文字色（深色纯白、浅色主墨色），但点击目标不同：Following 在当前标签跳转 Plants，Recently visited 打开锚定侧栏历史图标的历史浮窗；都不切换或新增标签。
 - 搜索使用共享 `search-surface.js`：侧栏快捷入口、首页内联搜索框和结果面板共用 `Ctrl/Cmd` + `K` 双键帽，统一 `Footnote/Regular`、SF Pro、`4px` 间距与主题次要文字色；首页内联键帽组右缘固定内缩 `20px`。全屏搜索框由 `createSearchField()` 生成，直接复用首页字段的 `46px / 23px` 胶囊、18px 放大镜、共享玻璃填充与模糊，只省略快捷键；放大镜使用 `masks/asset-35.svg` 不透明遮罩。两处可见默认文字同读 `search.js` 的 `SEARCH_FIELD_PLACEHOLDER`，不得再单独写全屏占位文案。首页内联结果浮窗复用日期选择器的玻璃表面，全屏搜索使用整页高斯模糊、同一字段和独立结果面板；空白点击与 Esc 均可关闭。两处搜索框均通过 `.wd-glass--no-scale` 禁止点击放大。底部 `↑ ↓ Navigate`、`Enter Open`、`Esc Close` 是可操作按钮：分别推进选中项、打开选中项、关闭当前搜索面板；鼠标点击后焦点保持在输入框。结果项固定 40px 高，标题与分类同行为 `Plants - Pages`，标题主色、分类次级色，中间 4px。清除按钮通过真实 `input` 事件让结果区回到 Quick links / Recent searches。查询为空时显示本地 `wattdesk.searchHistory.v1` 保存的 Recent searches（最多 8 条、可删除），它是历史搜索而非最近访问页面；输入后替换为本地索引结果。当前仍未接入后端搜索或云端历史；页面路由已接入，见本轮 URL 与深链接条目。
-- 账户入口与通知按钮的旧上下文/通知浮层已按用户要求删除，等待重做；按钮、玻璃和 hover 状态保留。重做前点击不展开旧浮层，也不得从旧组件、历史文档或备份恢复。
+- 旧的账户上下文/通知浮层不得恢复；账户浮窗和通知中心已分别按后续线上对照结果重做。
 - `2026-10-22` 浮层菜单统一：新增共享 `components/menu-popover.js` 与 `.wd-menu` 内胆，`History`、`Language`、`Appearance`、`WattDesk` 共用 20px 顶距、10px 侧/底距、36px 行高、14/14 medium、固定 20px 勾选槽和 10px 尾距。顶栏三个紧凑菜单统一 `200px / 30px`；历史浮窗于 `2026-10-29` 为完整路径调整为最多 `380px / 30px`；Glass Surface 材质与深浅参数未改。语言列表加入 `简体中文`、`Deutsch`、`Čeština` 占位，只做本地勾选视觉，不接本地化或持久化。`npm run check`、`verify-floating-surfaces` 与最终完整 `npm test`（10 个套件）通过。
 - `2026-10-22` 连续圆角定稿：共享曲线由 `superellipse(1.05)` 调整为用户在实际 30px `Energy generated` 卡片上确认的 `superellipse(1.2)`。卡片仍为 30px、右侧大底 10px，正圆/胶囊保持原形，尺寸、间距、描边、玻璃和投影均未改；30px 对角轮廓比普通圆角内收约 0.97px，肩部更紧但仍读作原半径。该值是视觉选择，不是 Figma 60% 的数值换算。`verify-foundations` 通过（`contour.shared=superellipse(1.2)`、动态节点同步、圆/胶囊不变），并已生成深浅主题卡片与首页截图。共享入口继续自动分类现有及未来节点，包括新增 DOM 和尺寸变化。
 - `2026-10-22` 浮层跟随滚动：共享 `components/popover.js` 由“打开时测一次坐标”改为实时定位，`scroll` 采用 document 捕获阶段监听嵌套滚动区，`resize` / `visualViewport` 变化用 `requestAnimationFrame` 合并重算；以 `offsetWidth` / `offsetHeight` 避开开合缩放的翻转漂移。触发元素一半以上滚出视口时关闭，不再夹在视口边缘。日期选择、`Chart options`、顶栏菜单、历史浮窗自动继承；内联搜索结果由滚动关闭改为跟随定位，工作区标签 tooltip 补齐同一套捕获滚动 / `visualViewport` 重算并在标签离开视口时收起；全屏搜索是模态、不跟随。`verify-floating-surfaces` 新增两类真实滚动断言并清除调试输出，`npm run check` 通过。规则已同步 `DESIGN-SYSTEM.md`、`COMPONENTS.md`、`USER-REQUIREMENTS.md`。 同一规则也已写入根 `AGENTS.md`，后续新浮窗默认复用，避免只在组件文档中可见。
@@ -772,7 +2283,7 @@
 
 ## 尚未实现
 
-没有其他页面的真实内容、登录/权限后端、账户服务、设备命令、实时统计或生产数据导出。Statistics 与 Device tool 等标签仍是 Coming soon 占位。Plants 和 Service Ticket 有可操作的本地界面；Plants 拥有可刷新的 `/plants/:id` Overview 详情和可分享的 `?device=` 选择，Service Ticket 拥有可刷新的 `/service/:ticketId` 地址。Plants 的设备值、告警、日志、趋势与工单关联仍由本地样例派生；Service Ticket 的原位新建/编辑、回复、提及、附件预览与状态切换均在本地会话执行，刷新恢复样例；未接后端、权限、上传、持久化或通知。不得把演示行为写成已完成的业务能力。
+没有生产后端、正式权限、生产设备控制或生产数据导出。Statistics 及尚未注册 route view 的侧栏页面仍是 Coming soon 占位。Plants、Service Ticket、Cell balance、Module balance、Device track、通知、认证和账户资料已按各自章节在测试环境接入对应读取、上传和写入边界；stub / test 的差异、真实写操作是否执行过以及未接接口必须分别按专项契约描述。不得把测试接口、mock 写操作或本地样例描述成生产能力。
 
 绝对坐标 scene 是首页过渡适配，不能作为后续页面的通用布局。未来页面采用语义布局，复用相同基础与组件。
 
@@ -781,7 +2292,7 @@
 - 本文所有带日期的检查结果均为当时快照，不代表当前状态；最新一次真实运行单独记录，不能用旧通过或旧失败互相覆盖。
 - 未实际运行时明确标注“未运行”，不得把静态代码或文档核对写成测试、截图验证通过。
 
-## 最近一次实际运行（2026-11-25）
+## 2026-11-25 共享基础实际运行（历史；2026-11-27 专题验证见上方）
 
 - **设置页 native-first 滚动优化**：`verify-components`、`verify-plants-filters`、`verify-routing` 与 `verify-inverter-settings` 全部通过；共享组件确认 wheel 事件不被阻止、视口 `overscroll-behavior:contain`，设置页普通滚轮 `100px → 100px`，顶部第一格边界反馈约 `4px`。`npm run check` 与 `git diff --check` 通过。
 - **共享实底按钮深色高光最终验收（已用真实 Chrome 验证并由用户确认）**：深色默认使用 rim `0.38 / 0.24`、inner `0.21 / 0.11`、optical `0.15 / 0.075`；hover / 键盘 focus 额外增强共享 hover 光场与内侧边缘。`Save` 和 `Discard Changes` 均通过共享 `primary / danger-solid` 实现，浅色参数未改。`node tests/verify-components.cjs`、`npm run check` 与 `git diff --check` 通过。
@@ -809,9 +2320,10 @@
 ## 已知待校准
 
 - 已解决：浅色玻璃外圈黑线已按最终纵向渐变收敛为普通上下 `.09`、左右 `.38`（hover `.11/.42`），浮层 `.16/.20`，全屏搜索结果面板使用搜索专用 `.08/.10`；hover 不再弱于默认，深色保持不变。`.12/.16`、`.14/.18` 与更早的 `.23/.29` 均为历史中间值，不再作为当前规则。
+- 待代码收口：账户职称规则已经确认只使用 `/user/current.position`，但当前 `account-menu.js` 的 `resolveAccountUser()` 在 `position` 为空时仍回退 `roleNameList[0]`，测试也尚未覆盖“position 缺失且 roleNameList 存在”的场景。本次仅做规则归档，未修改运行代码；后续应删除该回退并增加回归。
 - 待代码收口：规则已确认 Devices 顶部普通技术值使用标准界面字体、不使用特殊代码字体，但当前 `devices.css` 的 `.plants-device-field-value` 仍声明 `ui-monospace` 字体栈。本次仅做规则归档，未修改运行代码；后续视觉修复时应单独立项并补充 computed `font-family` 回归。
 - 待产品确认：用户口述年 Combined 为“365 天”，当前实现按日历在平年生成 365 点、闰年生成 366 点（例如 2028 为 366）。如果要求所有年份固定 365 点，必须先定义闰日处理，不能静默丢弃 12 月 31 日。
-- 待后端定义：Statistics 的真实历史数据源、聚合时区、未来日期是否允许选择、跨月缓存和失败重试尚未确定；当前 `Day / Month / Year / Total` 与 Combined 数据均为确定性本地预览。
+- 待后端定义：生产 Statistics 的聚合时区、未来日期是否允许选择、跨月缓存和失败重试尚未确定；前端 test / stub 已按电站当地日期禁止未来选择，生产契约仍不得据此宣称已确认。Inverter 的 `Day / Month / Year / Total` 在 test 模式读取受控接口、stub 仍用确定性样例；Battery / Heater 已在 test 模式接入各自 Statistics 接口，生产边界不变。
 - 已解决：Home 继续使用响应式最大 `1000px` 与独立阴影 gutter；Home 以外的数据表 / 设备页使用满宽内容区，不占满屏的设置、详情和资料页使用共享 `.wd-page-content` 最大 `1000px` 居中。被否决的是旧“固定画布 + 区域整体缩放”和把所有页面都套成 Home 内容列，不是共享最大宽度本身。
 
 ## 待确认 / 待实现
@@ -821,7 +2333,7 @@
 - 数据页不再使用单独的大标题节点；Plants 与 Service Ticket 均通过共享 `.wd-page-breadcrumb` 渲染当前页，单级和详情路径统一为 14px / 510。首页的页面级大标题仍保留各自设计稿的 590 规则。
 - 菜单字体：`Chart options` / `Language` / `Appearance` / `WattDesk` 是手写预览 DOM，没有对应 Figma 菜单节点；当前保留 13px，待节点或产品规则。
 - `Subheadline/Emphaized Italic` 是 Figma 源数据拼写问题；当前无代码绑定该拼写，待改源后同步或明确记为命名债务。
-- 时间展示当前使用浏览器本地时区，并在页面渲染时计算；尚未定义站点 / 账号时区字段或相对时间的自动周期刷新频率。
+- 所有已确认绑定电站的可见时间均使用电站时区并接受明确 `timeZone`；纯用户 / 系统事件仍可使用用户本地时区。相对时间的自动周期刷新频率仍未定义。
 
 ## 维护入口
 

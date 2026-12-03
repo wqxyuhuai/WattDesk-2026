@@ -5,25 +5,97 @@ import {createHomeMotion,reducedMotion,motionDuration,motionEasing} from "../../
 import {createThemeController} from "../../foundations/theme-controller.js";
 import {installSceneTheme} from "./scene-theme.js";
 import {createAppShell} from "../../layouts/app-shell.js";
-import {iconAsset,assetURL,isNeutralIconFile} from "../../components/icons.js";
+import {iconAsset,assetURL,createMaskedIcon,isNeutralIconFile} from "../../components/icons.js";
 import {createStandardButton,enhanceControl} from "../../components/controls.js";
 import {prepareCard} from "../../components/cards.js";
 import {createPopoverController} from "../../components/popover.js";
 import {createHistoryPopover} from "../../components/history-popover.js";
 import {menuHeading,menuList,menuRow,menuNote,mountMenu} from "../../components/menu-popover.js";
+import {createAccountMenu,resolveAccountUser,updateAccountMenu} from "../../components/account-menu.js";
+import {openAccountPasswordDialog,openAccountProfileDialog} from "../../components/account-dialogs.js";
+import {openAppDownloadDialog} from "../../components/app-download-dialog.js";
+import {createConfirmDialog} from "../../components/confirm-dialog.js";
+import {updateAvatar} from "../../components/avatar.js";
+import {createNotificationCenter} from "../../components/notifications-popover.js";
 import {renderHomeScene} from "./scene.js";
 import {createHomeLayout} from "./layout.js";
 import {createPeriodControl} from "./period.js";
 import {createRecentVisits} from "./recent-visits.js";
 import {createHomeSearch} from "./search.js";
 import {createWorkspace} from "./workspace.js";
+import {createHomeAccountData} from "./account-data.js";
 import {createPlantsPage} from "../plants/index.js";
+import {clearDevicesAccessCache} from "../plants/devices.js";
 import {createServiceTicketPage} from "../service-ticket/index.js";
+import {createAuthPage} from "../auth/index.js";
 import {ticketById as serviceTicketById} from "../service-ticket/data.js";
 import {plantById} from "../plants/data.js";
+import {resolvePlantTimeZone,timeZoneForPlant} from "../plants/plant-timezone.js";
+import {createApiConfig,readApiConfig} from "../../services/api-config.js";
+import {tryCreateApiClient} from "../../services/api-client.js";
+import {createAuthRepository} from "../../services/repositories/auth.js";
+import {
+ clearCachedAccountUser,
+ readCachedAccountUser,
+ writeCachedAccountUser
+} from "../../services/account-cache.js";
+import {createPlantsRepository} from "../../services/repositories/plants.js";
+import {createNotificationsRepository} from "../../services/repositories/notifications.js";
+import {createCellBalanceRepository} from "../../services/repositories/cell-balance.js";
+import {createModuleBalanceRepository} from "../../services/repositories/module-balance.js";
+import {createDeviceTrackRepository} from "../../services/repositories/device-track.js";
+import {createOrganisationRepository} from "../../services/repositories/organisation.js";
+import {clearPlantsCache} from "../../services/plants-cache.js";
 import {mountSkeletons} from "../../components/skeleton.js";
+import {createCellBalancePage} from "../cell-balance/index.js";
+import {createModuleBalancePage} from "../module-balance/index.js";
+import {createDeviceTrackPage} from "../device-track/index.js";
+import {createOrganisationPage} from "../organisation/index.js";
+import {createStubCellBalanceStore} from "../cell-balance/data.js";
+import {createStubModuleBalanceStore} from "../module-balance/data.js";
+import {createStubDeviceTrackStore} from "../device-track/data.js";
+import {createStubOrganisationStore} from "../organisation/data.js";
+import {createStubSystemLogStore} from "../plants/system-log-data.js";
 import "../../foundations/geometry.js";
 const load=url=>fetch(url).then(r=>{if(!r.ok)throw Error("Page resource unavailable: "+url);return r.json()});
+const apiConfig=readApiConfig();
+const apiClient=tryCreateApiClient({config:apiConfig});
+const plantsRepository=createPlantsRepository({
+ client:apiClient,
+ stub:createStubSystemLogStore()
+});
+const localHost=["127.0.0.1","localhost","::1"].includes(location.hostname);
+const authApiConfig=apiConfig.live
+ ? apiConfig
+ : localHost
+  ? createApiConfig({source:"test",apiBase:"/api/test"})
+  : null;
+const authApiClient=apiClient||(authApiConfig?tryCreateApiClient({config:authApiConfig}):null);
+const authRepository=createAuthRepository({client:authApiClient});
+const accountCacheActive=()=>Boolean(authApiClient?.hasSession?.());
+const initialCachedAccount=apiConfig.live&&accountCacheActive()?readCachedAccountUser():null;
+const initialAccountValue=apiConfig.live?initialCachedAccount:{};
+const initialAccountUser=initialAccountValue?resolveAccountUser(initialAccountValue):null;
+const notificationsRepository=createNotificationsRepository({
+ client:authApiClient,
+ live:apiConfig.live
+});
+const cellBalanceRepository=createCellBalanceRepository({
+  client:apiClient,
+  stub:createStubCellBalanceStore()
+});
+const moduleBalanceRepository=createModuleBalanceRepository({
+  client:apiClient,
+  stub:createStubModuleBalanceStore()
+});
+const deviceTrackRepository=createDeviceTrackRepository({
+  client:apiClient,
+  stub:createStubDeviceTrackStore()
+});
+const organisationRepository=createOrganisationRepository({
+  client:apiClient,
+  stub:createStubOrganisationStore()
+});
 const [sourceScene,assets,typeSource,themeSource]=await Promise.all([
  load(new URL("./data/scene.json",import.meta.url)),load(new URL("./data/asset-map.json",import.meta.url)),
  load(new URL("./data/type-runtime.json",import.meta.url)),
@@ -35,7 +107,12 @@ const get=id=>elements.get(id);
 // The shell and real card surfaces can paint immediately. Theme mapping only
 // swaps inline paints, so it must not hold the whole page off-screen.
 const sceneTheme=installSceneTheme(root,elements,themeSource);
-const targetChrome=createAppShell({sidebar:get("14445:3629"),header:get("14612:8479"),workspacePanelId:"home-workspace-panel"});
+const targetChrome=createAppShell({
+ sidebar:get("14445:3629"),
+ header:get("14612:8479"),
+ workspacePanelId:"home-workspace-panel",
+ user:initialAccountUser
+});
 const workspacePanel=get("14578:6145");workspacePanel.id="home-workspace-panel";workspacePanel.setAttribute("role","tabpanel");
 prepareCard(workspacePanel,"panel");
 const glass=createGlassMaterial({surfaces:[
@@ -100,8 +177,44 @@ const {toast,close,toggle,popover,registerPanel,reposition}=createPopoverControl
 // by cards and menus resolve through this late-bound wrapper.
 let workspace;
 let serviceTicketsPage;
+let cellBalancePage;
+let moduleBalancePage;
+let authPage;
+let notificationCenter=null;
 function openRoute(route,options){return workspace?.openRoute(route,options);}
 function openRouteInNewTab(route,options){return workspace?.openRouteInNewTab(route,options);}
+function syncDeviceTrackNavigation(access){
+ const row=document.querySelector('.target-nav[data-route="track"]');
+ if(row)row.hidden=access?.canRead===false;
+}
+function syncCellBalanceNavigation(access){
+ const row=document.querySelector('.target-nav[data-route="cell"]');
+ if(row)row.hidden=access?.canView===false;
+}
+function syncModuleBalanceNavigation(access){
+ const row=document.querySelector('.target-nav[data-route="module"]');
+ if(row)row.hidden=access?.canOpen===false;
+}
+function syncOrganisationNavigation(access){
+ for(const route of ["org","your-teams"]){
+  const row=document.querySelector(`.target-nav[data-route="${route}"]`);
+  if(row)row.hidden=access?.canView===false;
+ }
+}
+function refreshNavigationAccess(){
+ void deviceTrackRepository.getAccess()
+  .then(access=>syncDeviceTrackNavigation(access))
+  .catch(()=>{});
+void cellBalanceRepository.getAccess()
+ .then(access=>syncCellBalanceNavigation(access))
+ .catch(()=>{});
+ void moduleBalanceRepository.getAccess()
+  .then(access=>syncModuleBalanceNavigation(access))
+  .catch(()=>{});
+ void organisationRepository.getAccess()
+  .then(access=>syncOrganisationNavigation(access))
+  .catch(()=>{});
+}
 function returnToPlantsList(){return workspace?.returnToPlantsList();}
 function returnToServiceList(){return workspace?.returnToServiceList();}
 // Menus, tooltips and toasts inherit the same reviewed surface as dialogs;
@@ -109,18 +222,27 @@ function returnToServiceList(){return workspace?.returnToServiceList();}
 targetChrome.workspaceTabs.setGlass(glass);
 // The history panel shares the date chooser's glass surface, radius and row
 // anatomy. It is closed through the same controller as every other panel.
+let plantsPage=null;
 const resolvePlantName=id=>{
+ const liveName=plantsPage?.plantTitle?.(id);
+ if(liveName)return liveName;
  const plant=plantById(id);
  return plant?.name||(plant?"?":"");
 };
 const resolveServiceTicketTitle=id=>
- serviceTicketsPage?.ticketTitle(id)||serviceTicketById(id)?.title||"";
+ serviceTicketsPage?.ticketTitle(id)||serviceTicketById(id)?.title||(apiConfig.live?"Loading ticket…":"");
 const historyPopover=createHistoryPopover({glass,registerPanel,close,onSelect:(route,options)=>openRoute(route,options)});
 function openHistory(){
  if(overlays.firstElementChild)close(true);
  return historyPopover.open(targetChrome.history,recentVisits.list.map(recentVisits.describe));
 }
 function action(id,label,handler){const el=get(id);if(el)enhanceControl(el,{label,onActivate:handler})}
+const homeAccountData=createHomeAccountData({
+ repository:plantsRepository,
+ get,
+ openPlant:plant=>openRoute("plants",{params:{plantId:plant.id}}),
+ openAllFollowing:()=>openRoute("plants")
+});
 // Both summary cards open the canonical Plants filter state so the destination
 // is refresh-safe and the matching chip is visible immediately.
 for(const [id,label,params] of [
@@ -138,12 +260,7 @@ for(const [id,label,params] of [
 for(const [id,route] of [
  ["14613:1162","plants"],
  ["14613:1190","service"],
- ["14613:1210","statistics"],
- ["14613:1250","plants"],
- ["14613:1270","plants"],
- ["14613:1290","plants"],
- ["14613:1310","plants"],
- ["14613:1330","plants"]
+ ["14613:1210","statistics"]
 ]){
  const el=get(id);const label=el.textContent.trim();
  action(id,label,()=>openRoute(route));el.classList.add("shortcut-link");
@@ -209,20 +326,42 @@ workspace=createWorkspace({
  get,glass,toast,close,homeColumn,input:search.input,period,homeSnapshot,targetChrome,
  workspacePanel,searchClose:search.closeAll,recentVisits,
  resolvePlantName,resolveServiceTicketTitle,
- layoutHome:()=>layout.resize()
+ layoutHome:()=>layout.resize(),
+ onLocationChange:location=>{
+  if(location.route==="home")void homeAccountData.load();
+ }
 });
+refreshNavigationAccess();
 // The Plants list is a real surface inside the same workspace panel; the shell
 // reveals it for the plants route instead of the shared "Coming soon" fallback.
 // Mounting is guarded so a failure inside the new page cannot take the Home
 // surface down with it; the error stays visible in the console.
 try{
- const plantsPage=createPlantsPage({
+ plantsPage=createPlantsPage({
    glass,registerPanel,close,toggle,reposition,toast,
+  repository:plantsRepository,
   onOpenPlant:plant=>openRouteInNewTab("plants",{params:{plantId:plant.id}}),
   onOpenPlantSection:params=>openRoute("plants",{params}),
+  onOpenModuleBalance:context=>{
+   const sn=context?.device?.productSn||context?.device?.raw?.productSn||context?.device?.serial||"";
+   openRouteInNewTab("module",{params:sn?{sn}:{}});
+  },
+  moduleBalanceRepository,
+  cellBalanceRepository,
+  onCellBalanceTasksCreated:()=>{
+   if(cellBalancePage?.refresh)void cellBalancePage.refresh().catch(()=>{});
+  },
+  onModuleBalanceTasksChanged:()=>{
+   if(moduleBalancePage?.refresh)void moduleBalancePage.refresh().catch(()=>{});
+  },
   onOpenTicket:ticket=>openRouteInNewTab("service",{params:{ticketId:ticket.id}}),
-  onOpenNewTicket:()=>openRouteInNewTab("service",{params:{newTicket:true}}),
+  onOpenNewTicket:request=>openRouteInNewTab("service",{params:{
+   newTicket:true,
+   ...(request?.plantId?{plantId:String(request.plantId)}:{}),
+   ...(request?.plantName?{plantName:String(request.plantName)}:{})
+  }}),
   onBackToList:returnToPlantsList,
+  onPlantTitleChange:()=>workspace?.refreshActiveResourceTitle(),
   onRouteParamsChange:params=>workspace?.replaceActiveParams(params)
  });
  workspace.registerRouteView("plants",plantsPage);
@@ -234,9 +373,11 @@ try{
 try{
  serviceTicketsPage=createServiceTicketPage({
   glass,registerPanel,reposition,close,toggle,toast,
+  repository:plantsRepository,
   onOpenTicket:ticket=>openRouteInNewTab("service",{params:{ticketId:ticket.id}}),
   onOpenNewTicket:()=>openRouteInNewTab("service",{params:{newTicket:true}}),
   onNewTicketPublished:ticket=>workspace?.replaceActiveParams({ticketId:ticket.id}),
+  onTicketTitleChange:()=>workspace?.refreshActiveResourceTitle(),
   onCancelNewTicket:returnToServiceList,
   onBackToList:returnToServiceList
  });
@@ -244,14 +385,228 @@ try{
 }catch(error){
  console.error("Service Ticket view failed to mount",error);
 }
+try{
+  cellBalancePage=createCellBalancePage({
+    glass,
+    repository:cellBalanceRepository,
+    toast,
+    onOpenPlant:plantId=>openRouteInNewTab("plants",{params:{plantId}}),
+    resolveTaskTimeZone:async plantId=>{
+      const localPlant=plantById(plantId);
+      if(plantsRepository.source==="stub"&&localPlant){
+        return timeZoneForPlant(localPlant);
+      }
+      const info=await plantsRepository.getPlant(plantId);
+      return resolvePlantTimeZone(info||{});
+    },
+    onAccessChange:syncCellBalanceNavigation,
+    onRouteParamsChange:params=>workspace?.replaceActiveParams(params)
+  });
+  workspace.registerRouteView("cell",cellBalancePage);
+}catch(error){
+  console.error("Cell balance view failed to mount",error);
+}
+try{
+  moduleBalancePage=createModuleBalancePage({
+    glass,
+    repository:moduleBalanceRepository,
+    toast,
+    onOpenPlant:plantId=>openRouteInNewTab("plants",{params:{plantId}}),
+    resolveTaskTimeZone:async plantId=>{
+      const localPlant=plantById(plantId);
+      if(plantsRepository.source==="stub"){
+        return localPlant?timeZoneForPlant(localPlant):null;
+      }
+      try{
+       const info=await plantsRepository.getPlant(plantId);
+       if(info?.id)return resolvePlantTimeZone(info);
+      }catch{}
+      return localPlant?timeZoneForPlant(localPlant):null;
+    },
+    onClearFilter:()=>workspace?.replaceActiveParams({})
+  });
+  workspace.registerRouteView("module",moduleBalancePage);
+}catch(error){
+  console.error("Module balance view failed to mount",error);
+}
+try{
+  const deviceTrackPage=createDeviceTrackPage({
+    glass,
+    repository:deviceTrackRepository,
+    toast,
+    onOpenPlant:(plantId,{section="overview"}={})=>openRouteInNewTab("plants",{params:{
+      plantId,
+      ...(section==="devices"?{section:"devices"}:{}),
+      ...(section==="site-v2"?{tab:"site-v2"}:{})
+    }}),
+    onAccessChange:syncDeviceTrackNavigation
+  });
+  workspace.registerRouteView("track",deviceTrackPage);
+}catch(error){
+  console.error("Device track view failed to mount",error);
+}
+try{
+  const ownCompanyPage=createOrganisationPage({
+    glass,
+    repository:organisationRepository,
+    mode:"current",
+    toast,
+    registerPanel,
+    toggle,
+    onOpenPlant:plantId=>openRouteInNewTab("plants",{params:{plantId}}),
+    onAccessChange:syncOrganisationNavigation
+  });
+  workspace.registerRouteView("org",ownCompanyPage);
+  const teamsPage=createOrganisationPage({
+    glass,
+    repository:organisationRepository,
+    mode:"teams",
+    toast,
+    registerPanel,
+    toggle,
+    onOpenPlant:plantId=>openRouteInNewTab("plants",{params:{plantId}}),
+    onAccessChange:syncOrganisationNavigation
+  });
+  workspace.registerRouteView("your-teams",teamsPage);
+}catch(error){
+  console.error("Organisation view failed to mount",error);
+}
+try{
+ authPage=createAuthPage({
+  glass,registerPanel,close,toggle,toast,
+  auth:authRepository,
+  onNavigate:(screen,{replace=false}={})=>openRoute("auth",{
+   params:{screen},
+   historyMode:replace?"replace":"push"
+  }),
+  onAuthenticated:()=>{
+   clearCachedAccountUser();
+   accountLoadPromise=null;
+   clearDevicesAccessCache();
+   moduleBalancePage?.reset?.();
+   refreshNavigationAccess();
+   openRoute("home");
+   void loadAccountUser();
+   void notificationCenter?.refreshUnread();
+  },
+  onPreviewHome:()=>openRoute("home")
+ });
+ workspace.registerRouteView("auth",authPage);
+}catch(error){
+ console.error("Authentication view failed to mount",error);
+}
 // Shell menus share the history panel's interior anatomy. Placeholder locales
 // are visual-only: nothing here changes the page language or persists a choice.
+let accountUser=resolveAccountUser(initialAccountValue||{});
+function renderAccountUserInChrome(user,{persist=true}={}){
+ if(persist&&accountCacheActive())writeCachedAccountUser(user);
+ accountUser=resolveAccountUser(user);
+ const name=targetChrome.user.querySelector(".target-account-name");
+ const role=targetChrome.user.querySelector(".target-account-role");
+ updateAvatar(targetChrome.user.querySelector(".target-avatar"),accountUser.initials,{src:accountUser.avatar});
+ if(name)name.textContent=accountUser.name;
+ if(role)role.textContent=accountUser.title;
+ const label=`Account menu, ${accountUser.name}, ${accountUser.title}`;
+ targetChrome.user.setAttribute("aria-label",label);
+ targetChrome.user.title=label;
+ targetChrome.user.hidden=false;
+ const openAccountMenu=document.querySelector(".popover--account");
+ if(openAccountMenu)updateAccountMenu(openAccountMenu,accountUser);
+}
+if(initialAccountValue)renderAccountUserInChrome(initialAccountValue,{persist:false});
+let accountLoadPromise=null;
+function loadAccountUser(){
+ if(accountLoadPromise)return accountLoadPromise;
+ if(!apiConfig.live||!authRepository.enabled||!authApiClient?.hasSession?.())return Promise.resolve(accountUser);
+ accountLoadPromise=authRepository.getCurrentUser()
+  .then(user=>{
+   renderAccountUserInChrome(user);
+   return accountUser;
+  })
+  .catch(()=>accountUser);
+ return accountLoadPromise;
+}
+void loadAccountUser();
+notificationCenter=createNotificationCenter({
+ trigger:targetChrome.notifications,
+ glass,
+ repository:notificationsRepository,
+ registerPanel,
+ close,
+ toggle,
+ toast,
+ onOpenTicket:ticketId=>openRoute("service",{params:{ticketId}}),
+ onOpenDevice:plantId=>openRoute("plants",{params:{plantId,section:"devices"}})
+});
+targetChrome.notifications.addEventListener("click",()=>notificationCenter.open());
+if(!notificationsRepository.live||authApiClient?.hasSession?.())notificationCenter.preloadUnread();
 function openMenu(anchor,label,children){
  const panel=document.createElement("div");
  panel.className="popover popover--menu";
  mountMenu(panel,{label,children:[menuHeading(label),...children]});
  return registerPanel(panel,anchor,{label,radius:30});
 }
+function runAccountAction(action){
+ close();
+ action?.();
+}
+function openLogoutConfirmation(){
+ return createConfirmDialog({
+  glass,
+  title:"Log out of WattDesk?",
+  description:"You’ll need to sign in again to access your plants and account.",
+  confirmLabel:"Logout",
+  cancelLabel:"Cancel",
+  icon:createMaskedIcon(assetURL("icons/account/logout.svg"),"plants-device-action-icon"),
+  restoreFocus:false,
+  onCancel:()=>targetChrome.user.focus({preventScroll:true}),
+  onConfirm:async()=>{
+   if(apiConfig.live&&authRepository.enabled){
+    try{await authRepository.logout();}catch{}
+   }
+   authRepository.clearSession();
+   clearCachedAccountUser();
+   clearPlantsCache();
+   clearDevicesAccessCache();
+   moduleBalancePage?.reset?.();
+   openRoute("auth",{params:{screen:"login"}});
+  }
+ });
+}
+targetChrome.user.setAttribute("aria-haspopup","menu");
+targetChrome.user.addEventListener("click",()=>{
+ toggle(targetChrome.user,()=>{
+  const panel=createAccountMenu({
+   user:accountUser,
+   onEditProfile:()=>runAccountAction(()=>openAccountProfileDialog({
+    glass,
+    user:accountUser,
+    repository:authRepository,
+    registerPanel,
+    close,
+    toggle,
+    toast,
+    onUpdated:user=>renderAccountUserInChrome(user)
+   })),
+   onDownloadApp:()=>runAccountAction(()=>openAppDownloadDialog({glass})),
+   onModifyPassword:()=>runAccountAction(()=>openAccountPasswordDialog({
+    glass,
+    repository:authRepository,
+    toast,
+    onPasswordChanged:()=>{
+     authRepository.clearSession();
+     clearCachedAccountUser();
+     clearPlantsCache();
+     clearDevicesAccessCache();
+     moduleBalancePage?.reset?.();
+     openRoute("auth",{params:{screen:"login"}});
+    }
+   })),
+   onLogout:()=>runAccountAction(openLogoutConfirmation)
+  });
+  return registerPanel(panel,targetChrome.user,{label:"Account menu",radius:24});
+ });
+});
 targetChrome.language.addEventListener("click",()=>{
  toggle(targetChrome.language,()=>{
   const list=menuList();
@@ -297,6 +652,7 @@ await prepareControlStates(root);
 // decode instead of extending first paint.
 sceneTheme.decode();
 themeController=createThemeController({initialTheme,apply(mode){sceneTheme.apply(mode);updateThemeButton(mode);}});
+authPage?.setThemeHandler(()=>themeController?.toggle());
 if(document.documentElement.dataset.standaloneSettings==="true"){
  standaloneThemeControl=document.createElement("div");
  standaloneThemeControl.className="isw-standalone-theme-control";

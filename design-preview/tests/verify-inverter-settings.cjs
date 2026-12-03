@@ -163,11 +163,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     await page.goto(devicesURL,{waitUntil:"domcontentloaded"});
     await ready();
     assert.equal(await page.locator(".plants-device-fields").first().getByText("Check code").count(),1);
-    assert.equal(
-      await page.locator(".plants-device-field-value").filter({hasText:/^••••$/}).count() >= 1,
-      true,
-      "the four-digit device Check code is not exposed on Devices"
-    );
+    const devicesCheckCode=await page.locator(".plants-device-fields").first().evaluate(fields => {
+      const item=[...fields.querySelectorAll(".plants-device-field-item")].find(candidate =>
+        candidate.querySelector(".plants-device-field-name")?.textContent.trim()==="Check code"
+      );
+      return item?.querySelector(".plants-device-field-value")?.textContent.trim()||"";
+    });
+    assert.match(devicesCheckCode,/^\d{4}$/,"Devices displays the four-digit device Check code");
+    assert.equal(devicesCheckCode.includes("•"),false,"Devices does not mask the Check code");
     await page.getByRole("button",{name:"Open iHybrid settings"}).click();
     await page.waitForFunction(()=>{
       const status=document.querySelector(".isw-status-window");
@@ -187,7 +190,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       };
     });
     assert.equal(statusEntrance.target,true,"the upper status float animation targets only the status window");
-    assert.equal(statusEntrance.duration,520,"the upper status window enters with the shared modal content duration");
+    assert.equal(statusEntrance.duration,300,"the upper status window enters with the shared modal content duration");
     assert.ok(
       statusEntrance.currentTime>=0&&statusEntrance.currentTime<statusEntrance.duration,
       "the upper status float starts after the initial settings frame instead of completing before it is visible"
@@ -298,12 +301,14 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       const unsupported=createSettingsModel({batteryPathCount:2,supportsBatteryParallel:false});
       unsupported.S.battery.parallel=1;
       unsupported.normalizeBattery();
+      const liveParallelOff=createSettingsModel({batteryPathCount:2,supportsBatteryParallel:true,batteryParallel:0});
       const unknownMaster=createSettingsModel({batteryPathCount:2,supportsBatteryParallel:true,batteryMasterBattery:null});
       const knownMaster=createSettingsModel({batteryPathCount:2,supportsBatteryParallel:true,batteryMasterBattery:"bank1"});
       return {
         single:{capabilities:single.capabilities,soc:single.S.battery.soc,config:single.S.battery.common},
         split:{parallel:split.S.battery.parallel,bank1:split.S.battery.bank1,bank2:split.S.battery.bank2},
         unsupported:{capabilities:unsupported.capabilities,parallel:unsupported.S.battery.parallel},
+        liveParallelOff:liveParallelOff.S.battery.parallel,
         masterWarning:{
           unknownWarning:PAGES.batt(unknownMaster).includes("data-isw-battery-parallel-warning"),
           unknownIcon:PAGES.batt(unknownMaster).includes('data-isw-icon="warning"'),
@@ -326,6 +331,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(batteryModelStates.split.parallel,0,"dual paths persist parallel mode off");
     assert.ok(batteryModelStates.split.bank1&&batteryModelStates.split.bank2,"dual paths keep independent bank settings");
     assert.equal(batteryModelStates.unsupported.parallel,0,"hardware without parallel support always normalizes to separate paths");
+    assert.equal(batteryModelStates.liveParallelOff,0,"live device parallel state initializes split battery settings");
     assert.deepEqual(
       batteryModelStates.masterWarning,
       {unknownWarning:true,unknownIcon:true,unknownBrand:false,knownWarning:false,knownBrand:true},
@@ -1707,24 +1713,18 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
         assert.deepEqual(
           await batteryPage.locator(".isw-row-label").allTextContents(),
           [
-            "Parallel Battery Operation","Battery Brand","BMS Communication","Battery Protocol","Max. Charge Current","Max. Discharge Current","Grid-tied SOC","Off-grid SOC","Keep Battery Warm"
+            "Parallel Battery Operation","Battery Brand","BMS Communication","Max. Charge Current","Max. Discharge Current","Grid-tied SOC","Off-grid SOC","Keep Battery Warm"
           ],
           "the default resolved parallel master shows the complete shared battery configuration"
         );
         assert.equal(await batteryPage.locator("[data-isw-battery-config]").getAttribute("data-isw-battery-config"),"common");
         assert.equal(await batteryPage.locator("[data-isw-battery-parallel-warning]").count(),0,"the default resolved master battery does not show the hardware warning");
         assert.equal(await batteryPage.locator("[data-isw-battery-brand]").count(),1,"the default parallel state exposes one shared Battery Brand field");
-        const batterySelectWidths=await batteryPage.evaluate(page=>({
-          brand:page.querySelector("[data-isw-battery-brand]")?.getBoundingClientRect().width,
-          protocol:page.querySelector('[data-isw-settings-select="battery.common.protocol"]')?.getBoundingClientRect().width
-        }));
-        assert.ok(Math.abs(batterySelectWidths.brand-batterySelectWidths.protocol)<=1,`Battery Protocol keeps the same field width as Battery Brand ${JSON.stringify(batterySelectWidths)}`);
-        await page.getByRole("switch",{name:"BMS Communication"}).click();
+        assert.equal(await batteryPage.getByText("Battery Protocol",{exact:true}).count(),0,"the duplicated Battery Protocol row is removed");
+        await page.getByRole("switch",{name:"Battery BMS Communication"}).click();
         await page.waitForTimeout(80);
-        assert.equal(await page.locator('[data-isw-settings-select="battery.common.protocol"]').isDisabled(),true,"disabling BMS Communication locks Battery Protocol");
-        await page.getByRole("switch",{name:"BMS Communication"}).click();
+        await page.getByRole("switch",{name:"Battery BMS Communication"}).click();
         await page.waitForTimeout(80);
-        assert.equal(await page.locator('[data-isw-settings-select="battery.common.protocol"]').isDisabled(),false,"re-enabling BMS Communication unlocks Battery Protocol");
         assert.deepEqual(
           await batteryPage.locator('[data-isw-number^="battery.common."]').evaluateAll(nodes=>nodes.map(node=>({path:node.dataset.iswNumber,value:node.value}))),
           [
@@ -2057,10 +2057,10 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
         assert.deepEqual(
           splitConfigState.cards.map(card=>card.labels),
           [
-            ["Battery Brand","BMS Communication","Battery Protocol","Max. Charge Current","Max. Discharge Current"],
-            ["Battery Brand","BMS Communication","Battery Protocol","Max. Charge Current","Max. Discharge Current"]
+            ["Battery Enabled","Battery Brand","BMS Communication","Max. Charge Current","Max. Discharge Current"],
+            ["Battery Enabled","Battery Brand","BMS Communication","Max. Charge Current","Max. Discharge Current"]
           ],
-          "both split battery cards restore their complete editable settings"
+          "both split battery cards expose their own battery-enable switch without the duplicated protocol row"
         );
         assert.ok(
           splitConfigState.cards.every(card=>card.enabledControls>0&&card.disabledControls===0),
@@ -2082,9 +2082,20 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
         );
         assert.deepEqual(
           await batteryPage.locator('[data-isw-switch^="battery.bank"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.iswSwitch)),
-          ["battery.bank1.enabled","battery.bank2.enabled","battery.bank1.warm","battery.bank2.warm"],
-          "turning parallel mode off splits BMS communication and battery heating"
+          ["battery.bank1.active","battery.bank1.enabled","battery.bank2.active","battery.bank2.enabled","battery.bank1.warm","battery.bank2.warm"],
+          "turning parallel mode off exposes independent battery enable, BMS communication and heating controls"
         );
+        await page.locator('[data-isw-switch="battery.bank1.active"]').click();
+        await page.waitForTimeout(80);
+        assert.equal(await page.locator('[data-isw-switch="battery.bank1.active"]').getAttribute("aria-checked"),"false","the first battery input can be disabled independently");
+        assert.equal(await page.locator('[data-isw-switch="battery.bank2.active"]').getAttribute("aria-checked"),"true","disabling the first battery input leaves the second input enabled");
+        assert.deepEqual(
+          await page.locator('[data-isw-battery-config="bank1"] .isw-row-label').allTextContents(),
+          ["Battery Enabled"],
+          "disabling a battery input collapses its card to the enable row"
+        );
+        await page.locator('[data-isw-switch="battery.bank1.active"]').click();
+        await page.waitForTimeout(80);
         await page.locator('[data-isw-switch="battery.parallel"]').click();
         await page.waitForTimeout(700);
         assert.deepEqual(
@@ -2145,7 +2156,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
         commandButtonChecks[id]=await page.locator(`.isw-page[data-page="${id}"] [data-isw-standard-button]`).evaluateAll(buttons=>buttons.map(button=>{
           const row=button.closest(".isw-row");
           const buttonRect=button.getBoundingClientRect();
-          const rowRect=row.getBoundingClientRect();
+          const rowRect=row?.getBoundingClientRect();
           return {
             label:button.getAttribute("aria-label"),
             primary:button.classList.contains("wd-button--primary"),
@@ -2157,7 +2168,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
             disabled:button.disabled,
             width:buttonRect.width,
             height:buttonRect.height,
-            rightDelta:Math.abs(rowRect.right-buttonRect.right),
+            rightDelta:rowRect?Math.abs(rowRect.right-buttonRect.right):null,
             inlineButton:button.classList.contains("isw-inline-button")
           };
         }));
@@ -2766,7 +2777,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       assert.ok(buttons.every(button=>button.primary||button.neutral||button.danger||button.warning),"inverter command buttons use a shared semantic variant");
       assert.ok(buttons.every(button=>!button.inlineButton),"inverter command buttons do not revive the obsolete page-local button class");
       assert.ok(buttons.every(button=>Math.abs(button.height-36)<=1),"inverter command buttons keep the shared 36px height");
-      assert.ok(buttons.every(button=>button.rightDelta<=1),"inverter command buttons stay aligned to the row's trailing edge");
+      assert.ok(buttons.every(button=>button.rightDelta===null||button.rightDelta<=1),"inverter row command buttons stay aligned to the row's trailing edge");
     }
     const operationButtons=commandButtonChecks.ops;
     const operationDangerLabels=operationButtons.filter(button=>button.danger).map(button=>button.label).sort();
@@ -3104,23 +3115,15 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     await page.evaluate(()=>document.documentElement.dataset.theme="dark");
     await page.locator('[data-isw-go="ct"]').click();
     await waitForPageTitle("CT Detection");
-    const initialCtWarning=page.locator('.isw-page[data-page="ct"] .isw-status--warning');
-    assert.equal(await initialCtWarning.count(),1,"CT starts with the reversed-phase warning");
-    const ctWarningColor=await initialCtWarning.evaluate(node=>{
-      const probe=document.createElement("span");
-      probe.style.color="var(--wd-accent-orange)";
-      document.body.append(probe);
-      const expected=getComputedStyle(probe).color;
-      probe.remove();
-      return {actual:getComputedStyle(node).color,expected};
-    });
-    assert.equal(ctWarningColor.actual,ctWarningColor.expected,"the Reversed status keeps its warning color");
     const ctPage=page.locator('.isw-page[data-page="ct"]');
     assert.deepEqual(
       await ctPage.locator(":scope > .isw-group-title").allTextContents(),
-      ["CT Self-check","Result"],
-      "CT Detection separates the editable self-check settings from read-only results"
+      ["CT Self-check","Self-check status","Self-check history"],
+      "CT Detection keeps the self-check controls and places result states above history"
     );
+    assert.equal(await ctPage.locator("[data-isw-ct-result]").count(),2,"CT shows the latest success and failure cards by default");
+    assert.ok((await ctPage.locator('[data-isw-ct-result="failure"] .isw-ct-result-tag').count())>=2,"the latest failure supports multiple error tags");
+    assert.equal(await ctPage.locator("[data-isw-ct-history-row]").count(),5,"CT history shows five records per page");
     const ctCurrentMode=ctPage.locator('[data-isw-seg="ctCurrentMode"]');
     assert.deepEqual(
       await ctCurrentMode.locator(".wd-control-label").allTextContents(),
@@ -3777,51 +3780,108 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
     await page.locator('[data-isw-go="ct"]').click();
     await waitForPage("ct");
-    const ctReadonlyCraft=await page.evaluate(()=>{
-      const table=document.querySelector('.isw-page[data-page="ct"] > .isw-table--readonly-data');
-      const rows=[...table.querySelectorAll(".isw-table-row")];
-      const tokenColor=name=>{
-        const probe=document.createElement("span");
-        probe.style.color=`var(${name})`;
-        document.body.append(probe);
-        const color=getComputedStyle(probe).color;
-        probe.remove();
-        return color;
-      };
-      const format=node=>{
-        const style=getComputedStyle(node);
-        return {family:style.fontFamily,size:style.fontSize,weight:Number(style.fontWeight),lineHeight:style.lineHeight,spacing:style.letterSpacing,color:style.color};
-      };
-      const warningProbe=document.createElement("span");
-      warningProbe.className="isw-status isw-status--warning";
-      rows[2].append(warningProbe);
-      const resolvedWarningColor=getComputedStyle(warningProbe).color;
-      warningProbe.remove();
+    const ctHistoryPage=page.locator('.isw-page[data-page="ct"]');
+    assert.deepEqual(
+      (await ctHistoryPage.locator(":scope > .isw-group-title").allTextContents()).map(text=>text.trim()),
+      ["CT Self-check","Self-check status","Self-check history"],
+      "CT page keeps the self-check controls and shows both result states above history"
+    );
+    assert.equal(await ctHistoryPage.locator('[data-isw-seg="ctCurrentMode"]').count(),1,"Current Mode stays unchanged");
+    assert.equal(await ctHistoryPage.locator(".isw-table--readonly-data").count(),0,"the old L1 / L2 / L3 Result block is removed");
+    assert.equal(await ctHistoryPage.locator('[data-isw-action="ctRun"]').textContent(),"Run check","the existing Run check control stays in place");
+    assert.equal(await ctHistoryPage.locator("[data-isw-ct-result]").count(),2,"success and failure result cards are both visible by default");
+    const initialCtResults=await ctHistoryPage.evaluate(panel=>{
+      const success=panel.querySelector('[data-isw-ct-result="success"]');
+      const failure=panel.querySelector('[data-isw-ct-result="failure"]');
+      const style=node=>getComputedStyle(node);
       return {
-        labels:rows.map(row=>format(row.firstElementChild)),
-        values:rows.map(row=>format(row.lastElementChild)),
-        correct:format(rows[0].lastElementChild),
-        rowHeights:rows.map(row=>row.getBoundingClientRect().height),
-        secondaryColor:tokenColor("--wd-label-secondary"),
-        primaryColor:tokenColor("--wd-label-primary"),
-        successColor:tokenColor("--wd-accent-green"),
-        warningColor:tokenColor("--wd-accent-orange"),
-        resolvedWarningColor
+        successId:success?.dataset.iswCtResultId,
+        failureId:failure?.dataset.iswCtResultId,
+        successBorder:style(success).borderTopWidth,
+        failureBorder:style(failure).borderTopWidth,
+        successMask:style(success.querySelector(".isw-ct-result-icon")).maskImage,
+        failureMask:style(failure.querySelector(".isw-ct-result-icon")).maskImage,
+        successMinHeight:style(success).minHeight,
+        failureTags:[...failure.querySelectorAll(".isw-ct-result-tag")].map(tag=>tag.textContent.trim())
       };
     });
-    const ctSignature=({family,size,weight,lineHeight,spacing})=>({family,size,weight,lineHeight,spacing});
-    assert.ok(ctReadonlyCraft.labels.every(style=>JSON.stringify(ctSignature(style))===JSON.stringify(ctSignature(ctReadonlyCraft.values[0]))),"CT labels share the result typography");
-    assert.ok(ctReadonlyCraft.values.every(style=>JSON.stringify(ctSignature(style))===JSON.stringify(ctSignature(ctReadonlyCraft.values[0]))),"CT statuses and timestamp share the result typography");
-    assert.ok(ctReadonlyCraft.labels.every(style=>style.color===ctReadonlyCraft.secondaryColor),"CT labels use secondary text");
-    assert.ok(ctReadonlyCraft.rowHeights.every(height=>Math.abs(height-50)<=1),"CT result rows use the shared 50px settings rhythm");
-    assert.equal(ctReadonlyCraft.values[3].color,ctReadonlyCraft.primaryColor,"the CT timestamp uses primary text");
-    assert.equal(ctReadonlyCraft.correct.color,ctReadonlyCraft.successColor,"the Correct status uses the shared success colour");
-    assert.equal(ctReadonlyCraft.resolvedWarningColor,ctReadonlyCraft.warningColor,"the warning status keeps its semantic colour");
-    const lastCheckTime=page.locator('.isw-page[data-page="ct"] time.isw-time-label');
-    assert.equal(await lastCheckTime.textContent(),"Just now","a fresh CT check uses the shared Just now label");
-    assert.equal(await lastCheckTime.evaluate(node=>node.tagName),"TIME","CT Last check is a semantic time element");
-    assert.ok(!Number.isNaN(Date.parse(await lastCheckTime.getAttribute("datetime"))),"CT Last check exposes a machine-readable datetime");
-    assert.match(await lastCheckTime.getAttribute("title"),/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/,"CT Last check keeps the full absolute time in its title");
+    assert.equal(initialCtResults.successBorder,"0px","success result card has no stroke");
+    assert.equal(initialCtResults.failureBorder,"0px","failure result card has no stroke");
+    assert.equal(initialCtResults.successMask,initialCtResults.failureMask,"both result cards use the CT check icon");
+    assert.ok(initialCtResults.failureTags.length>=2,"failure result supports multiple error tags");
+    assert.equal(initialCtResults.successMinHeight,"0px","result cards use content-driven height");
+    assert.equal(
+      await ctHistoryPage.locator(".isw-ct-results").evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(" ").length),
+      1,
+      "success and failure cards stack vertically"
+    );
+    const historyBefore=await ctHistoryPage.evaluate(panel=>{
+      const table=panel.querySelector(".isw-ct-history-table");
+      const rows=[...table.querySelectorAll("[data-isw-ct-history-row]")];
+      const headers=[...table.querySelectorAll('[role="columnheader"]')].map(node=>node.textContent.trim());
+      const reasonRow=rows.find(row=>row.querySelectorAll(".isw-ct-history-reason-tag").length>1);
+      const reasonTags=[...reasonRow.querySelectorAll(".isw-ct-history-reason-tag")];
+      return {
+        headers,
+        rows:rows.length,
+        page:table.querySelector(".isw-ct-history-page")?.textContent.trim(),
+        previous:table.querySelector('[data-isw-action="ctPrev"]')?.disabled,
+        next:table.querySelector('[data-isw-action="ctNext"]')?.disabled,
+        firstStatus:rows[0]?.querySelector(".isw-ct-history-status")?.textContent.trim(),
+        multipleReasons:reasonTags.length,
+        reasonTitles:reasonTags.map(tag=>tag.title),
+        headerAlignments:[...table.querySelectorAll('[role="columnheader"]')].map(node=>getComputedStyle(node).textAlign),
+        rowAlignments:[...rows[0].children].map(node=>getComputedStyle(node).textAlign)
+      };
+    });
+    assert.deepEqual(historyBefore.headers,["Start Time","Finish Time","Status","Running","Derating","Reason"],"CT history exposes the PRD fields");
+    assert.equal(historyBefore.rows,5,"CT history shows five records per page");
+    assert.equal(historyBefore.page,"1 / 2");
+    assert.equal(historyBefore.previous,true,"Previous is disabled on the first page");
+    assert.equal(historyBefore.next,false,"Next is enabled while older records remain");
+    assert.equal(historyBefore.firstStatus,"Finished","FINISHED maps to Finished");
+    assert.equal(historyBefore.multipleReasons,2,"a failed history row can display multiple error tags");
+    assert.ok(historyBefore.reasonTitles.every(Boolean),"history error tags retain their full native titles");
+    assert.deepEqual(historyBefore.headerAlignments,["start","start","center","center","center","start"],"only Status, Running and Derating headings are centred");
+    assert.deepEqual(historyBefore.rowAlignments,["start","start","center","center","center","start"],"only Status, Running and Derating values are centred");
+    await ctHistoryPage.locator('[data-isw-action="ctNext"]').click();
+    assert.equal(await ctHistoryPage.locator("[data-isw-ct-history-row]").count(),3,"the second history page contains the remaining records");
+    assert.equal(await ctHistoryPage.locator(".isw-ct-history-page").textContent(),"2 / 2");
+    assert.equal(await ctHistoryPage.locator('[data-isw-action="ctNext"]').isDisabled(),true,"Next is disabled on the final page");
+    await ctHistoryPage.locator('[data-isw-action="ctPrev"]').click();
+    assert.equal(await ctHistoryPage.locator(".isw-ct-history-page").textContent(),"1 / 2");
+    const ctRunButton=ctHistoryPage.locator('[data-isw-action="ctRun"]');
+    await ctRunButton.click();
+    assert.equal(await ctRunButton.isDisabled(),true,"Run check cannot be repeated while checking");
+    await page.waitForFunction(expected=>{
+      const node=document.querySelector('[data-isw-ct-result="derating"]');
+      return node&&node.dataset.iswCtResultId!==expected;
+    },initialCtResults.failureId,{timeout:3000});
+    const failedResult=await ctHistoryPage.locator('[data-isw-ct-result="derating"]').evaluate(node=>({
+      kind:node.dataset.iswCtResult,
+      text:node.innerText,
+      tags:[...node.querySelectorAll(".isw-ct-result-tag")].map(tag=>tag.textContent.trim())
+    }));
+    assert.equal(failedResult.kind,"derating");
+    assert.match(failedResult.text,/Derating Operation/);
+    assert.deepEqual(failedResult.tags,["L3 Reversed","CT Loss A"]);
+    assert.match(await ctHistoryPage.locator("[data-isw-ct-history-row]").first().innerText(),/L3 Reversed/,"a failed check is prepended to history");
+    await ctHistoryPage.locator('[data-isw-action="ctRun"]').click();
+    await page.waitForFunction(expected=>{
+      const node=document.querySelector('[data-isw-ct-result="success"]');
+      return node&&node.dataset.iswCtResultId!==expected;
+    },initialCtResults.successId,{timeout:3000});
+    const successResult=await ctHistoryPage.locator('[data-isw-ct-result="success"]').evaluate(node=>({
+      kind:node.dataset.iswCtResult,
+      text:node.innerText,
+      time:node.querySelector(".isw-ct-result-time")?.textContent.trim(),
+      dateTime:node.querySelector(".isw-ct-result-time")?.getAttribute("datetime")
+    }));
+    assert.equal(successResult.kind,"success");
+    assert.match(successResult.text,/Self-check Success/);
+    assert.match(successResult.time,/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/,"success keeps a fixed visible completion time");
+    assert.ok(!Number.isNaN(Date.parse(successResult.dateTime)),"the success time is machine-readable");
+    assert.match(await ctHistoryPage.locator("[data-isw-ct-history-row]").first().innerText(),/No/,"the successful check is prepended with Derating No");
 
     await page.locator('[data-isw-go="batt"]').click();
     await waitForPage("batt");
@@ -6479,7 +6539,12 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.standaloneSettings),"true","standalone mode is reflected on the document");
     assert.equal(await page.locator("#home").evaluate(node=>getComputedStyle(node).visibility),"hidden","standalone mode hides the WattDesk shell");
     assert.equal(await page.locator(".target-sidebar").isVisible(),false,"standalone mode exposes no sidebar navigation");
-    assert.equal(await page.locator(".isw-close-button").isVisible(),false,"standalone mode exposes no route back to other pages");
+    assert.equal(await page.locator(".isw-close-button").isVisible(),true,"standalone mode keeps the shared top-right close control");
+    assert.equal(await page.locator(".isw-close-button").isEnabled(),true,"the standalone close control remains interactive");
+    await page.locator(".isw-close-button").click();
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator(".inverter-settings-window").isVisible(),true,"standalone close remains visual-only");
+    assert.equal(new URL(page.url()).pathname,"/settings","standalone close does not navigate away");
     assert.equal(new URL(page.url()).pathname,"/settings","the compact standalone URL remains canonical");
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),"light","standalone mode defaults to light");
     const standaloneTheme=page.getByRole("button",{name:"Switch to dark mode"});

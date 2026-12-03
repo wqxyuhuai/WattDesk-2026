@@ -12,18 +12,44 @@ import {createPageHeader,createPageHeaderAction} from "../../components/page-hea
 import {createSearchField} from "../../components/search-surface.js";
 import {createScrollFeedback} from "../../components/scroll-feedback.js";
 import {createTimeLabel} from "../../components/time-label.js";
+import {createHoverPanelBinder} from "../../components/hover-panel.js";
+import {createDialogTitleIcon,createModalDialog} from "../../components/modal-dialog.js";
+import {createConfirmDialog} from "../../components/confirm-dialog.js";
+import {
+ clearPlantsCache,
+ readPlantsCache,
+ writePlantsCache
+} from "../../services/plants-cache.js";
+import {
+ clearPlantDetailCache,
+ readPlantDetailCache,
+ writePlantDetailCache
+} from "../../services/plant-detail-cache.js";
 import {motionDuration,motionEasing,reducedMotion} from "../../foundations/motion.js";
-import {createPlantDetailTabs,createPlantOverview,createPlantSectionPlaceholder} from "./detail.js";
+import {createPlantDetailTabs,createPlantOverview,createPlantSectionPlaceholder,siteContextFor} from "./detail.js";
 import {createPlantDevices,resolvePlantDevice} from "./devices.js";
 import {openInverterSettings} from "../inverter-settings/index.js";
 import {openInitializationWizard} from "../inverter-settings/initialization.js";
 import {createConnectionGlyph as connectionGlyph} from "./connection-icon.js";
-import {createPlantSiteDetails,defaultSiteDetails} from "./site-details.js";
-import {createPlantSiteDetailsV2} from "./site-details-v2.js";
-import {PLANT_SECTIONS} from "./sections.js";
 import {
- COMPANY_TREE,CONNECTION_META,DEVICES,HEALTH_META,PLANTS,STATUS_META,AUTO_CREATED_TOOLTIP,
- companyLabel,deviceLabel,distributorLabel,plantById
+ COUNTRY_SELECT_OPTIONS,
+ CURRENCY_OPTIONS,
+ TIMEZONE_OPTIONS,
+ createPlantSiteDetails,
+ defaultSiteDetails
+} from "./site-details.js";
+import {createPlantSiteDetailsV2} from "./site-details-v2.js";
+import {createPlantFaults} from "./faults.js";
+import {createPlantSystemLog} from "./system-log.js";
+import {systemLogItemsForPlant} from "./system-log-data.js";
+import {createServiceTicketPage} from "../service-ticket/index.js";
+import {buildLivePlantDetail} from "./live-detail.js";
+import {trendLegendVisible} from "./trend-field-meta.js";
+import {PLANT_SECTIONS} from "./sections.js";
+import {apiUserMessage} from "../../services/api-errors.js";
+import {
+ COMPANY_TREE,CONNECTION_META,DEVICES,HEALTH_META,PLANTS,AUTO_CREATED_TOOLTIP,
+ companyLabel,connectionOf,deviceLabel,distributorLabel,healthOf,plantById
 } from "./data.js";
 
 const BOOKMARK_KEY="wattdesk.plants.bookmarks.v1";
@@ -117,6 +143,7 @@ function compareVersion(a,b){
 }
 
 function formatPower(plant){
+ if(plant.powerLabel)return plant.powerLabel;
  if(plant.powerKw===null||plant.powerKw===undefined)return "--";
  const magnitude=Math.abs(plant.powerKw).toFixed(1);
  if(!plant.powerSigned)return magnitude;
@@ -152,19 +179,10 @@ function bookmarkGlyph(){
  return svg;
 }
 
-function connectionOf(plant){
- return STATUS_META[plant.status]?.connection??"offline";
-}
-
-function healthOf(plant){
- if(plant.status==="unbound")return "unbound";
- if(plant.status==="normal")return "normal";
- return "attention";
-}
-
 export function createPlantsPage({
  glass,registerPanel,close,toggle,reposition,toast,onOpenPlant,onBackToList,onRouteParamsChange,
- onOpenTicket,onOpenNewTicket,onOpenPlantSection
+ onOpenTicket,onOpenNewTicket,onOpenPlantSection,onOpenModuleBalance,onPlantTitleChange,
+ onCellBalanceTasksCreated,onModuleBalanceTasksChanged,moduleBalanceRepository=null,cellBalanceRepository=null,repository=null
 }){
  const element=document.createElement("section");
  element.className="plants-view";
@@ -179,6 +197,163 @@ export function createPlantsPage({
   hidden:new Set(DEFAULT_HIDDEN),
   bookmarks:readBookmarks()
  };
+ const dataState={
+  live:Boolean(repository&&repository.source!=="stub"),
+  rows:PLANTS,
+  total:PLANTS.length,
+  loaded:!repository||repository.source==="stub",
+  loading:false,
+  error:null,
+  authRequired:false,
+  emptyAction:"clear",
+  cacheBacked:false
+ };
+ const cachedPlants=dataState.live?readPlantsCache(repository.source):null;
+ if(cachedPlants){
+  dataState.rows=cachedPlants.items;
+  dataState.total=cachedPlants.total;
+  dataState.loaded=true;
+  dataState.cacheBacked=true;
+ }
+ let liveCountryOptions=[];
+ let liveCountryRequest=null;
+ let liveTimezoneOptions=[];
+ let liveCurrencyOptions=[];
+ let liveDictionaryRequest=null;
+ const liveAreaOptionsByCountry=new Map();
+ const liveAreaRequests=new Map();
+ const liveContactsByCompany=new Map();
+ const liveContactRequests=new Map();
+ async function ensureLiveCountries(){
+  if(!dataState.live)return COUNTRY_SELECT_OPTIONS;
+  if(liveCountryOptions.length)return liveCountryOptions;
+  if(!liveCountryRequest){
+   liveCountryRequest=repository.listCountries()
+    .then(rows=>{
+     liveCountryOptions=rows
+      .map(row=>({
+       value:String(row.areaCode||"").trim().toUpperCase(),
+       label:String(row.commonName||row.localName||row.areaCode||"").trim()
+      }))
+      .filter(option=>option.value&&option.label)
+      .sort((left,right)=>left.label.localeCompare(right.label));
+     return liveCountryOptions.length?liveCountryOptions:COUNTRY_SELECT_OPTIONS;
+    })
+    .catch(()=>COUNTRY_SELECT_OPTIONS)
+    .finally(()=>{
+     liveCountryRequest=null;
+    });
+  }
+  return liveCountryRequest;
+ }
+ if(dataState.live)void ensureLiveCountries();
+ async function ensureLiveDictionaries(){
+  if(!dataState.live)return {
+   timezones:[],
+   currencies:[]
+  };
+  if(liveTimezoneOptions.length&&liveCurrencyOptions.length){
+   return {timezones:liveTimezoneOptions,currencies:liveCurrencyOptions};
+  }
+  if(!liveDictionaryRequest){
+   liveDictionaryRequest=Promise.all([
+    repository.listTimezones().catch(()=>[]),
+    repository.listCurrencies().catch(()=>[])
+   ]).then(([timezones,currencies])=>{
+    liveTimezoneOptions=timezones.map(row=>{
+     const rule=String(row.value||"").match(/^UTC[+-]\d{2}:\d{2}/)?.[0]||"";
+     return {
+      value:String(row.key||""),
+      label:String(row.key||""),
+      description:rule
+     };
+    }).filter(option=>option.value);
+    liveCurrencyOptions=currencies.map(row=>({
+     value:String(row.key||""),
+     label:String(row.key||""),
+     description:String(row.value||row.desc||"")
+    })).filter(option=>option.value);
+    return {timezones:liveTimezoneOptions,currencies:liveCurrencyOptions};
+   }).finally(()=>{
+    liveDictionaryRequest=null;
+   });
+  }
+  return liveDictionaryRequest;
+ }
+ async function loadLiveAreas(countryCode){
+  if(!dataState.live||!countryCode)return [];
+  const key=String(countryCode).trim().toUpperCase();
+  if(liveAreaOptionsByCountry.has(key))return liveAreaOptionsByCountry.get(key);
+  if(!liveAreaRequests.has(key)){
+   liveAreaRequests.set(
+    key,
+    repository.listAreas(key)
+     .then(rows=>{
+      const options=rows.map(row=>({
+       value:String(row.areaCode||row.value||row.key||""),
+       label:String(row.areaCode||row.value||row.key||"")
+      })).filter(option=>option.value);
+      liveAreaOptionsByCountry.set(key,options);
+      return options;
+     })
+     .catch(()=>[])
+     .finally(()=>liveAreaRequests.delete(key))
+   );
+  }
+  return liveAreaRequests.get(key);
+ }
+ async function loadLiveContacts(companyId){
+  if(!dataState.live||!companyId)return [];
+  const key=String(companyId);
+  if(liveContactsByCompany.has(key))return liveContactsByCompany.get(key);
+  if(!liveContactRequests.has(key)){
+   liveContactRequests.set(
+    key,
+    repository.listCompanyUsers(key)
+     .then(rows=>{
+      const options=rows
+       .filter(row=>row.status!==0)
+       .map(row=>({
+        value:String(row.userId||""),
+        label:String(row.name||row.email||""),
+        description:String(row.email||""),
+        email:String(row.email||""),
+        phone:String(row.mobile||"")
+       }))
+       .filter(option=>option.value);
+      liveContactsByCompany.set(key,options);
+      return options;
+     })
+     .catch(()=>[])
+     .finally(()=>liveContactRequests.delete(key))
+   );
+  }
+  return liveContactRequests.get(key);
+ }
+ if(dataState.live)void ensureLiveDictionaries();
+ let activeCompanyTree=cachedPlants?.companyTree
+  ?[cachedPlants.companyTree]
+  :COMPANY_TREE;
+ let activeCompanyNodes=Object.freeze(flattenCompanies(activeCompanyTree));
+ let activeCompanyById=new Map(activeCompanyNodes.map(node=>[node.id,node]));
+ const hoverDisposers=[];
+ const bindHoverPanel=createHoverPanelBinder({
+  registerPanel,
+  closePanels:close,
+  addDisposer:dispose=>hoverDisposers.push(dispose)
+ });
+ if(dataState.live){
+  if(!cachedPlants){
+   dataState.rows=[];
+   dataState.total=0;
+   dataState.loaded=false;
+  }else{
+   state.bookmarks.clear();
+   for(const plant of dataState.rows){
+    if(plant.focus)state.bookmarks.add(plant.id);
+   }
+  }
+ }
 
  // ── Shell: header, toolbar, chips, table, empty ──────────────────────────
  const inner=text("div","plants-inner");
@@ -313,6 +488,14 @@ export function createPlantsPage({
   className:"plants-empty-action"
  });
  emptyAction.addEventListener("click",()=>{
+  if(dataState.emptyAction==="signin"){
+   location.assign(`/dev/api-login.html?next=${encodeURIComponent(location.pathname+location.search)}`);
+   return;
+  }
+  if(dataState.emptyAction==="retry"){
+   void loadLiveData({force:true});
+   return;
+  }
   input.value="";
   state.query="";
   clearFilters();
@@ -362,8 +545,34 @@ export function createPlantsPage({
  let activeInitializationWizard=null;
  let activeSiteDetailsController=null;
  let activeSiteV2Controller=null;
+ let activeFaultsController=null;
+ let activeFaultsDialog=null;
+ let suppressFaultDialogCloseNavigation=false;
+ let activePlantTicketsDialog=null;
+ let activePlantTicketsController=null;
+ let suppressPlantTicketsDialogCloseNavigation=false;
+ let activeSystemLogDialog=null;
+ let activeSystemLogController=null;
+ let suppressSystemLogDialogCloseNavigation=false;
+ const liveDetailCache=new Map();
+ const liveDetailRequests=new Map();
+const liveDeviceStatisticsCache=new Map();
+const liveDeviceStatisticsRequests=new Map();
+ const liveTrendConditionCache=new Map();
+ const liveTrendConditionRequests=new Map();
+ const liveTrendLegendCache=new Map();
+ const liveTrendLegendRequests=new Map();
+ const pendingOwnerEmails=new Map();
+ let liveDetailRequestId=0;
+ let currentDetailPlantId=null;
  let currentDetailDevice=null;
+let currentDetailSubsystemId=null;
  const siteDetailsByPlant=new Map();
+
+ function activePlantTimeZone(plantId){
+  const bundle=liveDetailCache.get(plantId);
+  return bundle?.info?.timezone||bundle?.runtime?.timezone||"UTC";
+ }
 
  inner.append(header,toolbar,chips,scrollShell,empty);
  element.append(inner,detail);
@@ -373,6 +582,7 @@ export function createPlantsPage({
 
  // ── State helpers ────────────────────────────────────────────────────────
  const filtersFor=id=>state.filters[id];
+ const filterCategories=()=>FILTER_CATEGORIES;
  const activeFilterCount=()=>Object.values(state.filters).reduce((sum,values)=>sum+values.size,0);
 
  // Only the two Home summary presets have a URL contract today. Once another
@@ -397,7 +607,7 @@ export function createPlantsPage({
   if(!query)return true;
   const haystack=[
    plant.name||"",
-   companyLabel(plant.companyId),
+    activeCompanyById.get(plant.companyId)?.label||companyLabel(plant.companyId)||plant.companyName||"",
    distributorLabel(plant.companyId),
    plant.installer||"",
    plant.sn||""
@@ -406,7 +616,7 @@ export function createPlantsPage({
  }
 
  function companyDescendantIds(id){
-  const node=COMPANY_BY_ID.get(id);
+  const node=activeCompanyById.get(id);
   if(!node)return [];
   return [id,...node.children.flatMap(child=>companyDescendantIds(child.id))];
  }
@@ -469,6 +679,14 @@ export function createPlantsPage({
 function compareRows(left,right){
  const {key,dir}=state.sort;
  const sign=dir==="asc"?1:-1;
+ if(key==="updated"){
+  const timeOf=plant=>Number.isFinite(plant.lastUpdateTime)
+   ?plant.lastUpdateTime
+   :-(plant.updatedMinutes??1e9);
+  const a=timeOf(left),b=timeOf(right);
+  if(a===b)return collator.compare(left.name||"",right.name||"");
+  return (a<b?-1:1)*sign;
+ }
  if(key==="power"){
   const a=left.powerKw,b=right.powerKw;
   if(a===null&&b===null)return collator.compare(left.name||"",right.name||"");
@@ -490,9 +708,9 @@ function compareRows(left,right){
 
 function visibleRows({ignoreCategory=null}={}){
   const query=state.query.trim().toLocaleLowerCase();
-  const rows=PLANTS.filter(plant=>
+  const rows=dataState.rows.filter(plant=>
    matchesQuery(plant,query)&&
-   FILTER_CATEGORIES.every(category=>
+   filterCategories().every(category=>
     category.id===ignoreCategory||matchesCondition(category.id,plant,filtersFor(category.id))
    )
   );
@@ -666,7 +884,7 @@ function visibleRows({ignoreCategory=null}={}){
   function powerCell(plant){
   const td=cell("plants-cell--power");
   const value=text("span","plants-power",formatPower(plant),"Footnote/Regular");
-  if(plant.powerKw===null||plant.powerKw===undefined)value.classList.add("plants-power--empty");
+  if((plant.powerKw===null||plant.powerKw===undefined)&&!plant.powerLabel)value.classList.add("plants-power--empty");
   td.append(value);
   return td;
  }
@@ -675,6 +893,7 @@ function visibleRows({ignoreCategory=null}={}){
   const td=cell();
   const value=createTimeLabel(plant.updatedMinutes,{
    ageMinutes:true,
+   timeZone:siteContextFor(plant).timezone,
    className:"plants-updated",
    typeStyle:"Footnote/Regular"
   });
@@ -713,6 +932,10 @@ function visibleRows({ignoreCategory=null}={}){
  }
 
  function toggleBookmark(plant,button){
+  if(dataState.live){
+   toast("Favorite changes are not connected in this API phase");
+   return;
+  }
   const following=!state.bookmarks.has(plant.id);
   if(following)state.bookmarks.add(plant.id);
   else state.bookmarks.delete(plant.id);
@@ -755,76 +978,43 @@ function visibleRows({ignoreCategory=null}={}){
  // An auto-created plant has no name yet, so the cell shows "?" and explains
  // itself on hover or keyboard focus through the shared anchored glass tooltip.
  function autoCreatedCell(plant){
-   const td=cell("plants-col-name");
-  const button=text("button","plants-unknown wd-control-state","?","Footnote/Emphasized");
+  const td=cell("plants-col-name");
+  const button=text("button","plants-unknown wd-control-state");
   button.type="button";
   button.setAttribute("aria-label","Auto-created plant, information incomplete");
   button.setAttribute("aria-haspopup","dialog");
-  let panel=null;
-  let closeTimer=0;
-  const cancelClose=()=>{
-   clearTimeout(closeTimer);
-   closeTimer=0;
-  };
-  const closeTip=()=>{
-   cancelClose();
-   if(panel?.isConnected)close();
-   panel=null;
-   button.removeAttribute("aria-describedby");
-  };
-  const scheduleClose=()=>{
-   cancelClose();
-   closeTimer=setTimeout(closeTip,motionDuration("--wd-motion-panel-exit"));
-  };
-  const openTip=()=>{
-   cancelClose();
-   if(panel?.isConnected)return;
-   const tip=text("div","popover plants-tooltip");
-   const content=text("div","plants-tooltip-content");
-   const copy=text("p","plants-tooltip-text",undefined,"Footnote/Regular");
-   copy.append(document.createTextNode(AUTO_CREATED_TOOLTIP.replace(/setup\.$/,"")));
-   const setup=text("button","plants-tooltip-setup","setup.","Footnote/Regular");
-   setup.type="button";
-   setup.addEventListener("click",event=>{
-    event.stopPropagation();
-    closeTip();
-    onOpenPlant?.(plant);
-   });
-   copy.append(setup);
-   content.append(copy);
-   tip.append(content);
-   tip._wdFade=content;
-   tip.addEventListener("pointerenter",cancelClose);
-   tip.addEventListener("pointerleave",scheduleClose);
-   tip.addEventListener("focusin",cancelClose);
-   tip.addEventListener("focusout",event=>{
-    if(!tip.contains(event.relatedTarget))scheduleClose();
-   });
-   const mounted=registerPanel(tip,button,{label:"Plant setup",radius:12,width:248});
-   const previousClose=mounted._onClose;
-   mounted._onClose=()=>{
-    try{previousClose?.();}
-    finally{
-     button.removeAttribute("aria-describedby");
-     if(panel===mounted)panel=null;
+  button.append(text("span","plants-unknown-label","?","Footnote/Emphasized"));
+  bindHoverPanel(
+   button,
+   AUTO_CREATED_TOOLTIP,
+   "Plant setup",
+   248,
+   {
+    align:"center",
+    panelClassName:"plants-tooltip",
+    renderContent({close:closePanel}){
+     const content=text("div","plants-tooltip-content");
+     const copy=text("p","plants-tooltip-text",undefined,"Footnote/Regular");
+     copy.append(document.createTextNode(AUTO_CREATED_TOOLTIP.replace(/setup\.$/,"")));
+     const setup=text("button","plants-tooltip-setup","setup.","Footnote/Regular");
+     setup.type="button";
+     setup.addEventListener("click",event=>{
+      event.stopPropagation();
+      closePanel();
+      onOpenPlant?.(plant);
+     });
+     copy.append(setup);
+     content.append(copy);
+     return content;
     }
-   };
-   panel=mounted;
-   button.setAttribute("aria-describedby",mounted.id);
-  };
-  button.addEventListener("pointerenter",openTip);
-  button.addEventListener("pointerleave",scheduleClose);
-  button.addEventListener("focus",openTip);
-  button.addEventListener("blur",event=>{
-   if(panel?.contains(event.relatedTarget))cancelClose();
-   else scheduleClose();
-  });
+   }
+  );
   td.append(button);
   return td;
  }
 
  function nameCell(plant){
-  if(!plant.name)return autoCreatedCell(plant);
+  if(!plant.name||String(plant.name).trim()==="?")return autoCreatedCell(plant);
   const td=cell("plants-col-name");
    const value=text("span","plants-name",plant.name,"Subheadline/Regular");
   value.title=plant.name;
@@ -832,12 +1022,22 @@ function visibleRows({ignoreCategory=null}={}){
   return td;
  }
 
+ function companyText(plant){
+  return activeCompanyById.get(plant.companyId)?.label||plant.companyName||companyLabel(plant.companyId)||"--";
+ }
+
+ function refreshCompanyCell(plant){
+  const row=[...tbody.querySelectorAll(".plants-row")].find(candidate=>candidate.dataset.id===plant.id);
+  const value=row?.querySelector(".plants-col-company .plants-text");
+  if(value)value.textContent=companyText(plant);
+ }
+
   function plantCell(column,plant){
    switch(column.id){
     case "bookmark":return bookmarkCell(plant);
     case "name":return nameCell(plant);
     case "connection":return connectionCell(plant);
-    case "company":return plainCell(companyLabel(plant.companyId));
+    case "company":return plainCell(companyText(plant));
     case "sn":return monoCell(plant.sn);
     case "device":return plainCell(plant.devices.map(deviceLabel).join("/"));
     case "power":return powerCell(plant);
@@ -852,6 +1052,8 @@ function visibleRows({ignoreCategory=null}={}){
   const row=document.createElement("tr");
   row.className="plants-row";
   row.dataset.id=plant.id;
+  row.dataset.focus=String(state.bookmarks.has(plant.id));
+  row.dataset.lastUpdate=String(plant.lastUpdateTime??"");
   row.tabIndex=index===0?0:-1;
    for(const column of COLUMNS){
     if(state.hidden.has(column.id))continue;
@@ -870,7 +1072,31 @@ function visibleRows({ignoreCategory=null}={}){
   return row;
  }
 
+ function createSkeletonRows(count=12){
+  const visible=COLUMNS.filter(column=>!state.hidden.has(column.id));
+  return Array.from({length:count},(_,rowIndex)=>{
+   const row=document.createElement("tr");
+   row.className="plants-skeleton-row";
+   row.setAttribute("aria-hidden","true");
+   visible.forEach((column,columnIndex)=>{
+    const td=cell(`plants-col-${column.id}`);
+    const bar=text("span","plants-skeleton-bar");
+    const width=column.id==="bookmark"||column.id==="connection"
+     ?"16px"
+     :`${52+((rowIndex*17+columnIndex*11)%38)}%`;
+    bar.style.width=width;
+    td.append(bar);
+    row.append(td);
+   });
+   return row;
+  });
+ }
+
  function activatePlant(plant){
+  if(dataState.live){
+   onOpenPlant?.(plant);
+   return;
+  }
   if(onOpenPlant){
    onOpenPlant(plant);
    return;
@@ -878,7 +1104,288 @@ function visibleRows({ignoreCategory=null}={}){
   toast(`${plant.name||"This plant"} — the plant detail page is not part of this build`);
  }
 
-function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requestedSettings=false,requestedSerial=null,requestedSetupVariant=null){
+ function closeSectionDialogs({suppressNavigation=true}={}){
+  if(activeFaultsDialog){
+   const previous=suppressFaultDialogCloseNavigation;
+   if(suppressNavigation)suppressFaultDialogCloseNavigation=true;
+   activeFaultsDialog.close({immediate:true,restoreFocus:false});
+   activeFaultsDialog=null;
+   suppressFaultDialogCloseNavigation=previous;
+  }
+  activeFaultsController?.destroy();
+  activeFaultsController=null;
+  if(activePlantTicketsDialog){
+   const previous=suppressPlantTicketsDialogCloseNavigation;
+   if(suppressNavigation)suppressPlantTicketsDialogCloseNavigation=true;
+   activePlantTicketsDialog.close({immediate:true,restoreFocus:false});
+   activePlantTicketsDialog=null;
+   suppressPlantTicketsDialogCloseNavigation=previous;
+  }
+  activePlantTicketsController?.hide();
+  activePlantTicketsController=null;
+  if(activeSystemLogDialog){
+   const previous=suppressSystemLogDialogCloseNavigation;
+   if(suppressNavigation)suppressSystemLogDialogCloseNavigation=true;
+   activeSystemLogDialog.close({immediate:true,restoreFocus:false,force:true});
+   activeSystemLogDialog=null;
+   suppressSystemLogDialogCloseNavigation=previous;
+  }
+  activeSystemLogController?.destroy();
+  activeSystemLogController=null;
+ }
+
+ function openFaultSectionDialog(plantId,requestedFaultId,liveBundle){
+  const plant=liveBundle?.plant||plantById(plantId);
+  if(!plant)return;
+  const systemOptions=(liveBundle?.devices||[]).map(device=>({
+   value:String(device.id),
+   label:`${device.name||device.model||"Device"} · ${
+    device.type==="inverter"?"Inverter":
+    device.type==="bms"?"Battery":
+    device.type==="heater"?"Heater":"Device"
+   }`
+  }));
+  activeFaultsController=createPlantFaults({
+   plant,
+   timeZone:siteContextFor(plant).timezone,
+   presentation:"dialog",
+   initialEventId:requestedFaultId,
+   systemOptions,
+   loadEvents:liveBundle
+    ?({subSysId})=>repository.listFaultIndex(plantId,{subSysId})
+    :null,
+   loadMonth:liveBundle
+    ?(month,{subSysId})=>repository.listClosedFaultsByMonth(
+      plantId,
+      month,
+      {subSysId}
+     )
+    :null,
+   glass,
+   registerPanel,
+   close,
+   toggle
+  });
+  activeFaultsDialog=createModalDialog({
+   glass,
+   title:"Fault & warning",
+   titleIcon:createDialogTitleIcon(opaqueMaskURL("asset-64.svg")),
+   className:"fault-warning-modal",
+   content:activeFaultsController.element,
+   closeOnBackdrop:true,
+   closeOnEscape:true,
+   autoFocus:true,
+   onClose:()=>{
+    activeFaultsDialog=null;
+    activeFaultsController?.destroy();
+    activeFaultsController=null;
+    if(suppressFaultDialogCloseNavigation)return;
+    onOpenPlantSection?.({
+     plantId,
+     device:currentDetailDevice,
+     ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
+     section:null
+    });
+   }
+  });
+ }
+
+ function openTicketsSectionDialog(plantId,requestedTicketId,liveBundle){
+  const plant=liveBundle?.plant||plantById(plantId);
+  if(!plant)return;
+  let ticketsController=null;
+  const focusTicketsView=ticketId=>requestAnimationFrame(()=>{
+   const target=ticketsController?.element.querySelector(
+    ticketId?".service-detail-viewport":".service-board-viewport"
+   );
+   target?.focus({preventScroll:true});
+  });
+  const ticketRouteParams=ticketId=>({
+   plantId,
+   device:currentDetailDevice,
+   ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
+   section:"tickets",
+   ...(ticketId?{ticketId}:{})
+  });
+  ticketsController=createServiceTicketPage({
+   glass,
+   registerPanel,
+   reposition,
+   close,
+   toggle,
+   toast,
+   repository,
+   fixedPlantId:plantId,
+   timeZone:siteContextFor(plant).timezone,
+   embedded:true,
+   initialStatus:"ongoing",
+   initialPage:liveBundle?.serviceTickets||null,
+   onOpenTicket:ticket=>{
+    ticketsController.show({ticketId:ticket.id});
+    focusTicketsView(ticket.id);
+    onRouteParamsChange?.(ticketRouteParams(ticket.id));
+   },
+   onBackToList:()=>{
+    ticketsController.show({});
+    focusTicketsView(null);
+    onRouteParamsChange?.(ticketRouteParams(null));
+   },
+   onOpenNewTicket:()=>onOpenNewTicket?.({
+    plantId,
+    plantName:plant?.name||plant?.plantName||""
+   }),
+   onCancelNewTicket:()=>ticketsController.show({})
+  });
+  activePlantTicketsController=ticketsController;
+  activePlantTicketsDialog=createModalDialog({
+   glass,
+   title:"Service tickets",
+   titleIcon:createDialogTitleIcon(assetURL("asset-7.svg")),
+   className:"plant-service-tickets-modal",
+   content:ticketsController.element,
+   closeOnBackdrop:true,
+   closeOnEscape:true,
+   autoFocus:false,
+   onClose:()=>{
+    activePlantTicketsDialog=null;
+    activePlantTicketsController?.hide();
+    activePlantTicketsController=null;
+    if(suppressPlantTicketsDialogCloseNavigation)return;
+    onOpenPlantSection?.({
+     plantId,
+     device:currentDetailDevice,
+     ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
+     section:null
+    });
+   }
+  });
+  ticketsController.show(requestedTicketId?{ticketId:requestedTicketId}:{});
+  focusTicketsView(requestedTicketId);
+ }
+
+ function openLogsSectionDialog(plantId,requestedLogId,liveBundle){
+  const plant=liveBundle?.plant||plantById(plantId);
+  if(!plant)return;
+  const systemOptions=liveBundle
+   ?(liveBundle.devices||[]).map(device=>({
+     value:String(device.id),
+     label:`${device.name||device.model||"Device"} · ${
+      device.type==="inverter"?"Inverter":
+      device.type==="bms"?"Battery":
+      device.type==="heater"?"Heater":"Device"
+     }`
+    }))
+   :(plant?.devices||[]).map(type=>({
+     value:`${plantId}-${type==="bms"?"battery":type}`,
+     label:`${
+      type==="inverter"?"iHybrid":
+      type==="bms"?"iStorage-G3":
+      type==="heater"?"iHeater":"Device"
+     } · ${
+      type==="inverter"?"Inverter":
+      type==="bms"?"Battery":
+      type==="heater"?"Heater":"Device"
+     }`
+    }));
+  const logRouteParams=logId=>({
+   plantId,
+   device:currentDetailDevice,
+   ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
+   section:"logs",
+   ...(logId?{logId}:{})
+  });
+  const summaryItems=liveBundle?.systemLogs?.items||systemLogItemsForPlant(plantId,{size:8});
+  activeSystemLogController=createPlantSystemLog({
+   plant,
+   timeZone:siteContextFor(plant).timezone,
+   systemOptions,
+   initialPage:liveBundle?.systemLogs||{
+    items:summaryItems,
+    total:summaryItems.length,
+    current:1,
+    size:8,
+    pages:1
+   },
+   loadPage:request=>repository.listSystemLogs(plantId,request),
+   loadDetail:logId=>repository.getSystemLog(logId),
+   createLog:payload=>repository.createSystemLog(payload),
+   updateLog:payload=>repository.updateSystemLog(payload),
+   deleteLog:logId=>repository.deleteSystemLog(logId),
+   onOpenDetail:logId=>onRouteParamsChange?.(logRouteParams(logId)),
+   onBackToList:()=>onRouteParamsChange?.(logRouteParams(null)),
+   toast,
+   glass,
+   registerPanel,
+   close,
+   toggle
+  });
+  activeSystemLogDialog=createModalDialog({
+   glass,
+   title:"System log",
+   titleIcon:createDialogTitleIcon(opaqueMaskURL("icons/settings/operation-log.svg")),
+   className:"plant-system-log-modal",
+   content:activeSystemLogController.element,
+   closeOnBackdrop:true,
+   closeOnEscape:true,
+   autoFocus:false,
+   onBeforeClose:()=>{
+    if(!activeSystemLogController?.hasUnsavedChanges())return true;
+    createConfirmDialog({
+     glass,
+     title:"Discard changes?",
+     description:"Your changes to this system log have not been saved.",
+     confirmLabel:"Discard",
+     cancelLabel:"Stay",
+     danger:true,
+     onConfirm:()=>activeSystemLogDialog?.close({force:true})
+    });
+    return false;
+   },
+   onClose:()=>{
+    activeSystemLogDialog=null;
+    activeSystemLogController?.destroy();
+    activeSystemLogController=null;
+    if(suppressSystemLogDialogCloseNavigation)return;
+    onOpenPlantSection?.({
+     plantId,
+     device:currentDetailDevice,
+     ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
+     section:null
+    });
+   }
+  });
+  activeSystemLogController.show(requestedLogId?{logId:requestedLogId}:{});
+ }
+
+ function openSectionDialog(plantId,section,liveBundle,{ticketId=null,logId=null,faultId=null}={}){
+  closeSectionDialogs();
+  if(section==="faults")openFaultSectionDialog(plantId,faultId,liveBundle);
+  if(section==="tickets")openTicketsSectionDialog(plantId,ticketId,liveBundle);
+  if(section==="logs")openLogsSectionDialog(plantId,logId,liveBundle);
+ }
+
+ function canOpenSectionInPlace(plantId,params){
+  if(!activeOverviewController||currentDetailPlantId!==plantId)return false;
+  if(params.tab||params.settings||params.serial||params.setupVariant)return false;
+  if(params.device&&params.device!==currentDetailDevice)return false;
+  if(params.subsystem&&params.subsystem!==currentDetailSubsystemId)return false;
+  return params.section==null||["faults","tickets","logs"].includes(params.section);
+ }
+
+function renderDetail(
+ plantId,
+ requestedDevice,
+ requestedSection,
+ requestedTab,
+ requestedSettings=false,
+ requestedSerial=null,
+ requestedSetupVariant=null,
+ liveBundle=null,
+ requestedSubsystemId=null,
+ requestedTicketId=null,
+ requestedLogId=null,
+ requestedFaultId=null
+){
   activeOverviewController?.destroy();
   activeOverviewController=null;
   activeDevicesController?.destroy();
@@ -891,16 +1398,62 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   activeSiteDetailsController=null;
  activeSiteV2Controller?.destroy();
  activeSiteV2Controller=null;
-  const plant=plantById(plantId);
+ if(activeFaultsDialog){
+  suppressFaultDialogCloseNavigation=true;
+  activeFaultsDialog.close({immediate:true,restoreFocus:false});
+  activeFaultsDialog=null;
+  suppressFaultDialogCloseNavigation=false;
+ }
+ activeFaultsController?.destroy();
+ activeFaultsController=null;
+ if(activePlantTicketsDialog){
+  suppressPlantTicketsDialogCloseNavigation=true;
+  activePlantTicketsDialog.close({immediate:true,restoreFocus:false});
+  activePlantTicketsDialog=null;
+  suppressPlantTicketsDialogCloseNavigation=false;
+ }
+ activePlantTicketsController?.hide();
+ activePlantTicketsController=null;
+ if(activeSystemLogDialog){
+  suppressSystemLogDialogCloseNavigation=true;
+  activeSystemLogDialog.close({immediate:true,restoreFocus:false,force:true});
+  activeSystemLogDialog=null;
+  suppressSystemLogDialogCloseNavigation=false;
+ }
+ activeSystemLogController?.destroy();
+ activeSystemLogController=null;
+  const plant=liveBundle?.plant||plantById(plantId);
+  currentDetailPlantId=plantId;
   const isDevices=requestedSection==="devices";
+  const isFaultSection=requestedSection==="faults";
+  const isTicketsSection=requestedSection==="tickets";
+  const isLogsSection=requestedSection==="logs";
   const isSite=!requestedSection&&requestedTab==="site";
  const isSiteV2=!requestedSection&&requestedTab==="site-v2";
-  const sectionMeta=requestedSection&&!isDevices?PLANT_SECTIONS[requestedSection]:null;
-  currentDetailDevice=plant?(plant.devices.includes(requestedDevice)?requestedDevice:plant.devices[0]):null;
+  const sectionMeta=requestedSection&&!isDevices&&!isFaultSection&&!isTicketsSection&&!isLogsSection
+   ?PLANT_SECTIONS[requestedSection]
+   :null;
+  const liveProducts=liveBundle?.devices||[];
+  const activeProduct=liveProducts.find(product =>
+   product.id===requestedSubsystemId
+  ) || liveProducts.find(product =>
+   product.type===requestedDevice
+  ) || liveProducts[0] || null;
+  currentDetailSubsystemId=activeProduct?.id||null;
+  currentDetailDevice=plant
+   ?(activeProduct?.type||(
+    plant.devices.includes(requestedDevice)?requestedDevice:plant.devices[0]
+   ))
+   :null;
   const {element:detailHeader,heading,actions}=createPageHeader({
     breadcrumb:[
       {label:"Plants",onClick:leaveDetail},
-      {label:plant?(plant.name||"?"):"Plant not found",onClick:sectionMeta?()=>onOpenPlantSection?.({plantId,device:currentDetailDevice,section:null}):undefined},
+      {label:plant?(plant.name||"?"):"Plant not found",onClick:sectionMeta?()=>onOpenPlantSection?.({
+       plantId,
+       device:currentDetailDevice,
+       ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
+       section:null
+      }):undefined},
       ...(sectionMeta?[{label:sectionMeta.label}]:[])
     ],
     className:"plants-detail-header",
@@ -922,6 +1475,21 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
    syncFavorite();
    favorite.addEventListener("click",()=>{
     const active=state.bookmarks.has(plant.id);
+    if(dataState.live){
+     favorite.disabled=true;
+     void repository.setPlantFocus(plant.id,!active).then(result=>{
+      if(result===false)throw new Error("The test service did not update this plant.");
+      if(active)state.bookmarks.delete(plant.id);
+      else state.bookmarks.add(plant.id);
+      syncFavorite();
+      toast(active?`Removed ${plant.name||"plant"} from Following`:`Following ${plant.name||"plant"}`);
+     }).catch(error=>{
+      toast(apiUserMessage(error));
+     }).finally(()=>{
+      favorite.disabled=false;
+     });
+     return;
+    }
     if(active)state.bookmarks.delete(plant.id);
     else state.bookmarks.add(plant.id);
     writeBookmarks(state.bookmarks);
@@ -945,6 +1513,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
     const params={
      plantId,
      device:currentDetailDevice,
+     ...(currentDetailSubsystemId?{subsystem:currentDetailSubsystemId}:{}),
      ...(view==="devices"?{section:"devices"}:{}),
      ...(view==="site"?{tab:"site"}:{}),
      ...(view==="site-v2"?{tab:"site-v2"}:{})
@@ -964,7 +1533,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
    detailInner.replaceChildren(detailA11y,missing);
    return;
   }
-  const autoCreated=!plant.name;
+  const autoCreated=!plant.name||String(plant.name).trim()==="?";
   detailTitle.textContent=sectionMeta
    ?`${plant.name||"?"} — ${sectionMeta.label}`
    :isSite
@@ -974,18 +1543,60 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
    :isDevices
     ?`${plant.name||"?"} — Devices`
     :plant.name||"?";
-  detailMeta.textContent=[companyLabel(plant.companyId),plant.sn].filter(Boolean).join(" · ");
+  detailMeta.textContent=[
+   plant.companyName||activeCompanyById.get(plant.companyId)?.label||companyLabel(plant.companyId),
+   plant.sn
+  ].filter(Boolean).join(" · ");
   detailNote.textContent=autoCreated
    ?"This plant was created automatically when its device came online. Some plant information is still incomplete."
    :"";
-  if(sectionMeta){
+  if(sectionMeta&&!isTicketsSection){
    detailInner.replaceChildren(detailA11y,createPlantSectionPlaceholder(requestedSection));
    detailViewport.scrollTop=0;
    return;
   }
   if(isDevices){
+   const liveDeviceApi=liveBundle?{
+    lookupDevice:sn=>repository.lookupDeviceBySn(sn),
+    bindDevice:subSysParams=>repository.bindDevices(plantId,subSysParams),
+    renameDevice:(subSysId,subSysName)=>repository.renameDevice(subSysId,subSysName),
+    unbindDevice:subSysId=>repository.unbindDevice(subSysId),
+    precheckReplaceDevice:params=>repository.precheckReplaceDevice(params),
+    replaceDevice:params=>repository.replaceDevice(params),
+    getLatestFirmware:modelId=>repository.getLatestFirmware(modelId),
+    startUpgrade:(subSysId,upgradeType)=>
+     repository.startDeviceUpgrade(subSysId,upgradeType),
+    sortDevices:entries=>repository.sortDevices(entries),
+    applyDeviceOrder:devices=>{
+     const cached=liveDetailCache.get(plantId);
+     if(!cached)return;
+     const nextBundle=Object.freeze({
+      ...cached,
+      devices:Object.freeze([...devices])
+     });
+     liveDetailCache.set(plantId,nextBundle);
+     writePlantDetailCache(repository.source,plantId,nextBundle);
+    },
+    reload:async()=>{
+     const bundle=await fetchLiveDetail(plantId,{force:true});
+     renderDetail(
+      plantId,
+      currentDetailDevice||"inverter",
+      "devices",
+      null,
+      false,
+      null,
+      null,
+      bundle,
+      currentDetailSubsystemId
+     );
+    }
+   }:null;
    activeDevicesController=createPlantDevices({
     plant,
+    devices:liveBundle?.devices||null,
+    readOnly:Boolean(liveBundle&&!liveDeviceApi),
+    liveApi:liveDeviceApi,
     glass,
     registerPanel,
     close,
@@ -1000,15 +1611,24 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
      settings:true,
      serial:device.serial
     });
-   }
+   },
+   moduleBalanceRepository,
+    onOpenModuleBalance,
+    cellBalanceRepository,
+    onCellBalanceTasksCreated,
+    onModuleBalanceTasksChanged
    });
    detailInner.replaceChildren(detailA11y,activeDevicesController.element);
    detailViewport.scrollTop=0;
    if(requestedSettings){
-    const device=resolvePlantDevice(plant,{
-     type:"inverter",
-     serial:requestedSerial
-    });
+    const device=liveBundle
+     ? liveBundle.devices?.find(item=>
+       item.type==="inverter"&&(!requestedSerial||item.serial===requestedSerial)
+      )
+     : resolvePlantDevice(plant,{
+       type:"inverter",
+       serial:requestedSerial
+      });
     if(device){
      if(requestedSetupVariant){
       activeInitializationWizard=openInitializationWizard({
@@ -1027,9 +1647,18 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
       return;
      }
      const settingsSiteDetails=siteDetailsByPlant.get(plant.id)??defaultSiteDetails(plant);
+     const settingsInverter=liveBundle?.detailByDeviceId?.[device.id]?.inverter;
+     const settingsDevice=settingsInverter
+      ?Object.freeze({
+        ...device,
+        batteryPathCount:settingsInverter.batteryPathCount,
+        supportsBatteryParallel:settingsInverter.supportsBatteryParallel,
+        batteryParallel:settingsInverter.batteryParallelSwitch
+       })
+      :device;
      activeInverterSettings=openInverterSettings({
       plant,
-      device,
+      device:settingsDevice,
       siteDetails:settingsSiteDetails,
       glass,
       toast,
@@ -1065,7 +1694,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
    return;
   }
   if(isSite){
-   const details=siteDetailsByPlant.get(plant.id)??defaultSiteDetails(plant);
+   const details=siteDetailsByPlant.get(plant.id)??liveBundle?.siteDetails??defaultSiteDetails(plant);
    siteDetailsByPlant.set(plant.id,details);
    activeSiteDetailsController=createPlantSiteDetails({
     plant,
@@ -1083,15 +1712,141 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
    return;
   }
   if(isSiteV2){
-   const details=siteDetailsByPlant.get(plant.id)??defaultSiteDetails(plant);
+   const details=siteDetailsByPlant.get(plant.id)??liveBundle?.siteDetails??defaultSiteDetails(plant);
    activeSiteV2Controller=createPlantSiteDetailsV2({
     plant,
     details,
     glass,
-   registerPanel,
-   close,
-   toggle,
-    toast
+    registerPanel,
+    close,
+    toggle,
+    toast,
+    live:Boolean(liveBundle),
+    readOnly:Boolean(liveBundle),
+    canEditDetails:Boolean(liveBundle?.info),
+    countryOptions:liveBundle
+     ?(liveCountryOptions.length?liveCountryOptions:COUNTRY_SELECT_OPTIONS)
+     :null,
+    timezoneOptions:liveBundle
+     ?(liveTimezoneOptions.length
+       ?liveTimezoneOptions.map(option=>({...option,description:""}))
+       :TIMEZONE_OPTIONS.map(value=>({value,label:value,description:""})))
+     :null,
+    currencyOptions:liveBundle
+     ?(liveCurrencyOptions.length?liveCurrencyOptions:CURRENCY_OPTIONS.map(value=>({value,label:value})))
+     :null,
+    areaOptions:liveBundle
+     ?(liveAreaOptionsByCountry.get(liveBundle?.siteDetails?.countryCode)||[])
+     :null,
+    companyOptions:liveBundle
+     ?activeCompanyNodes.map(node=>({
+       value:String(node.id),
+       label:node.label,
+       depth:node.depth,
+       parentId:node.parentId,
+       hasChildren:Boolean(node.children?.length)
+      }))
+     :null,
+    contactOptions:liveBundle
+     ?(liveContactsByCompany.get(String(liveBundle?.info?.installerId||""))||[])
+     :null,
+    onLoadAreas:liveBundle?loadLiveAreas:null,
+    onLoadContacts:liveBundle?loadLiveContacts:null,
+    onCheckOwnerEmail:liveBundle
+     ?email=>repository.checkOwnerEmail(email)
+     :null,
+    onAddOwner:liveBundle
+     ?async owner=>{
+       await repository.bindOwner({plantId:plant.id,...owner});
+       return refreshPlantOwnersAfterBind(plantId,owner);
+      }
+     :null,
+    onUnbindOwner:liveBundle
+     ?async ownerId=>{
+       await repository.unbindOwner({plantId:plant.id,ownerId});
+       const bundle=await fetchLiveDetail(plantId,{force:true});
+       renderDetail(plantId,"inverter",null,"site-v2",false,null,null,bundle);
+      }
+     :null,
+    onUpdateOwner:liveBundle
+     ?async owner=>{
+       await repository.updateOwner(owner);
+       const bundle=await fetchLiveDetail(plantId,{force:true});
+       renderDetail(plantId,"inverter",null,"site-v2",false,null,null,bundle);
+      }
+     :null,
+    onResetOwnerPassword:liveBundle
+     ?userId=>repository.resetOwnerPassword(userId)
+     :null,
+    onLoadOwnerPermissions:liveBundle
+     ?userId=>repository.getOwnerPermissions(userId)
+     :null,
+    onSaveOwnerPermissions:liveBundle
+     ?rows=>repository.updateOwnerPermissions(rows)
+     :null,
+    onAddVisitor:liveBundle
+     ?async email=>{
+       await repository.bindVisitor({email,plantIds:[plant.id]});
+       const bundle=await fetchLiveDetail(plantId,{force:true});
+       renderDetail(plantId,"inverter",null,"site-v2",false,null,null,bundle);
+      }
+     :null,
+    onUnbindVisitor:liveBundle
+     ?async visitorId=>{
+       await repository.unbindVisitor({plantIds:[plant.id],visitorId});
+       const bundle=await fetchLiveDetail(plantId,{force:true});
+       renderDetail(plantId,"inverter",null,"site-v2",false,null,null,bundle);
+      }
+     :null,
+    onUploadPictures:liveBundle
+     ?files=>repository.uploadPlantPictures(files)
+     :null,
+    onAddPicture:liveBundle
+     ?async urls=>{
+       const picUrls=(Array.isArray(urls)?urls:[urls]).filter(Boolean);
+       await repository.addPlantPicture({plantId:plant.id,picUrls});
+       const bundle=await fetchLiveDetail(plantId,{force:true});
+       renderDetail(plantId,"inverter",null,"site-v2",false,null,null,bundle);
+      }
+     :null,
+    onRemovePicture:liveBundle
+     ?async picId=>{
+       await repository.removePlantPicture(picId);
+       const bundle=await fetchLiveDetail(plantId,{force:true});
+       renderDetail(plantId,"inverter",null,"site-v2",false,null,null,bundle);
+      }
+     :null,
+    onSave:liveBundle?.info
+     ?async next=>{
+       const info=liveBundle.info;
+       await repository.updatePlantInfo({
+        plantId:plant.id,
+        plantName:String(next.plantName||"").trim(),
+        timezone:next.timezone,
+        region:next.countryCode||next.country,
+        area:next.area,
+        address:String(next.address||"").trim(),
+        longitude:info.longitude,
+        latitude:info.latitude,
+        ...(info.picture?{plantPicture:info.picture}:{}),
+        gridPricePerKWh:String(next.gridPrice),
+        localCurrency:next.currency,
+        installerId:next.installerId||info.installerId,
+        contactId:next.contactId||info.contactId,
+        alarmEmailEnabled:Boolean(next.alarmEmailNotification),
+        alarmEmailRecipient:next.alarmEmailRecipient||"",
+        pvCapacity:Number(next.pvCapacity),
+        batTotalCapacity:Number(next.batteryCapacity)||0,
+        category:info.category??undefined
+       });
+       siteDetailsByPlant.set(plant.id,next);
+       if(String(info.timezone||"")!==String(next.timezone||"")){
+        liveDetailCache.delete(plant.id);
+        clearPlantDetailCache(repository.source,plant.id);
+        liveDeviceStatisticsCache.clear();
+       }
+      }
+     :next=>siteDetailsByPlant.set(plant.id,next)
    });
    actions.hidden=true;
    detailInner.replaceChildren(detailA11y,activeSiteV2Controller.element);
@@ -1101,6 +1856,8 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   activeOverviewController=createPlantOverview({
     plant,
     requestedDevice,
+    requestedSubsystemId:currentDetailSubsystemId,
+    liveBundle,
     glass,
     registerPanel,
     close,
@@ -1108,19 +1865,59 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
     toast,
     onOpenTicket,
     onOpenNewTicket,
-    onOpenSection:(section,device)=>onOpenPlantSection?.({plantId,device:device||currentDetailDevice,section}),
-    onDeviceChange:device=>{
+    onOpenSection:(section,device,subsystem,ticketId,faultId)=>onOpenPlantSection?.({
+      plantId,
+      device:device||currentDetailDevice,
+      ...(subsystem||currentDetailSubsystemId
+        ?{subsystem:subsystem||currentDetailSubsystemId}
+        :{}),
+      section,
+      ...(ticketId?{ticketId}:{}),
+      ...(faultId?{faultId}:{})
+    }),
+    onLivePeriodChange:request=>loadLiveStatisticsPeriod(plantId,request),
+    onDeviceStatisticsRequest:(deviceType,subSysId)=>loadLiveDeviceStatistics(
+      plantId,
+      deviceType,
+      subSysId
+    ),
+    onSystemLogRefresh:()=>repository.listSystemLogs(plantId,{current:1,size:8}),
+    onTrendRequest:request=>loadLiveTrend(plantId,request),
+    trendGateway:{
+     listTags:type=>repository.listTrendTags(type),
+     createTag:payload=>repository.createTrendTag(payload),
+     updateTag:payload=>repository.updateTrendTag(payload),
+     deleteTag:tagId=>repository.deleteTrendTag(tagId),
+     listFaults:request=>repository.listTrendFaults(request),
+     listReplacements:request=>repository.listTrendReplacements(request),
+     download:payload=>repository.downloadTrendData(payload)
+    },
+    onDeviceChange:(device,subsystem)=>{
      currentDetailDevice=device;
-     onRouteParamsChange?.({plantId,device});
+     currentDetailSubsystemId=subsystem||null;
+     onRouteParamsChange?.({
+       plantId,
+       device,
+       ...(subsystem?{subsystem}:{})
+     });
     }
   });
   detailInner.replaceChildren(detailA11y,activeOverviewController.element);
   detailViewport.scrollTop=0;
+  if(isFaultSection){
+   openFaultSectionDialog(plantId,requestedFaultId,liveBundle);
+  }
+  if(isTicketsSection){
+   openTicketsSectionDialog(plantId,requestedTicketId,liveBundle);
+  }
+  if(isLogsSection){
+   openLogsSectionDialog(plantId,requestedLogId,liveBundle);
+  }
  }
 
  // ── Chips, triggers, empty state ─────────────────────────────────────────
  function filterValueLabel(categoryId,value){
-  if(categoryId==="company")return COMPANY_BY_ID.get(value)?.label||companyLabel(value);
+  if(categoryId==="company")return activeCompanyById.get(value)?.label||companyLabel(value);
   if(categoryId==="device")return deviceLabel(value);
   if(categoryId==="connection")return CONNECTION_META[value]?.label||value;
   if(categoryId==="status")return HEALTH_META[value]?.label||value;
@@ -1132,10 +1929,10 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   const selectedCompanies=filtersFor("company");
   const companySummaryIds=new Set();
   for(const id of selectedCompanies){
-   let node=COMPANY_BY_ID.get(id),summaryId=id;
+   let node=activeCompanyById.get(id),summaryId=id;
    while(node?.parentId){
     if(selectedCompanies.has(node.parentId))summaryId=node.parentId;
-    node=COMPANY_BY_ID.get(node.parentId);
+    node=activeCompanyById.get(node.parentId);
    }
    companySummaryIds.add(summaryId);
   }
@@ -1184,12 +1981,107 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
  }
 
  function renderEmpty(){
+  if(dataState.authRequired){
+   dataState.emptyAction="signin";
+   emptyTitle.textContent="Sign in to load test data";
+   emptyBody.textContent="The test API needs an active sign-in in this browser.";
+   emptyAction.hidden=false;
+   emptyAction.textContent="Sign in";
+   return;
+  }
+  if(dataState.error){
+   dataState.emptyAction="retry";
+   emptyTitle.textContent="Plants could not be loaded";
+   emptyBody.textContent=apiUserMessage(dataState.error);
+   emptyAction.hidden=false;
+   emptyAction.textContent="Try again";
+   return;
+  }
   const searching=activeFilterCount()>0||state.query.trim()!=="";
+  dataState.emptyAction="clear";
   emptyTitle.textContent=searching?"No plants match your search":"No plants yet";
   emptyBody.textContent=searching
    ?"Try another name, installer or SN, or clear the active filters."
    :"Plants appear here once a device on the site is linked to a plant.";
   emptyAction.hidden=!searching;
+  emptyAction.textContent="Clear filters";
+ }
+
+ function setLiveCompanyTree(tree){
+  const nodes=tree?flattenCompanies([tree]):[];
+  activeCompanyTree=tree?[tree]:[];
+  activeCompanyNodes=Object.freeze(nodes);
+  activeCompanyById=new Map(nodes.map(node=>[node.id,node]));
+ }
+
+ async function enrichLiveCompanies(rows){
+  const pending=rows.filter(plant=>!plant.companyId);
+  let cursor=0;
+  async function worker(){
+   while(cursor<pending.length){
+    const plant=pending[cursor++];
+    try{
+     const info=await repository.getPlant(plant.id);
+     if(info?.companyId){
+      plant.companyId=info.companyId;
+      plant.companyName=info.companyName;
+      plant.installer=info.installerName;
+      refreshCompanyCell(plant);
+     }
+    }catch{
+     // Company enrichment is non-blocking; the row remains available with "--".
+    }
+   }
+  }
+  await Promise.all(Array.from({length:Math.min(6,pending.length)},worker));
+  writePlantsCache(repository.source,{
+   items:dataState.rows,
+   total:dataState.total,
+   companyTree:activeCompanyTree[0]||null
+  });
+ }
+
+ async function loadLiveData({force=false}={}){
+  if(!dataState.live||dataState.loading||(dataState.loaded&&!force&&!dataState.cacheBacked))return;
+  dataState.loading=true;
+  dataState.authRequired=false;
+  dataState.error=null;
+  render();
+  try{
+   const [page,companyTree]=await Promise.all([
+    repository.list({current:1,size:100}),
+    repository.listCompanies().catch(()=>null)
+   ]);
+   if(companyTree)setLiveCompanyTree(companyTree);
+   dataState.rows=page.items.map(plant=>({...plant}));
+   dataState.total=page.total;
+   state.bookmarks.clear();
+   for(const plant of page.items){
+    if(plant.focus)state.bookmarks.add(plant.id);
+   }
+   dataState.loaded=true;
+   dataState.cacheBacked=false;
+   writePlantsCache(repository.source,{
+    items:dataState.rows,
+    total:dataState.total,
+    companyTree:activeCompanyTree[0]||null
+   });
+   render();
+   void enrichLiveCompanies(dataState.rows);
+  }catch(error){
+   dataState.error=error;
+   dataState.authRequired=error?.kind==="auth";
+   dataState.loaded=true;
+   if(dataState.authRequired){
+    clearPlantsCache();
+    clearPlantDetailCache();
+    dataState.rows=[];
+    dataState.cacheBacked=false;
+   }
+  }finally{
+   dataState.loading=false;
+   render();
+  }
  }
 
  // ── Panels ───────────────────────────────────────────────────────────────
@@ -1203,7 +2095,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   categoryList.setAttribute("role","menu");
   categoryList.setAttribute("aria-label","Filter categories");
   const categoryButtons=new Map();
-  for(const category of FILTER_CATEGORIES){
+  for(const category of filterCategories()){
    const row=text("button","plants-filter-category wd-control-state");
    row.type="button";
    row.dataset.category=category.id;
@@ -1236,12 +2128,12 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   let secondaryBody=null;
   let secondaryScrollFeedback=null;
   let categoryHoverTimer=0;
-  const expandedCompanies=new Set(COMPANY_TREE.map(node=>node.id));
-  const descendantsWithChildren=COMPANY_NODES.filter(node=>node.children.length).map(node=>node.id);
+  const expandedCompanies=new Set(activeCompanyTree.map(node=>node.id));
+  const descendantsWithChildren=activeCompanyNodes.filter(node=>node.children.length).map(node=>node.id);
   for(const id of descendantsWithChildren)expandedCompanies.add(id);
 
   function syncPrimary(){
-   for(const category of FILTER_CATEGORIES){
+   for(const category of filterCategories()){
     const items=categoryButtons.get(category.id);
     const total=filtersFor(category.id).size;
     items.count.textContent=total?String(total):"";
@@ -1327,7 +2219,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   function companyRow(node,{flat=false}={}){
    const row=text("div","plants-filter-company-row");
    row.dataset.option=node.id;
-   const depth=flat?0:COMPANY_BY_ID.get(node.id)?.depth??0;
+   const depth=flat?0:activeCompanyById.get(node.id)?.depth??0;
    row.style.setProperty("--plants-tree-indent",`${depth*12}px`);
    const hasChildren=(node.children?.length||0)>0;
    let disclosure=null;
@@ -1378,7 +2270,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   function companyTree(){
    const query=searchField.input.value.trim().toLocaleLowerCase();
    if(query){
-    return COMPANY_NODES
+    return activeCompanyNodes
      .filter(node=>node.label.toLocaleLowerCase().includes(query))
      .map(node=>companyRow(node,{flat:true}));
    }
@@ -1389,7 +2281,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
      if(node.children?.length&&expandedCompanies.has(node.id))visit(node.children);
     }
    }
-   visit(COMPANY_TREE);
+   visit(activeCompanyTree);
    return rows;
   }
 
@@ -1482,7 +2374,7 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
    renderSecondary();
   }
 
-  for(const category of FILTER_CATEGORIES){
+  for(const category of filterCategories()){
    const {row}=categoryButtons.get(category.id);
    row.addEventListener("pointerenter",()=>{
     clearTimeout(categoryHoverTimer);
@@ -1593,6 +2485,23 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
  // ── Render ───────────────────────────────────────────────────────────────
  function render(){
   const rows=visibleRows();
+  const loadingWithoutCache=dataState.loading&&dataState.rows.length===0;
+  if(loadingWithoutCache){
+   caption.textContent="Loading plants from the test environment…";
+   tbody.setAttribute("aria-busy","true");
+   tbody.replaceChildren(...createSkeletonRows());
+   scrollShell.hidden=false;
+   scroll.hidden=false;
+   empty.hidden=true;
+   updateFilterTrigger();
+   renderChips();
+   scrollFeedback.sync();
+   return;
+  }
+  tbody.removeAttribute("aria-busy");
+  caption.textContent=dataState.live
+   ?`Showing ${rows.length} of ${dataState.total} plants; ${dataState.rows.length} rows loaded from the test environment.`
+   :"Plants with connection and running status, power, firmware and last update.";
   tbody.replaceChildren(...rows.map((plant,index)=>createRow(plant,index)));
   scrollShell.hidden=rows.length===0;
   scroll.hidden=rows.length===0;
@@ -1604,25 +2513,634 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   if(!element.hidden)onRouteParamsChange?.(routeFilterParams());
  }
 
+ function renderLiveDetailPending(plantId,{
+  title="Plant detail",
+  copy="Loading the current plant, devices and site information from the test environment.",
+  error=false
+ }={}){
+  const {element}=createPageHeader({
+   breadcrumb:[
+    {label:"Plants",onClick:leaveDetail},
+    {label:"Plant detail"}
+   ],
+   className:"plants-detail-header",
+   headingClassName:"plants-detail-heading"
+  });
+  element.querySelector(".wd-page-breadcrumb-link")?.classList.add("plants-detail-back");
+  detailHeaderHost.replaceChildren(element);
+  detailTabsHost.hidden=true;
+  detailTitle.textContent=title;
+  detailMeta.textContent="Test environment";
+  detailNote.textContent="";
+  const pending=text("div",error?"plant-overview-missing":"plants-detail-skeleton");
+  if(error){
+   pending.append(
+    text("h2","plant-overview-missing-title",title,"Title2/Emphasized"),
+    text("p","plant-overview-missing-copy",copy,"Footnote/Regular")
+   );
+  }else{
+   pending.setAttribute("aria-label","Loading plant details");
+   const context=text("div","plants-detail-skeleton-context");
+   const main=text("div","plants-detail-skeleton-main");
+   const rail=text("div","plants-detail-skeleton-rail");
+   for(const column of [main,rail]){
+    for(let index=0;index<3;index+=1)column.append(text("span","plants-detail-skeleton-block"));
+   }
+   pending.append(context,main,rail);
+  }
+  detailInner.replaceChildren(detailA11y,pending);
+  detailViewport.scrollTop=0;
+  detailScrollFeedback.sync();
+ }
+
+ function mergePendingOwners(plantId,owners){
+  const pending=pendingOwnerEmails.get(plantId);
+  if(!pending?.size)return owners;
+  const rows=Array.isArray(owners)?owners.map(owner=>({...owner})):[];
+  const emails=new Set(rows.map(owner=>String(owner.email||"").trim().toLocaleLowerCase("en")).filter(Boolean));
+  for(const email of [...pending]){
+   if(emails.has(email))pending.delete(email);
+  }
+  if(!pending.size)return rows;
+  const cached=liveDetailCache.get(plantId)||readPlantDetailCache(repository.source,plantId);
+  for(const owner of cached?.owners||[]){
+   const email=String(owner.email||"").trim().toLocaleLowerCase("en");
+   if(!email||!pending.has(email)||emails.has(email))continue;
+   rows.push({...owner});
+   emails.add(email);
+  }
+  return rows;
+ }
+
+ async function fetchLiveDetail(plantId,{force=false}={}){
+  if(!force&&liveDetailCache.has(plantId))return liveDetailCache.get(plantId);
+  if(liveDetailRequests.has(plantId))return liveDetailRequests.get(plantId);
+  const listPlant=dataState.rows.find(item=>item.id===plantId)||null;
+  const request=(async()=>{
+   const [
+    info,runtime,overview,devices,weather,owners,visitors,faults,systemLogs,serviceTickets,pictures
+   ]=await Promise.all([
+    repository.getPlant(plantId),
+    repository.getRuntimeInfo(plantId).catch(()=>null),
+    repository.getOverview(plantId).catch(()=>null),
+    repository.listDevices(plantId),
+    repository.getWeather(plantId).catch(()=>null),
+    repository.listOwners(plantId).catch(()=>[]),
+    repository.listVisitors(plantId).catch(()=>[]),
+    repository.listOngoingFaults(plantId).catch(()=>[]),
+    repository.listSystemLogs(plantId).catch(()=>null),
+    repository.listServiceTickets(plantId).catch(()=>null),
+    repository.listPlantPictures(plantId).catch(()=>[])
+   ]);
+   if(!info?.id)throw new Error("The test API returned no plant information.");
+   const inverter=devices.find(device=>device.kind==="inverter")||null;
+   let statisticsDate="";
+   if(inverter){
+    try{
+     statisticsDate=new Intl.DateTimeFormat("en-CA",{
+      year:"numeric",
+      month:"2-digit",
+      day:"2-digit",
+      timeZone:info.timezone||runtime?.timezone||undefined
+     }).format(new Date(runtime?.now||Date.now())).replaceAll("-","/");
+    }catch{
+     statisticsDate=new Date().toISOString().slice(0,10).replaceAll("-","/");
+    }
+   }
+   let inverterDailyStatistics=null;
+   let inverterTotalStatistics=null;
+   let inverterMonthStatistics=null;
+   let inverterYearStatistics=null;
+   if(inverter){
+    const [year,month,day]=statisticsDate.split("/").map(Number);
+    const monthStart=`${year}/${String(month).padStart(2,"0")}/01`;
+    const monthEnd=statisticsDate;
+    const yearStart=`${year}/01/01`;
+    const yearEnd=`${year}/12/31`;
+    [
+     inverterDailyStatistics,
+     inverterTotalStatistics,
+     inverterMonthStatistics,
+     inverterYearStatistics
+    ]=await Promise.all([
+     repository.getInverterDailyStatistics(inverter.id,statisticsDate).catch(()=>null),
+     repository.getInverterTotalStatistics(inverter.id).catch(()=>null),
+     repository.getInverterAggregateStatistics(inverter.id,{
+      aggregateUnit:"DAY",startDate:monthStart,endDate:monthEnd
+     }).catch(()=>null),
+     repository.getInverterAggregateStatistics(inverter.id,{
+      aggregateUnit:"MONTH",startDate:yearStart,endDate:yearEnd
+     }).catch(()=>null)
+    ]);
+   }
+   const subsystemDetails=await Promise.all(
+    devices.map(device=>repository.getSubsystemDetail(device.id).catch(()=>null))
+   );
+   const [countries]=await Promise.all([
+    ensureLiveCountries(),
+    ensureLiveDictionaries(),
+    loadLiveContacts(info.installerId)
+   ]);
+   const resolvedOwners=mergePendingOwners(plantId,owners);
+   const bundle=buildLivePlantDetail({
+    listPlant,
+    info,
+    runtime,
+    overview,
+    devices,
+    weather,
+    owners:resolvedOwners,
+    visitors,
+    subsystemDetails,
+    faults,
+    systemLogs,
+    serviceTickets,
+    pictures,
+    inverterDailyStatistics,
+    inverterTotalStatistics,
+    inverterMonthStatistics,
+    inverterYearStatistics,
+    countries
+   });
+   if(bundle.siteDetails.countryCode){
+    await loadLiveAreas(bundle.siteDetails.countryCode);
+   }
+   liveDetailCache.set(plantId,bundle);
+   writePlantDetailCache(repository.source,plantId,bundle);
+   onPlantTitleChange?.(plantId,bundle.plant.name||"?");
+   return bundle;
+  })().finally(()=>liveDetailRequests.delete(plantId));
+  liveDetailRequests.set(plantId,request);
+  return request;
+ }
+
+ function optimisticPlantOwner(owner){
+  const email=String(owner?.email||"").trim();
+  return Object.freeze({
+   id:String(owner?.userId||owner?.id||`pending:${email.toLocaleLowerCase("en")}`),
+   name:String(owner?.ownerName||owner?.name||email||"Owner").trim(),
+   email,
+   phone:String(owner?.mobile||owner?.phone||"").trim()||null,
+   avatar:null,
+   primary:false,
+   pending:true,
+   raw:Object.freeze({...owner})
+  });
+ }
+
+ async function refreshPlantOwnersAfterBind(plantId,owner){
+  const base=liveDetailCache.get(plantId)||readPlantDetailCache(repository.source,plantId);
+  const previous=Array.isArray(base?.owners)?base.owners:[];
+  const expectedEmail=String(owner?.email||"").trim().toLocaleLowerCase("en");
+  const listed=await repository.listOwners(plantId).catch(()=>null);
+  const listedMatch=Array.isArray(listed)
+   ?listed.find(item=>String(item.email||"").trim().toLocaleLowerCase("en")===expectedEmail)
+   :null;
+  if(expectedEmail){
+   const pending=pendingOwnerEmails.get(plantId)||new Set();
+   if(listedMatch)pending.delete(expectedEmail);
+   else pending.add(expectedEmail);
+   if(pending.size)pendingOwnerEmails.set(plantId,pending);
+   else pendingOwnerEmails.delete(plantId);
+  }
+  const optimistic=optimisticPlantOwner(owner);
+  const nextOwner=listedMatch||optimistic;
+  const merged=Array.isArray(listed)&&listed.length
+   ?listed.map(item=>item)
+   :[
+     ...previous.filter(item=>String(item.email||"").trim().toLocaleLowerCase("en")!==expectedEmail),
+     optimistic
+    ];
+  if(!listedMatch&&expectedEmail&&!merged.some(item=>String(item.email||"").trim().toLocaleLowerCase("en")===expectedEmail)){
+   merged.push(optimistic);
+  }
+  const owners=Object.freeze(merged);
+  if(base){
+   const nextBundle=Object.freeze({
+    ...base,
+    owners,
+    siteDetails:Object.freeze({
+     ...(base.siteDetails||{}),
+     owners
+    })
+   });
+   liveDetailCache.set(plantId,nextBundle);
+   writePlantDetailCache(repository.source,plantId,nextBundle);
+  }
+  return {owners,owner:nextOwner,bundle:base||null};
+ }
+
+ const trendTypeForDevice=Object.freeze({inverter:3,bms:0,heater:1});
+
+ async function loadTrendConditions(plantId){
+  if(liveTrendConditionCache.has(plantId))return liveTrendConditionCache.get(plantId);
+  if(!liveTrendConditionRequests.has(plantId)){
+   liveTrendConditionRequests.set(
+    plantId,
+    repository.listTrendConditions(plantId)
+     .then(rows=>{
+      const conditions=Object.freeze(rows||[]);
+      liveTrendConditionCache.set(plantId,conditions);
+      return conditions;
+     })
+     .finally(()=>liveTrendConditionRequests.delete(plantId))
+   );
+  }
+  return liveTrendConditionRequests.get(plantId);
+ }
+
+ async function loadTrendLegends({type,subSysId}){
+  const key=`${type}:${subSysId}`;
+  if(liveTrendLegendCache.has(key))return liveTrendLegendCache.get(key);
+  if(!liveTrendLegendRequests.has(key)){
+   liveTrendLegendRequests.set(
+    key,
+    repository.listTrendLegends({type,platform:0,subSysId})
+     .then(rows=>{
+      const legends=Object.freeze(rows||[]);
+      liveTrendLegendCache.set(key,legends);
+      return legends;
+     })
+     .finally(()=>liveTrendLegendRequests.delete(key))
+   );
+  }
+  return liveTrendLegendRequests.get(key);
+ }
+
+ async function loadLiveTrend(plantId,{
+  deviceType,
+  trendType=trendTypeForDevice[deviceType],
+  trendId,
+  subSysId,
+  bcuSn,
+  startTime,
+  endTime,
+  fieldList,
+  cellSettings,
+  cellClusterId
+ }={}){
+  const legendPrefetch = subSysId
+   ? loadTrendLegends({type:trendType,subSysId}).catch(()=>null)
+   : null;
+  const conditions=await loadTrendConditions(plantId);
+  const deviceConditions=conditions.filter(condition=>
+   condition.deviceType===trendType ||
+   (trendType===3&&condition.deviceType===4) ||
+   (trendType===0&&condition.deviceType===2)
+  );
+  let condition=deviceConditions.find(item=>item.id===trendId)||
+   deviceConditions.find(item=>item.subSysId===subSysId)||
+   deviceConditions[0]||null;
+  if(!condition){
+   return {
+    conditions:deviceConditions,
+    activeTrendId:"",
+    activeSubSysId:"",
+    legendOptions:[],
+    defaultFieldIds:[],
+    times:[],
+    series:[],
+    timezone:activePlantTimeZone(plantId)
+   };
+  }
+  const productConditions=deviceConditions.filter(item =>
+   item.subSysId===condition.subSysId
+  );
+  condition=productConditions.find(item=>item.id===trendId)||
+   productConditions.find(item=>item.deviceType===condition.deviceType)||
+   productConditions[0]||
+   condition;
+  if(condition.deviceType===2){
+   const cluster=condition.clusters?.find(item=>item.id===cellClusterId)||
+    condition.clusters?.[0]||
+    null;
+   const availableBatteries=new Set(
+    (cluster?.batterys||[]).map(battery=>battery.bmuSn)
+   );
+   const hasRequestedBatteries=Array.isArray(cellSettings?.bmuSns);
+   const requestedBatteries=(cellSettings?.bmuSns||[])
+    .filter(bmuSn=>availableBatteries.has(bmuSn));
+   const bmuSns=hasRequestedBatteries
+    ?requestedBatteries.slice(0,3)
+    :[...availableBatteries].slice(0,1);
+   const wantsBalance=(cellSettings?.categories||[]).includes("balance-status");
+   const [cellData,cellBalanceData]=await Promise.all([
+    repository.getTrendCells({
+     startTime,
+     endTime,
+     bmuSns
+    }),
+    wantsBalance
+     ?repository.getTrendCellBalance({startTime,endTime,bmuSns}).catch(()=>null)
+     :Promise.resolve(null)
+   ]);
+   return {
+    conditions:productConditions.map(item=>
+     item.id===condition.id?condition:item
+    ),
+    activeTrendId:condition.id,
+    activeSubSysId:condition.subSysId,
+    cellMode:true,
+    cellData,
+    cellBalanceData,
+    cellSettings:{
+     bmuSns,
+     categories:[...(cellSettings?.categories||[])]
+    },
+    legendOptions:[],
+    defaultFieldIds:[],
+    selectedFieldIds:[],
+    times:cellData.times,
+    series:[],
+    timezone:activePlantTimeZone(plantId)
+   };
+  }
+  const detail=liveDetailCache.get(plantId)?.subsystemDetails
+   ?.find(item=>String(item.id||item.deviceId||"")===String(condition.subSysId));
+  if(detail?.inverter){
+   const inverter=detail.inverter;
+   const rawDgLight=inverter.raw?.dgLight;
+   condition=Object.freeze({
+    ...condition,
+    ...(inverter.meterCtChannelMode!==undefined
+      ?{meterCtChannelMode:inverter.meterCtChannelMode}
+      :{}),
+    ...(rawDgLight!==undefined
+      ?{gensetAvailable:Number(rawDgLight)>0}
+      :{})
+   });
+  }
+  const prefetchedLegends=legendPrefetch && condition.subSysId===subSysId
+   ? await legendPrefetch
+   : null;
+  const legends=prefetchedLegends || await loadTrendLegends({
+   type:trendType,
+   subSysId:condition.subSysId
+  });
+  const legendOptions=legends
+   .filter(legend=>trendLegendVisible(legend,condition))
+   .map(legend=>({
+    legendId:legend.legendId,
+    field:legend.field,
+    name:legend.name,
+    unit:legend.unit,
+    groupName:legend.groupName,
+    defaultShow:legend.defaultShow
+   }));
+  const available=new Set(legendOptions.map(legend=>legend.field));
+  const defaultFieldIds=legendOptions
+   .filter(legend=>legend.defaultShow)
+   .map(legend=>legend.field);
+  const selectedFields=Array.isArray(fieldList)
+   ?fieldList.filter(field=>available.has(field))
+   :defaultFieldIds;
+  const queryFields=selectedFields.filter(field=>field!=="errorFault");
+  let trend={times:Object.freeze([]),series:Object.freeze([])};
+  if(queryFields.length){
+   trend=await repository.getTrendSeries({
+    subSysId:condition.subSysId,
+     bcuSn,
+    startTime,
+    endTime,
+    fieldList:queryFields
+   });
+   const selected=new Set(queryFields);
+   trend=Object.freeze({
+    ...trend,
+    series:Object.freeze(trend.series.filter(series=>selected.has(series.field)))
+   });
+  }
+  return {
+   conditions:productConditions.map(item=>
+    item.id===condition.id?condition:item
+   ),
+   activeTrendId:condition.id,
+   activeSubSysId:condition.subSysId,
+   cellMode:false,
+   legendOptions,
+   defaultFieldIds,
+   selectedFieldIds:selectedFields,
+   times:trend.times,
+   series:trend.series,
+   timezone:activePlantTimeZone(plantId)
+  };
+ }
+
+ async function loadLiveDeviceStatistics(plantId,deviceType,subSysId){
+  if(!dataState.live||!subSysId)return null;
+  const key=`${repository.source}:${activePlantTimeZone(
+   plantId
+  )}:${deviceType}:${subSysId}`;
+  const cached=liveDeviceStatisticsCache.get(key);
+  if(cached&&Date.now()-cached.at<30_000)return cached.data;
+  if(liveDeviceStatisticsRequests.has(key))return liveDeviceStatisticsRequests.get(key);
+  const request=(deviceType==="heater"
+   ?repository.getHeaterStatistics(subSysId)
+   :repository.getBatteryStatistics(subSysId))
+   .then(data=>{
+    liveDeviceStatisticsCache.set(key,{at:Date.now(),data});
+    return data;
+   })
+   .finally(()=>liveDeviceStatisticsRequests.delete(key));
+  liveDeviceStatisticsRequests.set(key,request);
+  return request;
+ }
+
+ async function loadLiveStatisticsPeriod(plantId,{mode,date,layout="separate"}){
+  const bundle=liveDetailCache.get(plantId);
+  const inverter=bundle?.devices?.find(device=>device.type==="inverter");
+  if(!inverter)return null;
+  const year=date.getFullYear();
+  const month=String(date.getMonth()+1).padStart(2,"0");
+  const day=String(date.getDate()).padStart(2,"0");
+  if(mode==="day"){
+   return repository.getInverterDailyStatistics(inverter.id,`${year}/${month}/${day}`);
+  }
+  if(mode==="month"){
+   const lastDay=new Date(year,date.getMonth()+1,0).getDate();
+   return repository.getInverterAggregateStatistics(inverter.id,{
+    aggregateUnit:"DAY",
+    startDate:`${year}/${month}/01`,
+    endDate:`${year}/${month}/${String(lastDay).padStart(2,"0")}`
+   });
+  }
+  if(mode==="year"){
+   return repository.getInverterAggregateStatistics(inverter.id,{
+    aggregateUnit:layout==="combined"?"DAY":"MONTH",
+    startDate:`${year}/01/01`,
+    endDate:`${year}/12/31`
+   });
+  }
+  return null;
+ }
+
+ async function loadLiveDetail(plantId,params={}){
+  const wasSamePlant=currentDetailPlantId===plantId;
+  const requestId=++liveDetailRequestId;
+  currentDetailPlantId=plantId;
+  const cached=liveDetailCache.get(plantId)||readPlantDetailCache(repository.source,plantId);
+  if(cached){
+   liveDetailCache.set(plantId,cached);
+   onPlantTitleChange?.(plantId,cached.plant.name||"?");
+   const inPlaceSection=wasSamePlant&&canOpenSectionInPlace(plantId,params);
+   if(inPlaceSection){
+    if(params.section==null){
+     closeSectionDialogs();
+    }else{
+     openSectionDialog(plantId,params.section,cached,{
+      ticketId:params.ticketId||null,
+      logId:params.logId||null,
+      faultId:params.faultId||null
+     });
+    }
+    void fetchLiveDetail(plantId,{force:true}).then(bundle=>{
+     if(requestId!==liveDetailRequestId||currentDetailPlantId!==plantId)return;
+     activeOverviewController?.refreshLiveBundle?.(bundle);
+    }).catch(()=>{});
+    return;
+   }
+   renderDetail(
+    plantId,
+    params.device,
+    params.section,
+    params.tab,
+    params.settings,
+    params.serial,
+    params.setupVariant,
+    cached,
+    params.subsystem,
+    params.ticketId,
+    params.logId,
+    params.faultId
+   );
+   void fetchLiveDetail(plantId,{force:true}).then(bundle=>{
+    if(requestId!==liveDetailRequestId||currentDetailPlantId!==plantId)return;
+    // Settings and device dialogs mount under body, not #overlays. Do not
+    // replace the detail tree while any active modal is using its route state.
+    if(document.querySelector("body > .wd-modal-fullscreen:not([data-closing])"))return;
+    if(activeSiteV2Controller?.hasUnsavedChanges())return;
+    if(
+     activeOverviewController?.refreshLiveBundle &&
+     !params.section &&
+     !params.tab &&
+     !params.settings
+    ){
+     activeOverviewController.refreshLiveBundle(bundle);
+     return;
+    }
+    renderDetail(
+     plantId,
+     params.device,
+     params.section,
+     params.tab,
+     params.settings,
+     params.serial,
+     params.setupVariant,
+     bundle,
+     params.subsystem,
+     params.ticketId,
+     params.logId,
+     params.faultId
+    );
+   }).catch(()=>{
+    // Keep the last successful detail visible when revalidation is transient.
+   });
+   return;
+  }
+  renderLiveDetailPending(plantId);
+  try{
+   let bundle;
+   try{
+    bundle=await fetchLiveDetail(plantId);
+   }catch(error){
+    if(error?.kind!=="auth")throw error;
+    const restored=await repository.ensureSession?.();
+    if(!restored){
+     clearPlantDetailCache();
+     throw error;
+    }
+    bundle=await fetchLiveDetail(plantId,{force:true});
+   }
+   if(requestId!==liveDetailRequestId||currentDetailPlantId!==plantId)return;
+   renderDetail(
+    plantId,
+    params.device,
+    params.section,
+    params.tab,
+    params.settings,
+    params.serial,
+    params.setupVariant,
+    bundle,
+    params.subsystem,
+    params.ticketId,
+    params.logId,
+    params.faultId
+   );
+  }catch(error){
+   if(requestId!==liveDetailRequestId||currentDetailPlantId!==plantId)return;
+   renderLiveDetailPending(plantId,{
+    title:"Plant details could not be loaded",
+    copy:apiUserMessage(error),
+    error:true
+   });
+  }
+ }
+
  function show(params={}){
   element.hidden=false;
   close(true);
   const plantId=params?.plantId;
   if(plantId){
+   const samePlant=currentDetailPlantId===plantId;
    inner.hidden=true;
    detail.hidden=false;
-   renderDetail(plantId,params?.device,params?.section,params?.tab,params?.settings,params?.serial,params?.setupVariant);
+   if(dataState.live){
+    void loadLiveDetail(plantId,params);
+    return;
+   }
+   if(samePlant&&canOpenSectionInPlace(plantId,params)){
+    if(params.section==null){
+     closeSectionDialogs();
+    }else{
+     openSectionDialog(plantId,params.section,null,{
+      ticketId:params.ticketId||null,
+      logId:params.logId||null,
+      faultId:params.faultId||null
+     });
+    }
+    return;
+   }
+   renderDetail(
+    plantId,
+    params?.device,
+    params?.section,
+    params?.tab,
+    params?.settings,
+    params?.serial,
+    params?.setupVariant,
+    null,
+    params?.subsystem,
+    params?.ticketId,
+    params?.logId,
+    params?.faultId
+   );
    detailScrollFeedback.sync();
    return;
   }
   detail.hidden=true;
+  currentDetailPlantId=null;
+  currentDetailDevice=null;
+  currentDetailSubsystemId=null;
   inner.hidden=false;
   if(params?.connection||params?.status){
    for(const values of Object.values(state.filters))values.clear();
    if(params.connection)filtersFor("connection").add(params.connection);
    if(params.status)filtersFor("status").add(params.status);
   }
-  render();
+  if(dataState.live&&(!dataState.loaded||dataState.cacheBacked)&&!dataState.loading){
+   void loadLiveData();
+  }
+  else render();
  }
 
  renderColgroup();
@@ -1645,6 +3163,25 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
  return {
   element,
   show,
+  hasUnsavedChanges(){
+   return Boolean(
+    activeSiteDetailsController?.hasUnsavedChanges()||
+    activeSiteV2Controller?.hasUnsavedChanges()||
+    activeSystemLogController?.hasUnsavedChanges()
+   );
+  },
+  discardChanges(){
+   activeSiteDetailsController?.setEditing(false);
+   activeSiteV2Controller?.discardChanges();
+   activeSystemLogController?.discardChanges();
+  },
+  plantTitle(id){
+   return liveDetailCache.get(id)?.plant?.name ||
+    readPlantDetailCache(repository.source,id)?.plant?.name ||
+    dataState.rows.find(plant=>plant.id===id)?.name ||
+    plantById(id)?.name ||
+    "";
+  },
   snapshot(){
    return {
     listScrollTop:scroll.scrollTop,
@@ -1663,6 +3200,30 @@ function renderDetail(plantId,requestedDevice,requestedSection,requestedTab,requ
   },
   hide(){
    close(true);
+   if(activeFaultsDialog){
+    suppressFaultDialogCloseNavigation=true;
+    activeFaultsDialog.close({immediate:true,restoreFocus:false});
+    activeFaultsDialog=null;
+    suppressFaultDialogCloseNavigation=false;
+   }
+   activeFaultsController?.destroy();
+   activeFaultsController=null;
+   if(activePlantTicketsDialog){
+    suppressPlantTicketsDialogCloseNavigation=true;
+    activePlantTicketsDialog.close({immediate:true,restoreFocus:false});
+    activePlantTicketsDialog=null;
+    suppressPlantTicketsDialogCloseNavigation=false;
+   }
+   activePlantTicketsController?.hide();
+   activePlantTicketsController=null;
+   if(activeSystemLogDialog){
+    suppressSystemLogDialogCloseNavigation=true;
+    activeSystemLogDialog.close({immediate:true,restoreFocus:false,force:true});
+    activeSystemLogDialog=null;
+    suppressSystemLogDialogCloseNavigation=false;
+   }
+   activeSystemLogController?.destroy();
+   activeSystemLogController=null;
    activeInverterSettings?.destroy();
    activeInverterSettings=null;
    activeInitializationWizard?.destroy();

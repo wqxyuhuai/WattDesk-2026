@@ -55,7 +55,11 @@ export function createHistoryPopover({glass,registerPanel,close,onSelect}){
     glass.removeSurface(panel);
    }
   };
-  registerPanel(panel,anchor,{label:"Recently visited",align:"start"});
+  registerPanel(panel,anchor,{
+   label:"Recently visited",
+   align:"start",
+   radius:30
+  });
   return panel;
  }
  return {open,maxItems:MAX_ITEMS};

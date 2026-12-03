@@ -80,6 +80,17 @@ async function ready(page, url, {settleAnimations=true}={}) {
     ['Model','Hardware version','Firmware version','SN','Check code'],
     'Heater fields follow the requested order'
   );
+  const exposedCheckCodes=await page.locator('.plants-device-card').evaluateAll(cards => cards.flatMap(card => {
+    const item=[...card.querySelectorAll('.plants-device-field-item')].find(candidate =>
+      candidate.querySelector('.plants-device-field-name')?.textContent.trim()==='Check code'
+    );
+    return item ? [item.querySelector('.plants-device-field-value')?.textContent.trim()] : [];
+  }));
+  assert.equal(exposedCheckCodes.length, 2, 'Inverter and Heater expose their Check code fields');
+  assert.ok(
+    exposedCheckCodes.every(value => /^\d{4}$/.test(value)),
+    `Devices shows the four-digit Check code without masking: ${JSON.stringify(exposedCheckCodes)}`
+  );
   assert.deepEqual(
     await page.locator('.plants-device-identity').first().evaluate(identity => Array.from(identity.children).map(child => child.className)),
     ['plants-device-title-line','plants-device-meta-line'],
@@ -199,9 +210,830 @@ async function ready(page, url, {settleAnimations=true}={}) {
     true,
     'Add device remains aligned to the right edge of the compact toolbar'
   );
-  assert.equal(await page.locator('.plants-device-icon-action.wd-glass').count(), 8, 'important row actions keep the previous glass material');
+  assert.equal(await page.locator('.plants-device-icon-action.wd-glass').count(), 10, 'important row actions keep the previous glass material');
   assert.equal(await page.getByRole('button', {name:'Open iStorage-G3 settings'}).count(), 0, 'Battery does not expose a settings action');
-  assert.equal(await page.locator('.plants-device-card').nth(1).locator('.plants-device-icon-action').count(), 2, 'Battery keeps only upgrade and more actions');
+  assert.equal(await page.locator('.plants-device-card').nth(1).locator('.plants-device-icon-action').count(), 4, 'Battery exposes cell balance, upgrade, module balance and more actions');
+  assert.deepEqual(
+    await page.locator('.plants-device-card').nth(0).locator('.plants-device-actions-buttons').evaluate(group =>
+      [...group.querySelectorAll('.plants-device-icon-action')].map(button=>button.dataset.deviceAction).reverse()
+    ),
+    ['option','upgrade','settings'],
+    'Inverter actions read Option → Upgrade → Settings from right to left',
+  );
+  assert.deepEqual(
+    await page.locator('.plants-device-card').nth(1).locator('.plants-device-actions-buttons').evaluate(group =>
+      [...group.querySelectorAll('.plants-device-icon-action')].map(button=>button.dataset.deviceAction).reverse()
+    ),
+    ['option','upgrade','module-balance','cell-balance'],
+    'Battery actions read Option → Upgrade → Module balance → Cell balance from right to left',
+  );
+  const cellBalanceAction=page.getByRole('button', {name:'Open cell balance for iStorage-G3'});
+  await cellBalanceAction.waitFor({state:'visible'});
+  assert.equal(
+    await cellBalanceAction.evaluate(button => {
+      const style=getComputedStyle(button);
+      return parseFloat(style.width)===36&&parseFloat(style.height)===36;
+    }),
+    true,
+    'Cell balance reuses the shared 36px glass action geometry',
+  );
+  await cellBalanceAction.click();
+  const cellBalanceDialog=page.getByRole('dialog', {name:'Cell balance'});
+  await cellBalanceDialog.waitFor({state:'visible'});
+  assert.equal(
+    await cellBalanceDialog.evaluate(dialog => Boolean(
+      dialog.classList.contains('wd-balance-dialog') &&
+      dialog.querySelector('.wd-balance-dialog-content')
+    )),
+    true,
+    'Cell balance uses the shared balance dialog shell',
+  );
+  await cellBalanceDialog.locator('.cell-balance-create-cell').first().waitFor();
+  await page.waitForTimeout(420);
+  await settle(page);
+  await cellBalanceDialog.getByRole('tab', {name:'Task history', exact:true}).click();
+  await cellBalanceDialog.locator('.cell-balance-device-task-state').waitFor();
+  await page.mouse.move(0,0);
+  await page.waitForTimeout(340);
+  const segmentedWidths=await cellBalanceDialog.locator('.cell-balance-create-tabs').evaluate(control => ({
+    control:Math.round(control.getBoundingClientRect().width),
+    height:Math.round(control.getBoundingClientRect().height),
+    options:[...control.querySelectorAll('.wd-segmented-control-option')]
+      .map(option=>option.offsetWidth),
+  }));
+  assert.ok(segmentedWidths.control>=700, 'Create plan / Task history uses the full dialog content width');
+  assert.equal(segmentedWidths.height, 36, 'Create plan / Task history uses the shared dialog-tab height');
+  assert.ok(
+    Math.abs(segmentedWidths.options[0]-segmentedWidths.options[1])<=1,
+    'both segments use equal width',
+  );
+  const cellBalanceTabsGeometry=await cellBalanceDialog.locator('.cell-balance-create-tabs').evaluate(tabs => {
+    const dialog=tabs.closest('.plants-device-dialog');
+    const tabBox=tabs.getBoundingClientRect();
+    const dialogBox=dialog.getBoundingClientRect();
+    const style=getComputedStyle(tabs);
+    return {
+      left:Math.round(tabBox.left-dialogBox.left),
+      top:Math.round(tabBox.top-dialogBox.top),
+      width:Math.round(tabBox.width),
+      height:Math.round(tabBox.height),
+      marginTop:style.marginTop,
+      marginBottom:style.marginBottom,
+      shared:tabs.classList.contains('wd-segmented-control--dialog-tabs'),
+      noScale:tabs.classList.contains('wd-glass--no-scale'),
+      hoverScale:style.getPropertyValue('--wd-glass-hover-scale').trim(),
+      pressScale:style.getPropertyValue('--wd-glass-press-scale').trim(),
+    };
+  });
+  assert.equal(cellBalanceTabsGeometry.noScale, false);
+  assert.equal(cellBalanceTabsGeometry.hoverScale, '1.018');
+  assert.equal(cellBalanceTabsGeometry.pressScale, '1.055');
+  const tasksSegment=cellBalanceDialog.getByRole('tab',{name:'Task history',exact:true});
+  const tasksSegmentBox=await tasksSegment.boundingBox();
+  await page.mouse.move(tasksSegmentBox.x+tasksSegmentBox.width/2,tasksSegmentBox.y+tasksSegmentBox.height/2);
+  await page.waitForTimeout(340);
+  const hoverScale=await cellBalanceDialog.locator('.cell-balance-create-tabs').evaluate(tabs =>
+    new DOMMatrixReadOnly(getComputedStyle(tabs).transform).a
+  );
+  await page.mouse.down();
+  await page.waitForTimeout(140);
+  const pressScale=await cellBalanceDialog.locator('.cell-balance-create-tabs').evaluate(tabs =>
+    new DOMMatrixReadOnly(getComputedStyle(tabs).transform).a
+  );
+  await page.mouse.up();
+  assert.ok(hoverScale>1.015&&hoverScale<1.025, 'dialog switch restores a restrained hover scale');
+  assert.ok(pressScale>hoverScale&&pressScale<1.065, 'dialog switch press scale is stronger but compact');
+  assert.equal(
+    await tasksSegment.evaluate(option => getComputedStyle(option).transform),
+    'none',
+    'dialog switch scales once on the whole control instead of compounding option transforms',
+  );
+  await page.mouse.move(0,0);
+  await page.waitForTimeout(340);
+  await page.waitForFunction(() => {
+    const dialog=document.querySelector('.cell-balance-create-dialog');
+    return dialog&&Math.abs(dialog.getBoundingClientRect().height-680)<1;
+  });
+  assert.equal(
+    Math.round((await cellBalanceDialog.boundingBox()).height),
+    680,
+    'Tasks keeps the default Cell balance dialog height',
+  );
+  const emptyStateOffset=await cellBalanceDialog.locator('.cell-balance-device-task-state').evaluate(stateNode => {
+    const box=stateNode.getBoundingClientRect();
+    const title=stateNode.querySelector('.cell-balance-device-task-state-title').getBoundingClientRect();
+    return {
+      titleCenter:Math.round(title.top+title.height/2-box.top),
+      availableCenter:Math.round(box.height/2),
+    };
+  });
+  assert.ok(
+    emptyStateOffset.titleCenter<emptyStateOffset.availableCenter-8,
+    'the empty-state prompt sits slightly above the geometric center',
+  );
+  assert.equal(
+    (await cellBalanceDialog.locator('.cell-balance-device-task-footer').innerText()).trim(),
+    'Close',
+    'empty Task list also exposes the shared bottom Close action',
+  );
+  await cellBalanceDialog.getByRole('tab', {name:'Create plan', exact:true}).click();
+  await page.waitForFunction(() => {
+    const dialog=document.querySelector('.cell-balance-create-dialog');
+    return dialog&&Math.abs(dialog.getBoundingClientRect().height-680)<1;
+  });
+  assert.equal(
+    Math.round((await cellBalanceDialog.boundingBox()).height),
+    680,
+    'Balance view retains the shared Module balance dialog height',
+  );
+  const createDialogGeometry=await cellBalanceDialog.evaluate(dialog => {
+    const panel=dialog.getBoundingClientRect();
+    const style=getComputedStyle(dialog);
+    const card=dialog.querySelector('.cell-balance-create-card').getBoundingClientRect();
+    const actions=dialog.querySelector('.cell-balance-create-actions').getBoundingClientRect();
+    return {
+      renderedWidth:Math.round(panel.width),
+      renderedHeight:Math.round(panel.height),
+      width:Math.round(parseFloat(style.width)),
+      height:Math.round(parseFloat(style.height)),
+      cardHeight:Math.round(card.height),
+      bottomGap:Math.round(actions.top-card.bottom),
+    };
+  });
+  assert.ok(createDialogGeometry.cardHeight<=600, 'cell list body stays shorter than the previous full-height panel');
+  assert.ok(createDialogGeometry.bottomGap>=12, 'cell list body leaves breathing room above the action bar');
+  assert.equal(await cellBalanceDialog.locator('.cell-balance-create-helper').count(), 0);
+  const cyclesFieldState=await cellBalanceDialog.locator('.cell-balance-create-cycles-field').evaluate(field => {
+    const input=field.querySelector('.cell-balance-create-cycles-input');
+    const control=field.querySelector('.plants-device-field-control');
+    const unit=field.querySelector('.cell-balance-create-cycles-unit');
+    return {
+      stacked:field.classList.contains('plants-device-field') &&
+        field.querySelector('.plants-device-field-label')?.textContent==='Balance cycles',
+      adaptive:control.classList.contains('wd-edit-field--adaptive'),
+      unitInside:unit.parentElement===control,
+      textAlign:getComputedStyle(input).textAlign,
+      controlWidth:parseFloat(getComputedStyle(control).width),
+      controlHeight:parseFloat(getComputedStyle(control).height),
+    };
+  });
+  assert.deepEqual(
+    cyclesFieldState,
+    {stacked:true,adaptive:true,unitInside:true,textAlign:'left',controlWidth:132,controlHeight:36},
+    'Balance cycles uses the Module balance field anatomy with an inset unit and left-aligned value',
+  );
+  assert.equal(await cellBalanceDialog.locator('.cell-balance-create-cluster-tab').count(), 2);
+  assert.equal(await cellBalanceDialog.locator('.cell-balance-create-bmu').count(), 6);
+  assert.equal(await cellBalanceDialog.locator('.cell-balance-create-cell').count(), 144);
+  assert.deepEqual(
+    await cellBalanceDialog.locator(
+      '.cell-balance-create-row-actions .cell-balance-create-inline-action[data-row-action="select"]'
+    ).allTextContents(),
+    Array(6).fill('Select all'),
+    'BMU bulk selection uses the same Select all label as the cluster action',
+  );
+  const rowSelectStyle=await cellBalanceDialog.locator(
+    '.cell-balance-create-row-actions .cell-balance-create-inline-action[data-row-action="select"]'
+  ).first().evaluate(button => {
+    const style=getComputedStyle(button);
+    return {
+      background:style.backgroundColor,
+      width:button.getBoundingClientRect().width,
+      columnWidth:button.parentElement.getBoundingClientRect().width,
+    };
+  });
+  assert.notEqual(rowSelectStyle.background, 'rgba(0, 0, 0, 0)');
+  assert.ok(rowSelectStyle.width<rowSelectStyle.columnWidth,
+    'Select all uses a content-sized grey background inside its alignment column');
+  const rightAlignedControls=await cellBalanceDialog.evaluate(dialog =>
+    [...dialog.querySelectorAll(
+      '.cell-balance-create-cluster-actions, .cell-balance-create-row-actions'
+    )].map(group => [...group.children].map(child =>
+      Math.round(child.getBoundingClientRect().right)
+    ))
+  );
+  assert.ok(
+    rightAlignedControls.every(columns =>
+      columns.every((right,index) => right === rightAlignedControls[0][index])
+    ),
+    `count, Select all / Select row and Reset share aligned right columns: ${JSON.stringify(rightAlignedControls)}`,
+  );
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-create-summary').textContent(),
+    /2 clusters · 0 cells selected/,
+  );
+  await cellBalanceDialog.locator('.cell-balance-create-cluster-tab').nth(1).click();
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-create-cluster-title').textContent(),
+    'BMS 02',
+  );
+  assert.equal(await cellBalanceDialog.locator('.cell-balance-create-cell').count(), 144);
+  await cellBalanceDialog.locator('.cell-balance-create-cluster-tab').first().click();
+  assert.equal(
+    await cellBalanceDialog.getByRole('button', {name:'Start balancing', exact:true}).isDisabled(),
+    true,
+    'Cell balance cannot submit before a cell is selected',
+  );
+  await cellBalanceDialog.getByRole('button', {name:'Select all cells in BMS 01', exact:true}).click();
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-create-summary').textContent(),
+    /144 cells selected/,
+  );
+  await cellBalanceDialog.getByRole('button', {name:'Reset BMS 01', exact:true}).click();
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-create-summary').textContent(),
+    /0 cells selected/,
+  );
+  await cellBalanceDialog.locator('.cell-balance-create-cell').first().click();
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-create-summary').textContent(),
+    /1 cell selected/,
+  );
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-create-cell').first().getAttribute('aria-pressed'),
+    'true',
+  );
+  await cellBalanceDialog.getByRole('tab', {name:'Task history', exact:true}).click();
+  await cellBalanceDialog.locator('.cell-balance-device-task-state').waitFor();
+  await cellBalanceDialog.locator('.plants-device-dialog-close').click();
+  const discardCellSelection=page.getByRole('dialog', {name:'Discard unsaved cell selection?'});
+  await discardCellSelection.waitFor();
+  await discardCellSelection.getByRole('button', {name:'Stay', exact:true}).click();
+  await discardCellSelection.waitFor({state:'hidden'});
+  assert.equal(await cellBalanceDialog.isVisible(), true);
+  await cellBalanceDialog.getByRole('tab', {name:'Create plan', exact:true}).click();
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-create-cell').first().getAttribute('aria-pressed'),
+    'true',
+    'dismissing the discard guard keeps the current cell selection',
+  );
+  await page.screenshot({path:'tests/output/cell-balance-create.png'});
+  await cellBalanceDialog.locator('.cell-balance-create-cluster-tab').nth(1).click();
+  await cellBalanceDialog.locator('.cell-balance-create-cell').first().click();
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-create-summary').textContent(),
+    /2 cells selected/,
+    'selections from multiple BMS clusters are retained together',
+  );
+  await cellBalanceDialog.getByRole('button', {name:'Start balancing', exact:true}).click();
+  await page.getByText('Cell balance task created', {exact:true}).waitFor();
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-create-summary').textContent(),
+    /0 cells selected/,
+    'successful submission resets the cell selection',
+  );
+  await cellBalanceDialog.getByRole('tab', {name:'Task history', exact:true}).click();
+  await cellBalanceDialog.locator('.cell-balance-device-task-row').nth(1).waitFor();
+  await page.mouse.move(0,0);
+  await page.waitForTimeout(340);
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-row').count(),
+    2,
+    'the Device Tasks tab is scoped to newly created tasks for this sub-system',
+  );
+  assert.equal(
+    Math.round(await cellBalanceDialog.locator('.cell-balance-device-task-group-head').first()
+      .evaluate(head => head.getBoundingClientRect().height)),
+    36,
+    'Device Tasks uses the same 36px collapsible group header as the task center',
+  );
+  assert.notEqual(
+    await cellBalanceDialog.locator('.cell-balance-device-task-group-head').first()
+      .evaluate(head => getComputedStyle(head).backgroundColor),
+    'rgba(0, 0, 0, 0)',
+    'Device Tasks group headers use the task center surface',
+  );
+  const taskListEdgeAlignment=await cellBalanceDialog.evaluate(dialog => {
+    const tabs=dialog.querySelector('.cell-balance-create-tabs').getBoundingClientRect();
+    const head=dialog.querySelector('.cell-balance-device-task-group-head').getBoundingClientRect();
+    return {
+      left:Math.round(head.left-tabs.left),
+      right:Math.round(tabs.right-head.right),
+    };
+  });
+  assert.ok(
+    Math.abs(taskListEdgeAlignment.left)<=1&&taskListEdgeAlignment.right>=17,
+    'Device Tasks list keeps its left edge and reserves the right scrollbar gutter',
+  );
+  const taskScrollGeometry=await cellBalanceDialog.evaluate(dialog => {
+    const host=dialog.querySelector('.cell-balance-device-task-scroll-host').getBoundingClientRect();
+    const track=dialog.querySelector('.cell-balance-device-task-scroll-host > .wd-scroll-feedback');
+    return {
+      top:parseFloat(track.style.top),
+      height:parseFloat(track.style.height),
+      hostHeight:host.height,
+      rightOffset:parseFloat(getComputedStyle(track).right),
+    };
+  });
+  assert.equal(taskScrollGeometry.top, 8, 'task scrollbar keeps top breathing room');
+  assert.ok(
+    Math.abs(taskScrollGeometry.height-(taskScrollGeometry.hostHeight-16))<=1,
+    'task scrollbar track stays inside the content area above the action bar',
+  );
+  assert.ok(
+    taskScrollGeometry.rightOffset<=-9,
+    'task scrollbar sits in the reserved right gutter',
+  );
+  const taskTopFade=await cellBalanceDialog.evaluate(async dialog => {
+    const scroll=dialog.querySelector('.cell-balance-device-task-shell');
+    scroll.style.height='80px';
+    void scroll.offsetHeight;
+    scroll.scrollTop=12;
+    scroll.dispatchEvent(new Event('scroll'));
+    await new Promise(requestAnimationFrame);
+    const style=getComputedStyle(scroll);
+    const faded=scroll.classList.contains('wd-scroll-feedback--top-faded')&&
+      `${style.maskImage} ${style.webkitMaskImage}`.includes('linear-gradient');
+    scroll.style.height='';
+    scroll.scrollTop=0;
+    scroll.dispatchEvent(new Event('scroll'));
+    await new Promise(requestAnimationFrame);
+    return faded;
+  });
+  assert.equal(taskTopFade, true, 'scrolled task content fades naturally beneath the segmented control');
+  const disclosureCenters=await cellBalanceDialog.locator('.cell-balance-device-task-group-head').first().evaluate(head => {
+    const headBox=head.getBoundingClientRect();
+    const iconBox=head.querySelector('.cell-balance-device-task-disclosure').getBoundingClientRect();
+    return {
+      head:headBox.top+headBox.height/2,
+      icon:iconBox.top+iconBox.height/2,
+    };
+  });
+  assert.ok(
+    Math.abs(disclosureCenters.head-disclosureCenters.icon)<=1,
+    'the disclosure glyph is vertically centred in the group header',
+  );
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-row').first()
+      .locator(':scope > div').count(),
+    4,
+    'Device Tasks rows use the compact task-center columns',
+  );
+  assert.match(
+    await cellBalanceDialog.locator('.cell-balance-device-task-row').first()
+      .locator('.cell-balance-device-task-range').innerText(),
+    /–\s*In progress/,
+    'the task row merges created and end state into one time range',
+  );
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-row').first()
+      .evaluate(row => getComputedStyle(row).columnGap),
+    '18px',
+    'task row columns keep a readable middle gap',
+  );
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-status').first()
+      .evaluate(status => getComputedStyle(status).color),
+    await page.evaluate(() => {
+      const probe=document.createElement('span');
+      probe.style.color='var(--wd-label-secondary)';
+      document.body.append(probe);
+      const color=getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    }),
+    'Device Tasks status text uses the same secondary tone as the task center',
+  );
+  const deviceTaskGroupHead=cellBalanceDialog.locator('.cell-balance-device-task-group-head').first();
+  const deviceTaskGroupContent=cellBalanceDialog.locator('.cell-balance-device-task-group-content').first();
+  await deviceTaskGroupHead.click();
+  await deviceTaskGroupContent.waitFor({state:'hidden'});
+  await deviceTaskGroupHead.click();
+  await deviceTaskGroupContent.waitFor({state:'visible'});
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-row').first()
+      .evaluate(row=>getComputedStyle(row).backgroundColor),
+    'rgba(0, 0, 0, 0)',
+    'Device Tasks rows keep the same transparent list treatment as the task center',
+  );
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-row').first()
+      .evaluate(row=>getComputedStyle(row).contentVisibility),
+    'visible',
+    'task rows do not paint-clip the right-side action button shadow',
+  );
+  assert.equal(
+    (await cellBalanceDialog.locator('.cell-balance-device-task-footer').innerText()).trim(),
+    'Close',
+    'Device Tasks list has a Close action in the shared bottom action bar',
+  );
+  await cellBalanceDialog.locator('.cell-balance-device-task-row').first().click();
+  await cellBalanceDialog.getByRole('button', {name:'Back to tasks', exact:true}).waitFor();
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-create-tabs').isVisible(),
+    true,
+    'the Create plan / Task history switch remains available while task detail is open',
+  );
+  const detailFooterPosition=await cellBalanceDialog.evaluate(dialog => {
+    const panel=dialog.getBoundingClientRect();
+    const footer=dialog.querySelector('.cell-balance-device-task-footer').getBoundingClientRect();
+    return Math.round(panel.bottom-footer.bottom);
+  });
+  assert.ok(detailFooterPosition<=1, 'task detail uses the bottom action bar');
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-detail-view > .cell-balance-device-task-back').count(),
+    0,
+    'task detail no longer duplicates the Back action at the top',
+  );
+  assert.equal(
+    await cellBalanceDialog.locator('.cell-balance-device-task-cell-row').count() > 0,
+    true,
+    'Device Tasks opens task detail inside the same dialog',
+  );
+  const detailLayout=await cellBalanceDialog.evaluate(dialog => {
+    const tabs=dialog.querySelector('.cell-balance-create-tabs').getBoundingClientRect();
+    const summary=dialog.querySelector('.cell-balance-device-task-detail-summary');
+    const summaryBox=summary.getBoundingClientRect();
+    const grid=dialog.querySelector('.cell-balance-device-task-detail-grid').getBoundingClientRect();
+    const footer=dialog.querySelector('.cell-balance-device-task-footer').getBoundingClientRect();
+    const actions=dialog.querySelector('.cell-balance-device-task-detail-top > .cell-balance-device-task-actions')
+      .getBoundingClientRect();
+    return {
+      summaryLeft:Math.round(summaryBox.left-tabs.left),
+      gridLeft:Math.round(grid.left-tabs.left),
+      gridRight:Math.round(tabs.right-grid.right),
+      actionRight:Math.round(tabs.right-actions.right),
+      display:getComputedStyle(summary).display,
+      gap:getComputedStyle(summary).gap,
+      bottomGap:Math.round(footer.top-grid.bottom),
+    };
+  });
+  assert.ok(detailLayout.summaryLeft>=18, 'task detail summary keeps a rounded-corner side inset');
+  assert.equal(detailLayout.gridLeft, 0, 'task detail panels start at the content edge');
+  assert.equal(detailLayout.gridRight, 0, 'task detail panels fill the content width');
+  assert.ok(detailLayout.actionRight>=18, 'detail action shadows have room inside the content edge');
+  assert.equal(detailLayout.display, 'flex', 'task detail summary is packed instead of equal-width columns');
+  assert.equal(detailLayout.gap, '40px', 'task detail summary uses the tighter fixed gap');
+  assert.ok(detailLayout.bottomGap>=14, 'task detail panels keep shared bottom spacing above the action bar');
+  const cellPanelInsets=await cellBalanceDialog.evaluate(dialog => {
+    const panel=dialog.querySelector('.cell-balance-device-task-panel').getBoundingClientRect();
+    const row=dialog.querySelector('.cell-balance-device-task-cell-row').getBoundingClientRect();
+    return {
+      left:Math.round(row.left-panel.left),
+      right:Math.round(panel.right-row.right),
+    };
+  });
+  assert.ok(
+    Math.abs(cellPanelInsets.left-cellPanelInsets.right)<=1,
+    'Cell progress rows keep the same left and right inset',
+  );
+  await cellBalanceDialog.getByRole('tab', {name:'Task history', exact:true}).click();
+  await cellBalanceDialog.locator('.cell-balance-device-task-row').first().waitFor();
+  assert.equal(
+    (await cellBalanceDialog.locator('.cell-balance-device-task-footer').innerText()).trim(),
+    'Close',
+    'clicking the active Task history segment returns from task detail to the task list',
+  );
+  await cellBalanceDialog.locator('.cell-balance-device-task-row').first().click();
+  await cellBalanceDialog.getByRole('button', {name:'Back to tasks', exact:true}).waitFor();
+  await cellBalanceDialog.getByRole('button', {name:'Back to tasks', exact:true}).click();
+  await cellBalanceDialog.locator('.cell-balance-device-task-row').first().waitFor();
+  assert.equal(await cellBalanceDialog.locator('.cell-balance-create-tabs').isVisible(), true);
+  await cellBalanceDialog.getByRole('tab', {name:'Create plan', exact:true}).click();
+  await cellBalanceDialog.getByRole('button', {name:'Cancel', exact:true}).click();
+  await cellBalanceDialog.waitFor({state:'hidden'});
+  await page.locator('.target-nav[data-route="cell"]').click();
+  await page.waitForURL(/\/cell-balance(?:[?#]|$)/);
+  await page.locator('.cell-balance-task-list[data-section="ongoing"] .cell-balance-task-row').nth(3).waitFor();
+  assert.equal(
+    await page.locator('.cell-balance-task-list[data-section="ongoing"] .cell-balance-task-row').count(),
+    4,
+    'the stub creates a task for each selected BMS cluster',
+  );
+  await page.goBack({waitUntil:'domcontentloaded'});
+  await page.waitForURL(/\/plants\/p25\/devices(?:[?#]|$)/);
+  await page.locator('.plants-devices').waitFor();
+  const moduleBalanceAction=page.getByRole('button', {name:'Open module balance plan for iStorage-G3'});
+  await moduleBalanceAction.waitFor({state:'visible'});
+  assert.equal(
+    await moduleBalanceAction.evaluate(button => {
+      const box=button.getBoundingClientRect();
+      return Math.round(box.width)===36&&Math.round(box.height)===36;
+    }),
+    true,
+    'Module balance reuses the shared 36px glass action geometry',
+  );
+  await moduleBalanceAction.click();
+  const moduleBalanceDialog=page.getByRole('dialog', {name:'Module balance'});
+  await moduleBalanceDialog.waitFor({state:'visible'});
+  assert.equal(
+    await moduleBalanceDialog.evaluate(dialog => Boolean(
+      dialog.classList.contains('wd-balance-dialog') &&
+      dialog.querySelector('.wd-balance-dialog-content')
+    )),
+    true,
+    'Module balance uses the shared balance dialog shell',
+  );
+  await page.waitForTimeout(420);
+  await settle(page);
+  const moduleBalanceSize=await moduleBalanceDialog.evaluate(dialog => {
+    const style=getComputedStyle(dialog);
+    const box=dialog.getBoundingClientRect();
+    return {
+      width:Math.round(parseFloat(style.width)),
+      height:Math.round(parseFloat(style.height)),
+      renderedWidth:Math.round(box.width),
+      renderedHeight:Math.round(box.height),
+    };
+  });
+  assert.ok(
+    createDialogGeometry.width===moduleBalanceSize.width &&
+      createDialogGeometry.height===moduleBalanceSize.height,
+    `Cell balance creation matches the Module balance dialog size: ${JSON.stringify({
+      cell:{width:createDialogGeometry.width,height:createDialogGeometry.height},
+      module:moduleBalanceSize,
+    })}`,
+  );
+  assert.deepEqual(
+    {
+      width:moduleBalanceSize.renderedWidth,
+      height:moduleBalanceSize.renderedHeight,
+    },
+    {
+      width:createDialogGeometry.renderedWidth,
+      height:createDialogGeometry.renderedHeight,
+    },
+    'Module balance and Cell balance dialogs keep the same rendered size',
+  );
+  await moduleBalanceDialog.locator('.module-balance-plan-row').first().waitFor();
+  assert.equal(await moduleBalanceDialog.locator('.module-balance-plan-cluster').count(), 2);
+  assert.equal(await moduleBalanceDialog.locator('.module-balance-plan-row').count(), 12);
+  const timeFieldLayout=await moduleBalanceDialog.locator('.module-balance-plan-time-field').evaluate(field => {
+    const label=field.querySelector('.plants-device-field-label').getBoundingClientRect();
+    const control=field.querySelector('.plants-device-field-control');
+    return {
+      isSettingsField:field.classList.contains('plants-device-field'),
+      stacked:label.bottom<control.getBoundingClientRect().top,
+      controlWidth:parseFloat(getComputedStyle(control).width),
+      controlHeight:parseFloat(getComputedStyle(control).height),
+    };
+  });
+  assert.equal(timeFieldLayout.isSettingsField, true, 'Balance time reuses the settings field structure');
+  assert.equal(timeFieldLayout.stacked, true, 'Balance time label sits above the value like device settings');
+  assert.equal(
+    timeFieldLayout.controlWidth,
+    cyclesFieldState.controlWidth,
+    'Module balance time input matches the Cell balance input width',
+  );
+  assert.equal(
+    timeFieldLayout.controlHeight,
+    cyclesFieldState.controlHeight,
+    'Module balance time input matches the Cell balance input height',
+  );
+  const moduleBalanceTabs=moduleBalanceDialog.getByRole('tab');
+  assert.deepEqual(
+    await moduleBalanceTabs.allTextContents(),
+    ['Create plan','Task history'],
+    'Battery Module balance exposes creation and task history in the same modal',
+  );
+  const moduleBalanceTabsLayout=await moduleBalanceDialog.evaluate(dialog => {
+    const host=dialog.querySelector('.module-balance-plan-view-switch').getBoundingClientRect();
+    const control=dialog.querySelector('.module-balance-plan-view-tabs').getBoundingClientRect();
+    return {
+      leftGap:Math.round(control.left-host.left),
+      rightGap:Math.round(host.right-control.right),
+      widthDifference:Math.round(Math.abs(control.width-host.width)),
+    };
+  });
+  assert.deepEqual(
+    moduleBalanceTabsLayout,
+    {leftGap:0,rightGap:0,widthDifference:0},
+    'Module balance segmented control fills the dialog content width',
+  );
+  const moduleBalanceTabsGeometry=await moduleBalanceDialog
+    .locator('.module-balance-plan-view-tabs')
+    .evaluate(tabs => {
+      const dialog=tabs.closest('.plants-device-dialog');
+      const tabBox=tabs.getBoundingClientRect();
+      const dialogBox=dialog.getBoundingClientRect();
+      const style=getComputedStyle(tabs);
+      return {
+        left:Math.round(tabBox.left-dialogBox.left),
+        top:Math.round(tabBox.top-dialogBox.top),
+        width:Math.round(tabBox.width),
+        height:Math.round(tabBox.height),
+        marginTop:style.marginTop,
+        marginBottom:style.marginBottom,
+        shared:tabs.classList.contains('wd-segmented-control--dialog-tabs'),
+      noScale:tabs.classList.contains('wd-glass--no-scale'),
+      hoverScale:style.getPropertyValue('--wd-glass-hover-scale').trim(),
+      pressScale:style.getPropertyValue('--wd-glass-press-scale').trim(),
+      };
+    });
+  assert.deepEqual(
+    moduleBalanceTabsGeometry,
+    cellBalanceTabsGeometry,
+    'Module balance and Cell balance place the shared dialog tabs identically',
+  );
+  await moduleBalanceDialog.getByRole('tab',{name:'Task history',exact:true}).click();
+  await moduleBalanceDialog.locator('.module-balance-task-row').first().waitFor();
+  assert.deepEqual(
+    await moduleBalanceDialog.locator('.module-balance-group-title').allTextContents(),
+    ['Ongoing','Finished'],
+    'Battery task history reuses the sidebar task-center groups',
+  );
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-task-row').count(),
+    4,
+    'Battery task history shows the tasks returned for this product',
+  );
+  const historyRail=moduleBalanceDialog.locator(
+    '.module-balance-plan-history-scroll-host>.wd-scroll-feedback'
+  ).first();
+  assert.equal(
+    await historyRail.getAttribute('data-rail-placement'),
+    'outside',
+    'Task history places the scroll rail outside the content viewport',
+  );
+  assert.equal(
+    await historyRail.evaluate(rail =>
+      rail.style.getPropertyValue('--wd-scroll-feedback-gutter')
+    ),
+    '4px',
+    'Task history keeps a 4px right-side rail gutter',
+  );
+  const historyListBottomGap=await moduleBalanceDialog.evaluate(dialog => {
+    const viewport=dialog.querySelector('.module-balance-plan-history-scroll').getBoundingClientRect();
+    const actions=dialog.querySelector('.module-balance-plan-history-actions').getBoundingClientRect();
+    return Math.round(actions.top-viewport.bottom);
+  });
+  assert.equal(
+    historyListBottomGap,
+    0,
+    'Task history list extends to the bottom action divider without a blank strip',
+  );
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-task-row').first().evaluate(row =>
+      row.classList.contains('module-balance-task-row') &&
+      row.querySelectorAll(':scope > .module-balance-task-cell').length===5
+    ),
+    true,
+    'Battery task history reuses the sidebar row with the dialog-specific five-column layout',
+  );
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-task-cell--plant').count(),
+    0,
+    'Battery task history hides the Plant column inside the device dialog',
+  );
+  await moduleBalanceDialog.locator('.module-balance-task-row').first().click();
+  await moduleBalanceDialog.locator('.module-balance-plan-history-detail').waitFor();
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-plan-history-detail-metric').count(),
+    6,
+    'Opening a historical task shows its plan metadata without leaving the dialog',
+  );
+  const detailHorizontalSpacing=await moduleBalanceDialog
+    .locator('.module-balance-plan-history-detail')
+    .evaluate(detail => {
+      const viewport=detail.closest('.module-balance-plan-history-scroll').getBoundingClientRect();
+      const firstMetric=detail.querySelector(
+        '.module-balance-plan-history-detail-metric'
+      ).getBoundingClientRect();
+      const modules=detail.querySelector('.module-balance-plan-history-modules').getBoundingClientRect();
+      const host=detail.closest('.module-balance-plan-history-scroll-host');
+      const hostBox=host.getBoundingClientRect();
+      const rail=host.querySelector('.wd-scroll-feedback').getBoundingClientRect();
+      const overviewStyle=getComputedStyle(
+        detail.querySelector('.module-balance-plan-history-overview')
+      );
+      return {
+        leftGap:Math.round(firstMetric.left-viewport.left),
+        overviewRightPadding:overviewStyle.paddingRight,
+        rightGap:Math.round(viewport.right-modules.right),
+        modulesLeftGap:Math.round(modules.left-viewport.left),
+        railGapAfterContent:Math.round(rail.left-modules.right),
+        railOffsetAfterHost:Math.round(rail.left-hostBox.right),
+      };
+    });
+  assert.deepEqual(
+    detailHorizontalSpacing,
+    {
+      leftGap:18,
+      overviewRightPadding:'18px',
+      rightGap:0,
+      modulesLeftGap:0,
+      railGapAfterContent:4,
+      railOffsetAfterHost:4,
+    },
+    'Historical task details inset the summary, keep the module card full width and place the scroll rail in the right gutter',
+  );
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-plan-history-module-row').count(),
+    6,
+    'Historical task details retain module level information',
+  );
+  await moduleBalanceDialog.getByRole('tab',{name:'Task history',exact:true}).click();
+  await moduleBalanceDialog.locator('.module-balance-task-row').first().waitFor();
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-plan-history-detail').count(),
+    0,
+    'Selecting Task history again returns from task details to the task list',
+  );
+  await moduleBalanceDialog.getByRole('tab',{name:'Create plan',exact:true}).click();
+  await moduleBalanceDialog.locator('.module-balance-plan-row').first().waitFor();
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-plan-time-input').inputValue(),
+    '1',
+    'Switching to task history and back preserves the create form state',
+  );
+  await page.screenshot({path:'tests/output/module-balance-plan-create.png'});
+  const planHelper=moduleBalanceDialog.locator('.module-balance-plan-helper');
+  assert.equal(await planHelper.isVisible(), false, 'Module selection guidance stays hidden when no module is selected');
+  assert.equal(
+    await moduleBalanceDialog.getByRole('button', {name:'Start balancing', exact:true}).isDisabled(),
+    true,
+    'Start balancing remains disabled until at least one module is selected',
+  );
+  assert.equal(
+    await planHelper.evaluate(node => getComputedStyle(node).whiteSpace),
+    'nowrap',
+    'Module selection validation stays on one line',
+  );
+  await moduleBalanceDialog.locator('.module-balance-plan-time-input').fill('0');
+  await moduleBalanceDialog.locator('.module-balance-plan-time-input').blur();
+  assert.equal(
+    await moduleBalanceDialog.locator('.module-balance-plan-time-input').inputValue(),
+    '1',
+    'Balance time clamps to the one-hour minimum',
+  );
+  const firstPlanCluster=moduleBalanceDialog.locator('.module-balance-plan-cluster').first();
+  const firstPlanRow=firstPlanCluster.locator('.module-balance-plan-row').nth(0);
+  const rowHeightBefore=await firstPlanRow.evaluate(row => row.getBoundingClientRect().height);
+  await firstPlanRow.click();
+  assert.equal(
+    await moduleBalanceDialog.getByRole('button', {name:'Start balancing', exact:true}).isDisabled(),
+    false,
+    'Selecting a module enables Start balancing',
+  );
+  const rowHeightAfter=await firstPlanRow.evaluate(row => row.getBoundingClientRect().height);
+  assert.ok(Math.abs(rowHeightAfter-rowHeightBefore)<=0.5, `Selecting a module must not change its row height; got ${rowHeightBefore}px → ${rowHeightAfter}px`);
+  await firstPlanCluster.locator('.module-balance-plan-row').nth(1).click();
+  await firstPlanCluster.locator('.module-balance-plan-row').nth(2).click();
+  assert.deepEqual(
+    await firstPlanCluster.locator('.module-balance-plan-checkbox').evaluateAll(inputs =>
+      inputs.slice(0,3).map(input => input.checked)
+    ),
+    [false,true,true],
+    'Selecting a third module evicts the earliest selection in the cluster',
+  );
+  assert.match(
+    await moduleBalanceDialog.locator('.module-balance-plan-summary').textContent(),
+    /2 selected/,
+  );
+  const planLayout=await moduleBalanceDialog.evaluate(dialog => {
+    const cardBody=dialog.querySelector('.module-balance-plan-card-body').getBoundingClientRect();
+    const selectedRow=dialog.querySelector('.module-balance-plan-row.is-selected').getBoundingClientRect();
+    const table=dialog.querySelector('.module-balance-plan-table').getBoundingClientRect();
+    const header=dialog.querySelector('.module-balance-plan-heading.is-voltage');
+    const value=dialog.querySelector('.module-balance-plan-voltage');
+    const headerRange=document.createRange();
+    headerRange.selectNodeContents(header);
+    const valueRange=document.createRange();
+    valueRange.selectNodeContents(value);
+    const title=dialog.querySelector('.module-balance-plan-cluster-title').getBoundingClientRect();
+    const sn=dialog.querySelector('.module-balance-plan-cluster-sn').getBoundingClientRect();
+    const card=dialog.querySelector('.module-balance-plan-card').getBoundingClientRect();
+    const actions=dialog.querySelector('.module-balance-plan-actions').getBoundingClientRect();
+    return {
+      selectedRowLeft:Math.round(selectedRow.left),
+      selectedRowRight:Math.round(selectedRow.right),
+      bodyLeft:Math.round(cardBody.left),
+      bodyRight:Math.round(cardBody.right),
+      tableWidth:Math.round(table.width),
+      selectedRowWidth:Math.round(selectedRow.width),
+      voltageHeaderLeft:Math.round(headerRange.getBoundingClientRect().left),
+      voltageValueLeft:Math.round(valueRange.getBoundingClientRect().left),
+      titleToSn:Math.round(sn.left-title.right),
+      cardToActions:Math.round(actions.top-card.bottom),
+    };
+  });
+  assert.equal(planLayout.selectedRowLeft, planLayout.bodyLeft, 'Selected row fill reaches the left card edge');
+  assert.equal(planLayout.selectedRowRight, planLayout.bodyRight, 'Selected row fill reaches the right card edge');
+  assert.ok(Math.abs(planLayout.selectedRowWidth-planLayout.tableWidth)<=1, 'Selected row fill spans the full module table');
+  assert.ok(Math.abs(planLayout.voltageHeaderLeft-planLayout.voltageValueLeft)<=1, 'Voltage heading aligns to the voltage value left edge');
+  assert.ok(planLayout.titleToSn>=6&&planLayout.titleToSn<=14, `Cluster SN sits close to the BMS label; got ${planLayout.titleToSn}px`);
+  assert.ok(planLayout.cardToActions>=8, `Module card leaves space before the action divider; got ${planLayout.cardToActions}px`);
+  await page.screenshot({path:'tests/output/module-balance-plan.png'});
+  await moduleBalanceDialog.getByRole('tab',{name:'Task history',exact:true}).click();
+  await moduleBalanceDialog.locator('.module-balance-task-row').first().waitFor();
+  await moduleBalanceDialog.locator('.plants-device-dialog-close').click();
+  const discardModulePlan=page.getByRole('dialog', {name:'Discard unsaved balance plan?'});
+  await discardModulePlan.waitFor();
+  await discardModulePlan.getByRole('button', {name:'Stay', exact:true}).click();
+  await discardModulePlan.waitFor({state:'hidden'});
+  assert.equal(await moduleBalanceDialog.isVisible(), true);
+  await moduleBalanceDialog.getByRole('tab',{name:'Create plan',exact:true}).click();
+  assert.deepEqual(
+    await moduleBalanceDialog.locator('.module-balance-plan-checkbox').evaluateAll(inputs =>
+      inputs.slice(0,3).map(input => input.checked)
+    ),
+    [false,true,true],
+    'the discard guard preserves module selection after visiting Task history',
+  );
+  await moduleBalanceDialog.getByRole('button', {name:'Cancel', exact:true}).click();
+  await discardModulePlan.waitFor();
+  await discardModulePlan.getByRole('button', {name:'Discard', exact:true}).click();
+  await moduleBalanceDialog.waitFor({state:'hidden'});
   assert.match(
     await page.locator('.plants-device-firmware .plants-device-action-icon').first().evaluate(icon => icon.style.getPropertyValue('--icon-mask')),
     /M13\.6478/,
@@ -210,10 +1042,13 @@ async function ready(page, url, {settleAnimations=true}={}) {
   assert.equal(
     await page.locator('.plants-device-card').nth(1).evaluate(card => {
       const separator=getComputedStyle(card,'::before');
-      return separator.content!=='none'&&separator.height==='1px'&&separator.backgroundImage.includes('linear-gradient');
+      return separator.content!=='none'&&
+        separator.borderTopStyle==='solid'&&
+        Math.abs(parseFloat(separator.borderTopWidth)*devicePixelRatio-2)<=0.01&&
+        separator.maskImage.includes('linear-gradient');
     }),
     true,
-    'adjacent devices use a low-contrast rule with softened ends'
+    'adjacent devices use a two-device-pixel rule with softened ends'
   );
   const deviceDividerBounds=await page.locator('.plants-device-card').nth(1).evaluate(card => {
     const host=card.closest('.plants-devices-host');
@@ -226,6 +1061,16 @@ async function ready(page, url, {settleAnimations=true}={}) {
     };
   });
   assert.ok(deviceDividerBounds.leftGap<=1&&deviceDividerBounds.rightGap<=1, 'device separators run to both workspace edges');
+  const idleDividerStates=await page.locator('.plants-device-card').evaluateAll(cards=>cards.map(card=>({
+    first:card.classList.contains('is-flow-first'),
+    beforeOpacity:getComputedStyle(card,'::before').opacity
+  })));
+  assert.equal(idleDividerStates[0].first,true,'the first device row does not draw a divider above the list');
+  assert.equal(idleDividerStates[0].beforeOpacity,'0');
+  assert.ok(
+    idleDividerStates.slice(1).every(state=>!state.first&&state.beforeOpacity==='1'),
+    'every following device row owns a persistent divider instead of relying on a preceding card sibling'
+  );
   assert.equal(
     await page.locator('.plants-device-icon-action').first().evaluate(button => {
       const box=button.getBoundingClientRect();
@@ -233,6 +1078,15 @@ async function ready(page, url, {settleAnimations=true}={}) {
     }),
     true,
     'important row actions use the 36px shared glass geometry'
+  );
+  assert.equal(
+    await page.locator('.plants-device-icon-action .plants-device-action-icon')
+      .evaluateAll(icons => icons.every(icon => {
+        const box=icon.getBoundingClientRect();
+        return Math.round(box.width)===18&&Math.round(box.height)===18;
+      })),
+    true,
+    'row action glyphs use the enlarged 18px icon box',
   );
   assert.deepEqual(
     await page.locator('.plants-device-actions-buttons').first().evaluate(group => {
@@ -440,19 +1294,27 @@ async function ready(page, url, {settleAnimations=true}={}) {
   });
   assert.ok(sharedGridAlignment.subMaster.every(delta => Math.abs(delta)<=1), `Sub-master fields continue the device six-column grid: ${JSON.stringify(sharedGridAlignment.subMaster)}`);
   assert.ok(sharedGridAlignment.batteries.every(delta => Math.abs(delta)<=1), `Battery fields continue the device six-column grid: ${JSON.stringify(sharedGridAlignment.batteries)}`);
-  assert.deepEqual(
-    await page.locator('.plants-device-card').nth(1).evaluate(card => {
-      const model=card.querySelectorAll('.plants-device-cluster-submaster .plants-device-feedback-value')[1];
-      const firmwareHeader=card.querySelectorAll('.plants-device-battery-table th')[1];
-      return {
-        modelWhiteSpace:getComputedStyle(model).whiteSpace,
-        modelFits:model.scrollWidth<=model.clientWidth,
-        headerFits:firmwareHeader.scrollWidth<=firmwareHeader.clientWidth
-      };
-    }),
-    {modelWhiteSpace:'nowrap',modelFits:true,headerFits:true},
-    'the compressed aligned columns keep their model and firmware label on one line'
-  );
+  const longModelLayout=await page.locator('.plants-device-card').nth(1).evaluate(card => {
+    const values=card.querySelectorAll('.plants-device-cluster-submaster .plants-device-feedback-value');
+    const model=values[1];
+    model.textContent='Energy Block Sub-Master BMS GEN3 2.0';
+    const hardware=values[2];
+    const modelBox=model.getBoundingClientRect();
+    const hardwareBox=hardware.getBoundingClientRect();
+    const lineHeight=parseFloat(getComputedStyle(model).lineHeight);
+    const firmwareHeader=card.querySelectorAll('.plants-device-battery-table th')[1];
+    return {
+      modelWhiteSpace:getComputedStyle(model).whiteSpace,
+      modelHeight:modelBox.height,
+      lineHeight,
+      overlapsHardware:modelBox.right>hardwareBox.left+1,
+      headerFits:firmwareHeader.scrollWidth<=firmwareHeader.clientWidth
+    };
+  });
+  assert.equal(longModelLayout.modelWhiteSpace,'normal','long Sub-master model text wraps inside its column');
+  assert.ok(longModelLayout.modelHeight>longModelLayout.lineHeight,'long Sub-master model uses more than one line');
+  assert.equal(longModelLayout.overlapsHardware,false,'wrapped model text does not overlap Hardware version');
+  assert.equal(longModelLayout.headerFits,true,'firmware heading stays within its aligned column');
   const batterySpacing = await page.locator('.plants-device-cluster-detail').first().locator('.plants-device-battery-row').evaluateAll(rows => rows.map(row => getComputedStyle(row.querySelector('td')).paddingTop));
   assert.equal(batterySpacing[0], '12px', 'the first battery row gets a little extra space below the table header');
   assert.ok(batterySpacing.slice(1).every(padding => padding === '7px'), 'subsequent battery rows keep the normal compact rhythm');
@@ -558,12 +1420,87 @@ async function ready(page, url, {settleAnimations=true}={}) {
   await page.waitForTimeout(420);
   assert.match(page.url(), /\/plants\/p25\/devices\/inverter-settings\?device=inverter&serial=/, 'inverter settings open as a shareable route');
   assert.equal(await page.locator('.inverter-settings-window').isVisible(), true, 'the dedicated inverter settings window is visible');
+  const inverterPrimaryContract=await page.locator('.isw-actions .wd-button--primary').evaluate(button => {
+    const style=getComputedStyle(button);
+    return {
+      classes:button.className,
+      glass:button.querySelector(':scope>.wd-glass-material')?.className||"",
+      font:[style.fontSize,style.fontWeight,style.lineHeight,style.letterSpacing],
+      radius:style.borderRadius,
+      transition:[style.transitionProperty,style.transitionDuration,style.transitionTimingFunction]
+    };
+  });
   await page.locator('.isw-close-button').click();
   await page.waitForTimeout(650);
   assert.match(page.url(), /\/plants\/p25\/devices\?device=inverter/, 'Close X plays the shared exit before returning to Devices');
 
   await page.getByRole('button', {name:'Open iHeater settings'}).click();
   assert.equal(await page.getByRole('button', {name:'Save changes'}).isDisabled(), true, 'Heater uses the same clean-state save logic');
+  assert.equal(
+    await page.getByRole('button', {name:'Save changes'}).evaluate(button => getComputedStyle(button).opacity),
+    '0.48',
+    'disabled primary actions are visibly lighter than their clickable state'
+  );
+  const disabledPrimary=page.getByRole('button', {name:'Save changes'});
+  const disabledPrimaryBeforeHover=await disabledPrimary.evaluate(button => {
+    const material=button.querySelector(':scope>.wd-glass-material');
+    return {
+      tint:getComputedStyle(material).getPropertyValue('--wd-glass-tint').trim(),
+      transform:getComputedStyle(button).transform
+    };
+  });
+  await disabledPrimary.hover();
+  await page.waitForTimeout(300);
+  assert.deepEqual(
+    await disabledPrimary.evaluate(button => {
+      const material=button.querySelector(':scope>.wd-glass-material');
+      return {
+        tint:getComputedStyle(material).getPropertyValue('--wd-glass-tint').trim(),
+        transform:getComputedStyle(button).transform
+      };
+    }),
+    disabledPrimaryBeforeHover,
+    'disabled primary actions do not brighten or grow on hover'
+  );
+  const heaterPrimaryContract=await page.getByRole('button', {name:'Save changes'}).evaluate(button => {
+    const style=getComputedStyle(button);
+    return {
+      classes:button.className,
+      glass:button.querySelector(':scope>.wd-glass-material')?.className||"",
+      font:[style.fontSize,style.fontWeight,style.lineHeight,style.letterSpacing],
+      radius:style.borderRadius,
+      transition:[style.transitionProperty,style.transitionDuration,style.transitionTimingFunction]
+    };
+  });
+  assert.deepEqual(
+    heaterPrimaryContract,
+    inverterPrimaryContract,
+    'device dialog primary actions reuse the Inverter settings button material, typography and interaction contract'
+  );
+  assert.equal(
+    await page.locator('.plants-device-dialog-actions').evaluate(actions => actions.classList.contains('wd-dialog-actions')),
+    true,
+    'device dialog actions use the shared settings action bar'
+  );
+  await page.getByRole('button', {name:'Temperature'}).click();
+  const heaterField=await page.getByLabel('Heating target', {exact:false}).evaluate(input => {
+    const shell=input.closest('.wd-edit-field');
+    const actions=input.closest('.plants-device-dialog-form').querySelector(':scope>.plants-device-dialog-actions');
+    return {
+      adaptive:shell.classList.contains('wd-edit-field--adaptive'),
+      height:getComputedStyle(shell).height,
+      radius:getComputedStyle(shell).borderRadius,
+      justify:getComputedStyle(actions).justifyContent,
+      buttonWidths:[...actions.querySelectorAll(':scope>.wd-button')].map(button => getComputedStyle(button).width)
+    };
+  });
+  assert.equal(heaterField.adaptive,true,'heater settings reuse the Inverter-style field');
+  assert.equal(heaterField.height,'36px');
+  assert.equal(heaterField.radius,'18px');
+  assert.equal(heaterField.justify,'center');
+  assert.ok(heaterField.buttonWidths.every(width => parseFloat(width)>=100), 'dialog buttons keep the 100px minimum');
+  assert.ok(parseFloat(heaterField.buttonWidths[1])>100, 'longer dialog button labels expand beyond the minimum width');
+  await page.getByRole('button', {name:'Operating mode'}).click();
   await page.getByRole('radio', {name:/Eco/}).click();
   assert.equal(await page.getByRole('button', {name:'Save changes'}).isEnabled(), true, 'Heater uses the same dirty-state save logic');
   await page.getByRole('button', {name:'Cancel'}).click();
@@ -586,11 +1523,14 @@ async function ready(page, url, {settleAnimations=true}={}) {
     const anchor=document.querySelector('.plants-device-actions button[aria-expanded="true"]').getBoundingClientRect();
     return {
       radius:getComputedStyle(panel).borderRadius,
-      anchorGap:Math.abs(panelBox.right-anchor.right)
+      rightOutset:panelBox.right-anchor.right
     };
   });
   assert.equal(actionMenuGeometry.radius, '30px', 'device actions use the standard menu corner radius');
-  assert.ok(actionMenuGeometry.anchorGap<=1, 'device actions align their right edge to the trigger instead of the viewport');
+  assert.ok(
+    Math.abs(actionMenuGeometry.rightOutset-30)<=1,
+    'the wide device-actions panel aligns right and extends outward by its 30px corner radius'
+  );
   assert.deepEqual(await actionMenuRows.locator('.wd-menu-label').allTextContents(), ['Run system test','Replace device','Rename','Unbind device']);
   assert.equal(await actionMenuRows.locator('.target-nav-icon').count(), 4, 'every device menu action carries a Figma icon');
   assert.deepEqual(
@@ -671,17 +1611,28 @@ async function ready(page, url, {settleAnimations=true}={}) {
   const renameSave=page.getByRole('button', {name:'Save name'});
   assert.equal(await renameSave.isDisabled(), true, 'Rename starts with Save name disabled');
   await renameInput.evaluate(input => input.blur());
+  await page.waitForTimeout(420);
   const editFieldDefault=await renameInput.evaluate(input => {
     const shell=input.closest('.wd-edit-field');
     return {
+      adaptive:shell.classList.contains('wd-edit-field--adaptive'),
+      height:getComputedStyle(shell).height,
+      radius:getComputedStyle(shell).borderRadius,
       border:getComputedStyle(shell).borderWidth,
       fill:getComputedStyle(shell).backgroundColor,
+      inputFontSize:getComputedStyle(input).fontSize,
+      inputFontWeight:getComputedStyle(input).fontWeight,
       outline:getComputedStyle(shell).outlineStyle,
       outlineColor:getComputedStyle(shell).outlineColor
     };
   });
-  assert.equal(editFieldDefault.border, '0px');
+  assert.equal(editFieldDefault.adaptive, true, 'device fields reuse the shared Inverter-style adaptive surface');
+  assert.equal(editFieldDefault.height, '36px', 'device fields use the 36px Inverter field height');
+  assert.equal(editFieldDefault.radius, '18px', 'device fields use the 18px capsule radius');
+  assert.equal(editFieldDefault.border, '1px');
   assert.match(editFieldDefault.fill, /0\.08\)/);
+  assert.equal(editFieldDefault.inputFontSize, '13px', 'device field values use the Inverter field typography');
+  assert.equal(editFieldDefault.inputFontWeight, '510', 'device field values use the Inverter field weight');
   assert.equal(editFieldDefault.outline, 'solid');
   assert.equal(editFieldDefault.outlineColor, 'rgba(0, 0, 0, 0)', 'editable fields reserve an invisible outline for smooth focus colour');
   await renameInput.hover();
@@ -699,6 +1650,24 @@ async function ready(page, url, {settleAnimations=true}={}) {
   });
   assert.equal(editFocus.inputOutline, 'none', 'focused input has no native blue outline');
   assert.notEqual(editFocus.shellOutline, editFocus.blue, 'editable field shell uses a neutral focus outline');
+  const renameActions=await page.locator('.plants-device-dialog-actions').evaluate(actions => {
+    const buttonElements=[...actions.querySelectorAll(':scope>.wd-button')];
+    const buttons=buttonElements.map(button => button.getBoundingClientRect());
+    const box=actions.getBoundingClientRect();
+    return {
+      justify:getComputedStyle(actions).justifyContent,
+      gap:getComputedStyle(actions).gap,
+      minHeight:getComputedStyle(actions).minHeight,
+      buttonWidths:buttonElements.map(button => getComputedStyle(button).width),
+      actionsCenter:box.left+box.width/2,
+      buttonsCenter:(buttons[0].left+buttons.at(-1).right)/2
+    };
+  });
+  assert.equal(renameActions.justify, 'center', 'device dialog actions use the Inverter settings centered footer');
+  assert.equal(renameActions.gap, '8px');
+  assert.equal(renameActions.minHeight, '68px', 'device dialog actions reserve the Inverter settings action-bar height');
+  assert.deepEqual(renameActions.buttonWidths, ['100px','100px'], 'desktop device dialog buttons use the Inverter settings widths');
+  assert.ok(Math.abs(renameActions.actionsCenter-renameActions.buttonsCenter)<=1, 'device dialog buttons are centered in the footer');
   await renameInput.fill('North inverter');
   assert.equal(await renameSave.isEnabled(), true, 'Rename enables Save name after a real change');
   await renameInput.fill('iHybrid');
@@ -724,6 +1693,12 @@ async function ready(page, url, {settleAnimations=true}={}) {
     '640/1/80',
     'Replace uses the narrow single-flow dialog with the standard narrow modal offset'
   );
+  const replaceActionGeometry=await page.locator('.plants-device-dialog-actions').getByRole('button',{name:'Replace device'}).evaluate(button => ({
+    width:parseFloat(getComputedStyle(button).width),
+    labelWidth:button.querySelector('.wd-control-label').getBoundingClientRect().width
+  }));
+  assert.ok(replaceActionGeometry.width>=100, 'dialog actions keep the shared 100px minimum');
+  assert.ok(replaceActionGeometry.width>replaceActionGeometry.labelWidth+24, 'long action labels expand instead of clipping');
   await page.locator('.plants-device-dialog-actions').getByRole('button', {name:'Cancel'}).click();
   await page.waitForFunction(() => !document.querySelector('.plants-device-modal'));
 
@@ -775,14 +1750,14 @@ async function ready(page, url, {settleAnimations=true}={}) {
   assert.equal(dialogMaterial.searchPanelClass, false, 'device dialogs no longer reuse the Home search panel');
   assert.equal(dialogMaterial.entering, true, 'device dialogs enter with the dedicated modal animation');
   assert.ok(dialogMaterial.animationNames.includes('wd-modal-backdrop-in'), 'modal backdrop frost enters on its own layer');
-  assert.equal(dialogMaterial.backdropDuration, 520, 'modal backdrop blur stays synchronized with the window for its full entrance');
+  assert.equal(dialogMaterial.backdropDuration, 220, 'the completed modal frost appears before the window finishes approaching');
   assert.deepEqual(
     dialogMaterial.backdropKeyframes,
     [
-      {offset:0,easing:'cubic-bezier(0.32, 0.08, 0.2, 1)'},
-      {offset:1,easing:'cubic-bezier(0.32, 0.08, 0.2, 1)'}
+      {offset:0,easing:'linear'},
+      {offset:1,easing:'linear'}
     ],
-    'modal backdrop uses one continuous eased blur segment instead of subdivided keyframes'
+    'modal backdrop fades the completed frost layer without rebuilding its filter'
   );
   assert.ok(dialogMaterial.animationNames.includes('wd-modal-panel-in'), 'modal panel approaches on the Z axis');
   assert.ok(dialogMaterial.animationNames.includes('wd-modal-panel-frame-in'), 'modal content resolves from blur to sharp');
@@ -796,7 +1771,7 @@ async function ready(page, url, {settleAnimations=true}={}) {
     dialogMaterial.frameBlurValues?.every((value,index,values) => index===0||value<=values[index-1]),
     'modal content blur decreases monotonically without a late snap'
   );
-  assert.equal(dialogMaterial.frameDuration, 520, 'modal content resolves blur within the unified entrance duration');
+  assert.equal(dialogMaterial.frameDuration, 300, 'modal content resolves blur within the shortened entrance duration');
   await settle(page);
   await page.waitForFunction(() => document.querySelector('.plants-device-modal')?.hasAttribute('data-entered'));
   assert.deepEqual(
@@ -826,8 +1801,8 @@ async function ready(page, url, {settleAnimations=true}={}) {
         entered:modal.hasAttribute('data-entered')
       };
     }),
-    {veil:[0,0,0,74],expectedVeil:[0,0,0,74],blur:'blur(28px) saturate(1.05)',willChange:'backdrop-filter, background-color',entering:true,entered:true},
-    'settled modal backdrop keeps its Home search veil, frost and compositor layer'
+    {veil:[0,0,0,74],expectedVeil:[0,0,0,74],blur:'blur(28px) saturate(1.05)',willChange:'opacity',entering:true,entered:true},
+    'settled modal backdrop keeps its Home search veil and fixed frost while only opacity is composited'
   );
   assert.ok(
     await page.locator('.plants-device-dialog').evaluate(dialog => {
@@ -906,6 +1881,26 @@ async function ready(page, url, {settleAnimations=true}={}) {
   assert.ok(mobile.bodyWidth <= mobile.innerWidth + 1, 'Devices page has no page-level horizontal scroll at 420px');
   assert.equal(mobile.columns.split(' ').length, 1, 'mobile device cards collapse to one column');
   await page.screenshot({path:'tests/output/plants-devices-420-light.png', fullPage:true});
+  await page.getByRole('button', {name:'Add device'}).click();
+  await page.waitForFunction(() => document.querySelector('.plants-device-modal')?.hasAttribute('data-entered'));
+  const mobileDialog=await page.locator('.plants-device-dialog').evaluate(dialog => {
+    const actions=dialog.querySelector('.plants-device-dialog-actions');
+    const buttons=[...actions.querySelectorAll(':scope>.wd-button')];
+    const field=dialog.querySelector('.plants-device-field-control');
+    return {
+      actionsPadding:getComputedStyle(actions).padding,
+      buttonWidths:buttons.map(button => button.getBoundingClientRect().width),
+      fieldWidth:field.getBoundingClientRect().width,
+      bodyWidth:dialog.querySelector('.plants-device-dialog-body').getBoundingClientRect().width
+    };
+  });
+  assert.equal(mobileDialog.actionsPadding, '9px 16px', 'mobile dialog actions use the Inverter settings narrow-screen inset');
+  assert.ok(mobileDialog.buttonWidths.every(width => width>100), 'mobile dialog buttons expand evenly across the available width');
+  assert.ok(Math.abs(mobileDialog.buttonWidths[0]-mobileDialog.buttonWidths[1])<=1, 'mobile dialog buttons remain equal width');
+  assert.ok(mobileDialog.fieldWidth>mobileDialog.bodyWidth-60, 'mobile dialog fields stay full width');
+  await page.screenshot({path:'tests/output/plants-devices-add-dialog-420-light.png'});
+  await page.locator('.plants-device-dialog-actions').getByRole('button',{name:'Cancel'}).click();
+  await page.waitForFunction(() => !document.querySelector('.plants-device-modal'));
 
   await page.setViewportSize({width:1545,height:1252});
   await page.evaluate(() => localStorage.setItem('wattdesk-home-theme', 'light'));
@@ -922,24 +1917,60 @@ async function ready(page, url, {settleAnimations=true}={}) {
   await settle(page);
   const lightField=page.getByLabel('Device name',{exact:false});
   await lightField.evaluate(input => input.blur());
+  await page.waitForTimeout(420);
   const lightFieldDefault=await lightField.evaluate(input => {
     const shell=input.closest('.wd-edit-field');
-    return getComputedStyle(shell).backgroundColor;
+    const fill=getComputedStyle(shell).backgroundColor;
+    const canvas=document.createElement('canvas');
+    canvas.width=1;
+    canvas.height=1;
+    const context=canvas.getContext('2d');
+    context.fillStyle=fill;
+    context.fillRect(0,0,1,1);
+    return {
+      fill,
+      fillAlpha:context.getImageData(0,0,1,1).data[3]/255,
+      border:getComputedStyle(shell).borderColor
+    };
   });
-  assert.equal(lightFieldDefault,'rgba(116, 116, 116, 0.08)','light editable fields use the Site details grey surface');
+  assert.ok(lightFieldDefault.fillAlpha<0.01,'light adaptive fields use the Inverter settings transparent baseline');
+  assert.match(lightFieldDefault.border,/0\.1\)/,'light adaptive fields keep the Inverter settings hairline rim');
   await lightField.hover();
   await page.waitForTimeout(420);
-  assert.equal(
+  assert.match(
     await lightField.evaluate(input => getComputedStyle(input.closest('.wd-edit-field')).backgroundColor),
-    'rgba(118, 118, 118, 0.12)',
-    'light editable fields brighten to a neutral grey on hover'
+    /0\.06\)/,
+    'light adaptive fields use the Inverter settings neutral hover tint'
   );
   await lightField.focus();
   await page.waitForTimeout(420);
-  assert.equal(
+  assert.match(
     await lightField.evaluate(input => getComputedStyle(input.closest('.wd-edit-field')).backgroundColor),
-    'rgba(118, 118, 118, 0.12)',
-    'light editable field focus stays grey instead of turning white'
+    /0\.12\)/,
+    'light adaptive field focus keeps the Inverter settings neutral tint'
+  );
+  const lightDialogButtonShadows=await page.locator('.plants-device-dialog-actions').evaluate(actions => {
+    const primary=actions.querySelector('.wd-button--primary>.wd-glass-material');
+    const neutral=actions.querySelector('.wd-button--neutral>.wd-glass-material');
+    const read=host => {
+      const style=getComputedStyle(host);
+      return {
+        drop:style.getPropertyValue('--wd-glass-drop').trim(),
+        y:style.getPropertyValue('--wd-glass-drop-y').trim(),
+        blur:style.getPropertyValue('--wd-glass-drop-blur').trim(),
+        contact:style.getPropertyValue('--wd-glass-contact').trim()
+      };
+    };
+    return {primary:read(primary),neutral:read(neutral)};
+  });
+  assert.deepEqual(
+    lightDialogButtonShadows.primary,
+    {drop:'rgba(0,0,0,.18)',y:'4px',blur:'10px',contact:'rgba(0,0,0,.08)'},
+    'light primary actions use a visible raised shadow instead of a flat contact shadow'
+  );
+  assert.ok(
+    parseFloat(lightDialogButtonShadows.neutral.blur)>parseFloat(lightDialogButtonShadows.primary.blur),
+    'neutral and primary shadows stay distinct while both retain depth'
   );
   await page.locator('.plants-device-dialog-actions').getByRole('button',{name:'Cancel'}).click();
   await page.waitForFunction(() => !document.querySelector('.plants-device-modal'));
@@ -950,6 +1981,257 @@ async function ready(page, url, {settleAnimations=true}={}) {
   await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
   await settle(page);
   await page.screenshot({path:'tests/output/plants-devices-dark.png'});
+
+  const mobileCellPage=await browser.newPage({viewport:{width:420,height:900}});
+  mobileCellPage.on('pageerror', error => errors.push(error.message));
+  mobileCellPage.on('response', response => {
+    if(response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+  });
+  await mobileCellPage.addInitScript(() => localStorage.setItem('wattdesk-home-theme', 'light'));
+  await ready(mobileCellPage, `${origin}/plants/p25/devices?glass=figma`);
+  await mobileCellPage.getByRole('button', {name:'Open cell balance for iStorage-G3'}).click();
+  const mobileCellDialog=mobileCellPage.getByRole('dialog', {name:'Cell balance'});
+  await mobileCellDialog.locator('.cell-balance-create-cell').first().waitFor();
+  await settle(mobileCellPage);
+  const mobileCellBounds=await mobileCellDialog.evaluate(dialog => {
+    const box=dialog.getBoundingClientRect();
+    return {top:box.top,bottom:box.bottom,left:box.left,right:box.right};
+  });
+  assert.ok(mobileCellBounds.top>=0&&mobileCellBounds.bottom<=900,
+    `Cell balance task dialog stays vertically inside the 900px viewport: ${JSON.stringify(mobileCellBounds)}`);
+  assert.ok(mobileCellBounds.left>=0&&mobileCellBounds.right<=420,
+    `Cell balance task dialog stays horizontally inside the 420px viewport: ${JSON.stringify(mobileCellBounds)}`);
+  assert.equal(
+    await mobileCellPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+    'Cell balance task creation does not create page overflow at 420px',
+  );
+  assert.equal(await mobileCellDialog.locator('.cell-balance-create-cell').count(), 144);
+  await mobileCellPage.screenshot({path:'tests/output/cell-balance-create-mobile-light.png'});
+  await mobileCellPage.close();
+
+  const sortPage=await browser.newPage({viewport:{width:1545,height:1252}});
+  sortPage.on('pageerror', error => errors.push(error.message));
+  sortPage.on('response', response => {
+    if(response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+  });
+  await ready(sortPage, `${origin}/plants/p25/devices?glass=figma`);
+  const initialOrder=await sortPage.locator('.plants-device-name').allTextContents();
+  const sortHandles=sortPage.locator('.plants-device-drag');
+  assert.equal(await sortHandles.count(), initialOrder.length, 'every reorderable device exposes one drag handle');
+  assert.ok(
+    await sortHandles.first().evaluate(handle => Number(getComputedStyle(handle).opacity) < .01),
+    'drag handles stay hidden at rest'
+  );
+  await sortPage.locator('.plants-device-card').first().hover();
+  await sortPage.waitForFunction(() =>
+    Number(getComputedStyle(document.querySelector('.plants-device-drag')).opacity) > .9
+  );
+  const handleGeometry=await sortPage.locator('.plants-device-card').first().evaluate(card => {
+    const handle=card.querySelector('.plants-device-drag').getBoundingClientRect();
+    const image=card.querySelector('.plants-device-media').getBoundingClientRect();
+    return {
+      handleRight:handle.right,
+      imageLeft:image.left,
+      handleCenter:(handle.top+handle.bottom)/2,
+      imageCenter:(image.top+image.bottom)/2,
+      mask:(() => {
+        const value=card.querySelector('.plants-device-drag-icon').style.getPropertyValue('--icon-mask');
+        try{return decodeURIComponent(value);}catch{return value;}
+      })()
+    };
+  });
+  assert.ok(handleGeometry.handleRight<=handleGeometry.imageLeft, 'the drag handle appears immediately left of the product image');
+  assert.ok(
+    Math.abs(handleGeometry.handleCenter-handleGeometry.imageCenter)<=2,
+    'the drag handle is vertically centered on the product image'
+  );
+  assert.equal((handleGeometry.mask.match(/<circle/g)||[]).length,6, 'the drag handle exposes six product-alignment points');
+  assert.match(handleGeometry.mask, /fill="currentColor"/, 'the drag handle is a filled, current-color icon');
+  const sourceBox=await sortPage.locator('.plants-device-card').first().boundingBox();
+  const targetBox=await sortPage.locator('.plants-device-card').last().boundingBox();
+  const handleBox=await sortHandles.first().boundingBox();
+  await sortPage.locator('.plants-device-card').evaluateAll(cards => {
+    for(const card of cards)card.dataset.sortProbe='stable';
+  });
+  await sortPage.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2);
+  await sortPage.mouse.down();
+  await sortPage.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+handleBox.height/2+14,{steps:4});
+  await sortPage.mouse.move(targetBox.x+targetBox.width/2,targetBox.y+targetBox.height-1,{steps:12});
+  await sortPage.waitForFunction(() =>
+    document.querySelector('.plants-device-card.is-dragging.is-floating') &&
+    document.querySelector('.plants-device-drag-placeholder')
+  );
+  await sortPage.waitForFunction(() =>
+    [...document.querySelectorAll('.plants-device-card:not(.is-floating)')]
+      .some(card=>card.getAnimations().some(animation =>
+        animation.effect.getTiming().duration===280
+      ))
+  );
+  const dragPreview=await sortPage.evaluate(() => {
+    const card=document.querySelector('.plants-device-card.is-dragging.is-floating');
+    const placeholder=document.querySelector('.plants-device-drag-placeholder');
+    return {
+      position:getComputedStyle(card).position,
+      transform:getComputedStyle(card).transform,
+      willChange:getComputedStyle(card).willChange,
+      background:(() => {
+        const style=getComputedStyle(card);
+        return style.backgroundImage!=='none'?style.backgroundImage:style.backgroundColor;
+      })(),
+      placeholderBackground:(() => {
+        const style=getComputedStyle(placeholder);
+        return style.backgroundImage!=='none'?style.backgroundImage:style.backgroundColor;
+      })(),
+      placeholderHeight:placeholder.getBoundingClientRect().height,
+      cardHeight:card.getBoundingClientRect().height
+    };
+  });
+  const siblingMotion=await sortPage.evaluate(() =>
+    [...document.querySelectorAll('.plants-device-card:not(.is-floating)')]
+      .flatMap(card=>card.getAnimations())
+      .filter(animation=>animation.effect.getTiming().duration===280)
+      .map(animation=>animation.effect.getKeyframes().map(frame=>({
+        transform:frame.transform,
+        opacity:frame.opacity
+      })))
+  );
+  assert.equal(dragPreview.position,'absolute','the dragged device is lifted out of flow inside the list without a transformed fixed containing block');
+  assert.notEqual(dragPreview.transform,'none','pointer movement updates a transform instead of repeatedly rebuilding siblings');
+  assert.equal(dragPreview.willChange,'transform','the drag preview opts into compositor transforms');
+  assert.notEqual(dragPreview.background,'rgba(0, 0, 0, 0)','the floating card has an opaque surface');
+  assert.equal(dragPreview.placeholderBackground,dragPreview.background,'the placeholder and floating card share the same opaque surface');
+  assert.ok(Math.abs(dragPreview.placeholderHeight-dragPreview.cardHeight)<=1,'the placeholder preserves the original card slot while dragging');
+  assert.ok(siblingMotion.length>0,'neighbor cards animate when insertion crosses a card midpoint');
+  assert.ok(
+    siblingMotion.every(frames=>frames.length===3&&frames[0].opacity==='0.72'&&frames.at(-1).opacity==='1'),
+    'neighbor cards use an eased translate with a soft fade into their final position'
+  );
+  await settle(sortPage);
+  await sortPage.waitForTimeout(160);
+  const draggingDividerStates=await sortPage.evaluate(()=>{
+    const list=document.querySelector('.plants-devices-list');
+    const flow=[...list.children].filter(item =>
+      item.classList.contains('plants-device-drag-placeholder') ||
+      item.classList.contains('plants-device-card')&&!item.classList.contains('is-floating')
+    );
+    const boundaryBeforePlaceholder=flow.find((item,index)=>
+      item.classList.contains('plants-device-card')&&
+      flow[index+1]?.classList.contains('plants-device-drag-placeholder')
+    );
+    return {
+      flowCount:flow.length,
+      first:flow[0]?.classList.contains('plants-device-drag-placeholder')
+        ?'placeholder'
+        :getComputedStyle(flow[0],'::before').opacity,
+      beforePlaceholder:boundaryBeforePlaceholder
+        ?getComputedStyle(boundaryBeforePlaceholder,'::after').opacity
+        :null,
+      floatingBefore:getComputedStyle(document.querySelector('.plants-device-card.is-floating'),'::before').opacity
+    };
+  });
+  assert.equal(draggingDividerStates.floatingBefore,'0','the floating card does not carry a moving divider');
+  assert.equal(draggingDividerStates.beforePlaceholder,'1','the divider immediately before the insertion placeholder stays visible');
+  const siblingTopsBeforeRelease=await sortPage.evaluate(() =>
+    [...document.querySelectorAll('.plants-device-card:not(.is-floating)')]
+      .map(card=>Math.round(card.getBoundingClientRect().top))
+  );
+  await sortPage.mouse.up();
+  await sortPage.waitForFunction(() =>
+    document.querySelector('.plants-device-card.is-floating')
+      ?.getAnimations()
+      .some(animation=>animation.effect.getTiming().duration===220)
+  );
+  const settlingState=await sortPage.evaluate(() => {
+    const list=document.querySelector('.plants-devices-list');
+    const card=document.querySelector('.plants-device-card.is-floating');
+    return {
+      reordering:list.classList.contains('is-reordering'),
+      position:getComputedStyle(card).position,
+      placeholderConnected:Boolean(document.querySelector('.plants-device-drag-placeholder')),
+      siblingTops:[...document.querySelectorAll('.plants-device-card:not(.is-floating)')]
+        .map(node=>Math.round(node.getBoundingClientRect().top))
+    };
+  });
+  assert.deepEqual(
+    [settlingState.reordering,settlingState.position,settlingState.placeholderConnected],
+    [true,'absolute',true],
+    'the source stays absolutely positioned against its placeholder until the release animation finishes'
+  );
+  assert.deepEqual(
+    settlingState.siblingTops,
+    siblingTopsBeforeRelease,
+    'neighbor cards stay fixed while the released source animates into its existing slot'
+  );
+  const settleGeometry=await sortPage.evaluate(() => {
+    const card=document.querySelector('.plants-device-card.is-floating');
+    const frames=card.getAnimations()
+      .find(animation=>animation.effect.getTiming().duration===220)
+      ?.effect.getKeyframes()||[];
+    return {
+      startLeft:parseFloat(frames[0]?.left||'NaN'),
+      endLeft:parseFloat(frames.at(-1)?.left||'NaN'),
+      startTop:parseFloat(frames[0]?.top||'NaN'),
+      endTop:parseFloat(frames.at(-1)?.top||'NaN')
+    };
+  });
+  assert.ok(
+    Math.abs(settleGeometry.startLeft-settleGeometry.endLeft)<=1,
+    `the released card settles vertically without a horizontal jump: ${JSON.stringify(settleGeometry)}`
+  );
+  assert.ok(
+    Math.abs(settleGeometry.endTop-settleGeometry.startTop)>1,
+    `the released card animates into its final vertical slot: ${JSON.stringify(settleGeometry)}`
+  );
+  const pointerOrder=[...initialOrder.slice(1),initialOrder[0]];
+  await sortPage.waitForFunction(
+    expected => [...document.querySelectorAll('.plants-device-name')]
+      .map(node=>node.textContent).join('|')===expected,
+    pointerOrder.join('|')
+  );
+  assert.deepEqual(await sortPage.locator('.plants-device-name').allTextContents(), pointerOrder, 'pointer dragging rewrites the full device order');
+  assert.equal(
+    await sortPage.locator('.plants-devices-list').evaluate(list => list.classList.contains('is-reordering')),
+    false,
+    'the reordering state ends only after the source reaches its final slot'
+  );
+  assert.equal(
+    await sortPage.locator('.plants-device-drag-placeholder').count(),
+    0,
+    'the placeholder is removed only after the source finishes settling'
+  );
+  assert.equal(
+    await sortPage.locator('.plants-device-card[data-sort-probe="stable"]').count(),
+    initialOrder.length,
+    'pointer sorting keeps the mounted device rows instead of flashing through a full rerender'
+  );
+
+  const keyboardHandle=sortPage.locator('.plants-device-drag').first();
+  await keyboardHandle.focus();
+  await sortPage.keyboard.down('Alt');
+  await sortPage.keyboard.press('ArrowDown');
+  await sortPage.keyboard.up('Alt');
+  const keyboardOrder=[pointerOrder[1],pointerOrder[0],...pointerOrder.slice(2)];
+  await sortPage.waitForFunction(
+    expected => [...document.querySelectorAll('.plants-device-name')]
+      .map(node=>node.textContent).join('|')===expected,
+    keyboardOrder.join('|')
+  );
+  assert.deepEqual(await sortPage.locator('.plants-device-name').allTextContents(), keyboardOrder, 'Alt + ArrowDown provides a keyboard-equivalent reorder');
+  assert.equal(
+    await sortPage.locator('.plants-device-card[data-sort-probe="stable"]').count(),
+    initialOrder.length,
+    'keyboard sorting also updates the existing DOM order without remounting the page'
+  );
+
+  await sortPage.getByRole('button',{name:'Overview',exact:true}).click();
+  await sortPage.waitForFunction(() => document.querySelectorAll('.plant-overview-device').length>1);
+  assert.deepEqual(
+    await sortPage.locator('.plant-overview-device').evaluateAll(nodes=>nodes.map(node=>node.dataset.device)),
+    keyboardOrder.map(name=>name.includes('iStorage')?'bms':name.includes('iHeater')?'heater':'inverter'),
+    'Overview device rail preserves the same order as the Devices list'
+  );
+  await sortPage.close();
   assert.deepEqual(errors, [], 'Devices page has no runtime or asset errors');
 
   await browser.close();

@@ -30,6 +30,16 @@ export const HEALTH_META=Object.freeze({
  normal:{label:"Normal",tone:"green",severity:2,icon:"tickle.svg"}
 });
 
+export function connectionOf(plant){
+ return STATUS_META[plant?.status]?.connection||"offline";
+}
+
+export function healthOf(plant){
+ if(plant?.status==="unbound")return "unbound";
+ if(plant?.status==="normal")return "normal";
+ return "attention";
+}
+
 // Worst first, so the unfiltered "Status" sort opens on what needs work.
 export const STATUS_ORDER=Object.freeze(["attention","offline","partially_offline","unbound","normal"]);
 

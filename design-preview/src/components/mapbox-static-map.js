@@ -83,7 +83,7 @@ function splitLocation(location){
  };
 }
 
-export function createMapboxStaticMap({location,address,country,longitude,latitude,zoom=13.2,showLocation=true,locationControl=null}={}){
+export function createMapboxStaticMap({location,address,country,longitude,latitude,zoom=13.2,showLocation=true,locationControl=null,entityLabel="this plant"}={}){
  const coordinates=coordinatesForLocation(location);
  const parts=splitLocation(location);
  const center={
@@ -92,10 +92,10 @@ export function createMapboxStaticMap({location,address,country,longitude,latitu
   zoom:Number.isFinite(zoom)?zoom:coordinates.zoom
  };
  const card=text("aside","site-v2-map");
- card.setAttribute("aria-label",`Location map for ${location||"this plant"}`);
+ card.setAttribute("aria-label",`Location map for ${entityLabel||location||"this location"}`);
  const media=text("div","site-v2-map-media");
  media.setAttribute("role","group");
- media.setAttribute("aria-label",`Map preview for ${location||"this plant"}`);
+ media.setAttribute("aria-label",`Map preview for ${entityLabel||location||"this location"}`);
  function createBank(theme){
   const element=text("div","site-v2-map-bank");
   element.dataset.mapTheme=theme;
@@ -103,7 +103,7 @@ export function createMapboxStaticMap({location,address,country,longitude,latitu
   const sharpImage=document.createElement("img");
   sharpImage.className="site-v2-map-image site-v2-map-image--sharp";
   sharpImage.setAttribute("role","img");
-  sharpImage.setAttribute("aria-label",`Map preview for ${location||"this plant"}`);
+  sharpImage.setAttribute("aria-label",`Map preview for ${entityLabel||location||"this location"}`);
   sharpImage.alt="";
   sharpImage.loading="eager";
   sharpImage.decoding="async";

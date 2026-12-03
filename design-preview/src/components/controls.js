@@ -27,6 +27,11 @@ export function createStandardButton({
  return node;
 }
 
+export function setControlLabel(control, label) {
+  const node = control?.querySelector?.(".wd-control-label");
+  if (node) node.textContent = label;
+}
+
 // Upgrade imported design markup with the same keyboard and disabled contract.
 export function enhanceControl(el,{label,onActivate}){
  el.classList.add("clickable","wd-control-state");el.setAttribute("role","button");el.setAttribute("aria-label",label);el.tabIndex=0;

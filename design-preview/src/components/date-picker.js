@@ -72,8 +72,23 @@ function matchesPreset(start,end,now){for(const label of PRESETS.slice(0,-1)){co
 function button(label,className=""){const el=document.createElement("button");el.type="button";el.className=className;el.textContent=label;return el}
 
 export function createDatePicker(options){
- const {trigger,glass,registerPanel,close,now=NOW,onApply,range:initialRange}=options;
+ const {
+  trigger,
+  glass,
+  registerPanel,
+  close,
+  now=NOW,
+  onApply,
+  range:initialRange,
+  presets:presetLabels=PRESETS,
+  singleDate=false,
+  resolvePreset=null,
+  commitPreset=false,
+  minDate=null,
+  maxDate=null
+ }=options;
  const panel=document.createElement("div");panel.className="wd-date-picker wd-glass--surface wd-glass-popup";
+ panel.classList.toggle("has-many-presets",presetLabels.length>8);
  // The material is a sibling of the content, never a fading ancestor: keeping
  // the tint opaque until removal avoids an unblurred frame during open/close.
  const content=document.createElement("div");content.className="wd-date-picker-content";panel._wdFade=content;
@@ -93,6 +108,7 @@ export function createDatePicker(options){
  const dayNames=document.createElement("div");dayNames.className="wd-date-grid";
  const datesViewport=document.createElement("div");datesViewport.className="wd-date-dates-viewport";
  const grid=document.createElement("div");grid.className="wd-date-dates";grid.setAttribute("role","group");grid.setAttribute("aria-label","Calendar dates");
+ const monthYearView=document.createElement("div");monthYearView.className="wd-date-period-view";monthYearView.hidden=true;
  const inputs=document.createElement("div");inputs.className="wd-date-inputs";
  const ruleOne=document.createElement("div");ruleOne.className="wd-date-rule";ruleOne.setAttribute("aria-hidden","true");
  const ruleTwo=document.createElement("div");ruleTwo.className="wd-date-rule";ruleTwo.setAttribute("aria-hidden","true");
@@ -105,8 +121,15 @@ export function createDatePicker(options){
  message.append(status);
 
  const nowDate=new Date(now.year,now.month,now.day,now.hour,now.minute);
- const defaultRange=initialRange?{start:new Date(initialRange.start),end:new Date(initialRange.end),preset:initialRange.preset||"Custom range"}:buildPreset("Last 7 days",startOfDay(nowDate),nowDate);
+ const minDay=minDate?startOfDay(new Date(minDate)):new Date(2020,0,1);
+ const maxDay=maxDate?startOfDay(new Date(maxDate)):new Date(2040,11,31);
+ const defaultRange=initialRange
+  ?{start:new Date(initialRange.start),end:new Date(initialRange.end),preset:initialRange.preset||"Custom range"}
+  :singleDate
+   ?{start:startOfDay(nowDate),end:new Date(nowDate.getFullYear(),nowDate.getMonth(),nowDate.getDate(),23,59,59),preset:"Today"}
+   :buildPreset("Last 7 days",startOfDay(nowDate),nowDate);
  let draft={...defaultRange},visibleMonth=new Date(draft.start.getFullYear(),draft.start.getMonth(),1),monthMotion=null,rangeAnchor=false,pendingFocus=null;
+ let calendarMode="day";
  const presetButtons=new Map(),dateButtons=new Map();
  let startField,endField,cancel,apply,monthPrevious,monthNext;
 
@@ -122,6 +145,7 @@ export function createDatePicker(options){
  // but "M" is centred inside it, so its own left inset is measured instead of
  // assuming half the cell. The binding survives font loading and resize.
  const alignMonth=()=>{
+  if(singleDate){monthLabel.style.marginLeft="0";return;}
   const cell=dayNames.firstElementChild;
   if(!cell)return;
   const range=document.createRange();range.selectNodeContents(cell);
@@ -131,7 +155,7 @@ export function createDatePicker(options){
  };
  alignMonth();
  document.fonts?.ready.then(()=>{alignMonth();window.requestAnimationFrame(alignMonth);});
- datesViewport.append(grid);days.append(dayNames,datesViewport);calendar.append(head,days);calendarWrap.append(calendar);main.append(quick,divider,calendarWrap);
+ datesViewport.append(grid);days.append(dayNames,datesViewport);calendar.append(head,days,monthYearView);calendarWrap.append(calendar);main.append(quick,divider,calendarWrap);
 
  // Fixed-format date/time entry. Separators are painted by the control, never
  // typed; each segment accepts only its own digits and advances on completion.
@@ -199,13 +223,39 @@ export function createDatePicker(options){
  }
  startField=makeField("Start date","start");endField=makeField("End date","end");
  inputs.append(startField.field,endField.field);
+ if(singleDate){
+  panel.classList.add("is-single-date");
+  inputs.classList.add("is-single-date");
+  startField.field.querySelector(".wd-date-field-label").textContent="Date";
+  endField.field.hidden=true;
+  head.classList.add("is-single-date-head");
+  head.replaceChildren(monthPrevious,monthLabel,monthNext);
+  monthLabel.style.marginLeft="0";
+  monthLabel.classList.add("is-selectable");
+  monthLabel.setAttribute("role","button");
+  monthLabel.tabIndex=0;
+  monthLabel.setAttribute("aria-label","Choose month and year");
+  const togglePeriodView=()=>{
+   calendarMode=calendarMode==="day"?"month":"day";
+   days.hidden=calendarMode==="month";
+   monthYearView.hidden=calendarMode!=="month";
+   if(calendarMode==="month")renderPeriodChooser();
+   else renderCalendar();
+  };
+  monthLabel.addEventListener("click",togglePeriodView);
+  monthLabel.addEventListener("keydown",event=>{
+   if(!["Enter"," "].includes(event.key))return;
+   event.preventDefault();
+   togglePeriodView();
+  });
+ }
  // Both actions use the shared standard button pair; material remains owned
  // by the date picker's glass instance.
  cancel=button("Cancel","wd-button wd-button--pill wd-button--neutral");glassHost(cancel,18);
  apply=button("Apply","wd-button wd-button--pill wd-button--primary");glassHost(apply,18);
  actions.append(cancel,apply);footer.append(actions);content.append(main,ruleOne,inputs,message,ruleTwo,footer);panel.append(content);glassHost(panel,30);
 
- for(const label of PRESETS){
+ for(const label of presetLabels){
   const el=button(label,"wd-date-preset");el.dataset.preset=label;el.setAttribute("aria-pressed","false");
   el.addEventListener("click",()=>selectPreset(label,true));presetButtons.set(label,el);quick.append(el);
  }
@@ -215,12 +265,20 @@ export function createDatePicker(options){
    for(const [name,button] of presetButtons)button.setAttribute("aria-pressed",String(name===label));
    syncDraft();startField.input.focus();startField.input.select();return;
   }
-  const next=buildPreset(label,startOfDay(nowDate),nowDate);if(!next)return;
+  const next=resolvePreset
+   ?resolvePreset(label,startOfDay(nowDate),nowDate)
+   :buildPreset(label,startOfDay(nowDate),nowDate);
+  if(!next)return;
   rangeAnchor=false;const prior=visibleMonth;draft={...next};syncDraft();
   if(animate&&!sameMonth(prior,draft.start))enterMonth(draft.start,draft.start>prior?1:-1);
+  if(commitPreset){
+   onApply?.({...draft});
+   close();
+  }
  }
  function syncDraft(){
-  for(const [field,key] of [[startField,"start"],[endField,"end"]]){
+  const fields=singleDate?[[startField,"start"]]:[[startField,"start"],[endField,"end"]];
+  for(const [field,key] of fields){
    const values=digitsOf(draft[key],key);
    field.segments.forEach((segment,index)=>setSegmentValue(segment,values[index]));
   }
@@ -229,7 +287,7 @@ export function createDatePicker(options){
   renderCalendar();
  }
  function clearInvalid(){
-  for(const field of [startField,endField]){
+  for(const field of singleDate?[startField]:[startField,endField]){
    field.control.classList.remove("wd-date-invalid");
    for(const segment of field.segments)segment.input.setAttribute("aria-invalid","false");
   }
@@ -341,23 +399,32 @@ export function createDatePicker(options){
  }
  function isComplete(field){return field.segments.every(segment=>segment.input.value.length===segment.length)}
  function commitInputs(changed){
-  if(!isComplete(startField)||!isComplete(endField)){
-   const incomplete=[...[isComplete(startField)?null:startField,isComplete(endField)?null:endField].filter(Boolean)];
+  if(!isComplete(startField)||(!singleDate&&!isComplete(endField))){
+   const incomplete=[...[isComplete(startField)?null:startField,!singleDate&&!isComplete(endField)?endField:null].filter(Boolean)];
    showInvalid("Enter a complete date and time as YYYY/MM/DD HH:mm.",incomplete);
    incomplete[0]?.segments.find(segment=>segment.input.value.length<segment.length)?.input.focus();
    return false;
   }
-  const start=parseDateField(fieldText(startField),"start"),end=parseDateField(fieldText(endField),"end");
-  if(!start||!end){
-   const invalid=[...[!start?startField:null,!end?endField:null].filter(Boolean)];
+  const start=parseDateField(fieldText(startField),"start");
+  const end=singleDate&&start?dayEnd(start):parseDateField(fieldText(endField),"end");
+  if(!start||(!singleDate&&!end)){
+   const invalid=[...[!start?startField:null,!singleDate&&!end?endField:null].filter(Boolean)];
    showInvalid("Enter a real date and time as YYYY/MM/DD HH:mm.",invalid);
    (invalid[0]||startField).segments[0].input.focus();return false;
   }
-  if(end<start){
+  if(!singleDate&&end<start){
    showInvalid("End date must be on or after the start date.",[startField,endField]);
    endField.segments[0].input.focus();return false;
   }
-  rangeAnchor=false;draft={start,end,preset:matchesPreset(start,end,nowDate)||"Custom range"};
+  if(startOfDay(start)<minDay){
+   showInvalid(`Date cannot be earlier than ${formatDateInput(minDay,"start").slice(0,10)}.`,[startField,endField]);
+   startField.segments[0].input.focus();return false;
+  }
+  if(!singleDate&&startOfDay(end)>maxDay){
+   showInvalid(`Date cannot be later than ${formatDateInput(maxDay,"start").slice(0,10)}.`,[startField,endField]);
+   endField.segments[0].input.focus();return false;
+  }
+  rangeAnchor=false;draft={start,end,preset:singleDate?"Custom date":matchesPreset(start,end,nowDate)||"Custom range",isRealtime:false};
   if(changed==="start"&&start&&!sameMonth(visibleMonth,start))enterMonth(start,start<visibleMonth?-1:1);
   syncDraft();return true;
  }
@@ -365,20 +432,59 @@ export function createDatePicker(options){
  function dayEnd(date){return new Date(date.getFullYear(),date.getMonth(),date.getDate(),23,59,59)}
  function chooseDay(date){
   clearInvalid();
+  if(singleDate){
+   draft={start:dayStart(date),end:dayEnd(date),preset:"Custom date",isRealtime:false};
+   syncDraft();
+   onApply?.({...draft});
+   close();
+   return;
+  }
   if(!rangeAnchor){
-   draft={start:dayStart(date),end:dayEnd(date),preset:"Custom range"};rangeAnchor=true;
+   draft={start:dayStart(date),end:dayEnd(date),preset:"Custom range",isRealtime:false};rangeAnchor=true;
   }else{
    const selected=dayStart(date),start=draft.start<selected?draft.start:selected,end=draft.start<selected?dayEnd(selected):dayEnd(draft.start);
-   draft={start,end,preset:rangeIntent(start,end,draft.preset)};rangeAnchor=false;
+   draft={start,end,preset:rangeIntent(start,end,draft.preset),isRealtime:false};rangeAnchor=false;
   }
   syncDraft();if(!sameMonth(visibleMonth,date))enterMonth(date,date<visibleMonth?-1:1);
  }
  function dayPressed(date){return sameDay(date,draft.start)||sameDay(date,draft.end)}
  function dayInRange(date){
+  if(singleDate)return false;
   const day=startOfDay(date),from=startOfDay(draft.start),to=startOfDay(draft.end);
   return day>from&&day<to;
  }
+ function renderPeriodChooser(){
+  monthText.textContent=String(visibleMonth.getFullYear());
+  monthPrevious.setAttribute("aria-label","Previous year");
+  monthNext.setAttribute("aria-label","Next year");
+  const fragment=document.createDocumentFragment();
+  for(let index=0;index<12;index+=1){
+   const date=new Date(visibleMonth.getFullYear(),index,1);
+   const month=button(new Intl.DateTimeFormat("en-US",{month:"short"}).format(date),"wd-date-period-option");
+   month.setAttribute("aria-pressed",String(index===visibleMonth.getMonth()));
+   const before=date<new Date(minDay.getFullYear(),minDay.getMonth(),1);
+   const after=date>new Date(maxDay.getFullYear(),maxDay.getMonth(),1);
+   month.disabled=before||after;
+   month.addEventListener("click",()=>{
+    visibleMonth=new Date(date.getFullYear(),date.getMonth(),1);
+    calendarMode="day";
+    monthYearView.hidden=true;
+    days.hidden=false;
+    renderCalendar();
+    prevMonthButtonState();
+    dateButtons.get(iso(visibleMonth))?.focus({preventScroll:true});
+   });
+   fragment.append(month);
+  }
+  monthYearView.replaceChildren(fragment);
+  prevMonthButtonState();
+ }
  function renderCalendar(){
+  calendarMode="day";
+  days.hidden=false;
+  monthYearView.hidden=true;
+  monthPrevious.setAttribute("aria-label","Previous month");
+  monthNext.setAttribute("aria-label","Next month");
   monthText.textContent=new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric"}).format(visibleMonth);
   const first=new Date(visibleMonth.getFullYear(),visibleMonth.getMonth(),1);
   const mondayOffset=(first.getDay()+6)%7;
@@ -390,31 +496,56 @@ export function createDatePicker(options){
   for(let index=0;index<cells;index++){
    const date=new Date(start.getFullYear(),start.getMonth(),start.getDate()+index);
    const el=button(String(date.getDate()),"wd-date-day");el.dataset.date=iso(date);
+   const unavailable=startOfDay(date)<minDay||startOfDay(date)>maxDay;
    const pressed=dayPressed(date);el.setAttribute("aria-pressed",String(pressed));
    if(pressed)el.classList.add("is-selected");
    if(dayInRange(date))el.classList.add("is-in-range");
    if(!sameMonth(date,visibleMonth))el.classList.add("is-outside");
+   if(unavailable){
+    el.classList.add("is-disabled");
+    el.disabled=true;
+    el.setAttribute("aria-disabled","true");
+   }
    const label=new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(date);
    el.setAttribute("aria-label",sameDay(date,nowDate)?`${label}, today`:label);
    if(sameDay(date,nowDate))el.setAttribute("aria-current","date");
    el.tabIndex=-1;
-   el.addEventListener("click",()=>chooseDay(date));dateButtons.set(iso(date),el);fragment.append(el);
+   if(!unavailable)el.addEventListener("click",()=>chooseDay(date));
+   dateButtons.set(iso(date),el);fragment.append(el);
   }
   const monthPrefix=`${visibleMonth.getFullYear()}-${pad2(visibleMonth.getMonth()+1)}`,monthDays=[...dateButtons.entries()].filter(([key])=>key.startsWith(monthPrefix));
-  const preferred=monthDays.find(([key])=>key===iso(draft.start)||key===iso(draft.end))||monthDays.find(([,el])=>el.getAttribute("aria-pressed")==="true")||monthDays[0];
+  const preferred=monthDays.find(([key])=>key===iso(draft.start)||key===iso(draft.end))||
+   monthDays.find(([,el])=>el.getAttribute("aria-pressed")==="true")||
+   monthDays.find(([,el])=>!el.disabled)||
+   monthDays[0];
   if(preferred)preferred[1].tabIndex=0;
   grid.replaceChildren(fragment);
   if(pendingFocus){const target=dateButtons.get(iso(pendingFocus));pendingFocus=null;if(target)target.focus({preventScroll:true});}
  }
  prevMonthButtonState();
  function prevMonthButtonState(){
+  if(calendarMode==="month"){
+   monthPrevious.disabled=visibleMonth.getFullYear()<=minDay.getFullYear();
+   monthNext.disabled=visibleMonth.getFullYear()>=maxDay.getFullYear();
+   return;
+  }
   const current=new Date(visibleMonth.getFullYear(),visibleMonth.getMonth(),1);
-  monthPrevious.disabled=current<=new Date(2020,0,1);
-  monthNext.disabled=current>=new Date(2040,11,1);
+  monthPrevious.disabled=current<=new Date(minDay.getFullYear(),minDay.getMonth(),1);
+  monthNext.disabled=current>=new Date(maxDay.getFullYear(),maxDay.getMonth(),1);
  }
  function shiftMonth(delta){
+  if(calendarMode==="month"){
+   const year=visibleMonth.getFullYear()+delta;
+   if(year<minDay.getFullYear()||year>maxDay.getFullYear())return;
+   visibleMonth=new Date(year,visibleMonth.getMonth(),1);
+   renderPeriodChooser();
+   return;
+  }
   const next=new Date(visibleMonth.getFullYear(),visibleMonth.getMonth()+delta,1);
-  if(next<new Date(2020,0,1)||next>new Date(2040,11,1))return;
+  if(
+   next<new Date(minDay.getFullYear(),minDay.getMonth(),1)||
+   next>new Date(maxDay.getFullYear(),maxDay.getMonth(),1)
+  )return;
   enterMonth(next,delta);
  }
  // The frame, nav discs and weekday row stay stationary. Both date grids slide
@@ -426,6 +557,18 @@ export function createDatePicker(options){
   monthMotion?.cancel();monthMotion=null;
   if(reducedMotion()){visibleMonth=next;renderCalendar();prevMonthButtonState();return;}
   const duration=motionDuration("--wd-motion-panel"),easing=motionEasing("--wd-ease-panel");
+  if(singleDate){
+   visibleMonth=next;
+   renderCalendar();
+   prevMonthButtonState();
+   const labelFade=monthText.animate(
+    [{opacity:0},{opacity:1}],
+    {duration:duration*.48,easing,fill:"backwards"}
+   );
+   monthMotion={cancel(){labelFade.cancel();monthMotion=null;}};
+   labelFade.finished.then(()=>{labelFade.cancel();monthMotion=null;}).catch(()=>{});
+   return;
+  }
   const oldLabel=monthText.textContent,outgoingLabel=document.createElement("span");
   outgoingLabel.className="wd-date-month-outgoing";outgoingLabel.textContent=oldLabel;outgoingLabel.setAttribute("aria-hidden","true");
   monthLabel.append(outgoingLabel);
@@ -466,7 +609,11 @@ export function createDatePicker(options){
   for(const host of panel.querySelectorAll(".wd-glass"))glass.removeSurface(host);
  };
  syncDraft();
- registerPanel(panel,trigger,{label:"Select statistics period",align:"end"});
+ registerPanel(panel,trigger,{
+  label:"Select statistics period",
+  align:"end",
+  radius:30
+ });
  // A dialog that keeps focus on its trigger makes Tab walk through the page
  // behind it. Enter on the selected day so pointer and keyboard share one start.
  const openFocus=()=>{const target=dateButtons.get(iso(draft.start))||[...dateButtons.values()].find(el=>el.tabIndex===0);target?.focus({preventScroll:true});};

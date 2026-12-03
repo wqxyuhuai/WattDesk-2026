@@ -49,7 +49,10 @@ export async function prepareControlStates(root){
  const work=[];
  const maskWork=prepareIconMasks(root);work.push(maskWork);
  for(const icon of root.querySelectorAll(".target-account-arrow")){
-  work.push(opaqueMask(icon.querySelector("img").getAttribute("src")).then(mask=>icon.style.setProperty("--icon-mask",mask)));
+  const image=icon.querySelector("img");
+  const source=image?.getAttribute("src")||
+   icon.style.getPropertyValue("--icon-mask").match(/url\(["']?([^"')]+)["']?\)/)?.[1];
+  if(source)work.push(opaqueMask(source).then(mask=>icon.style.setProperty("--icon-mask",mask)));
  }
  for(const icon of root.querySelectorAll(".wd-glass .asset-mono")){
   const image=icon.querySelector("img");if(!image)continue;

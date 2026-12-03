@@ -1,12 +1,12 @@
 import {button} from "../components/controls.js";
-import {iconAsset,createIcon} from "../components/icons.js";
+import {assetURL,iconAsset,createIcon} from "../components/icons.js";
 import {makeNavRow} from "../components/navigation.js";
 import {bindDisclosure} from "../components/disclosure.js";
 import {applyTypeStyle} from "../foundations/typography.js";
 import {createAvatar} from "../components/avatar.js";
 import {createWorkspaceTabs} from "../components/workspace-tabs.js";
 import {createShortcutKeycaps} from "../components/search-surface.js";
-export function createAppShell({sidebar,header,workspacePanelId}){
+export function createAppShell({sidebar,header,workspacePanelId,user:initialUser=null}){
  sidebar.replaceChildren();header.replaceChildren();
  sidebar.classList.add("target-sidebar");header.classList.add("target-header");
  const top=document.createElement("div");top.className="target-sidebar-top";
@@ -36,10 +36,46 @@ export function createAppShell({sidebar,header,workspacePanelId}){
  category("Device tool","device",[makeNavRow("Cell balance","cell","cell-balance.svg","","color"),makeNavRow("Module balance","module","module-balance.svg","","color"),makeNavRow("Device track","track","device-track.svg","","color")]);
  category("Teams","teams",[makeNavRow("Wattsonic Technology","org","organisation.svg","","color"),makeNavRow("Your teams","your-teams","teams.svg","","color"),makeNavRow("End users","end-users","user.svg","","color")],false);
  sidebar.append(nav);
+ // A restored route inside a collapsed sidebar group must remain visible after
+ // refresh. Expand only the group that owns the active route; initial default
+ // collapse states continue to apply when the active route is elsewhere.
+ function revealRoute(route){
+  if(!route)return;
+  const row=nav.querySelector(`.target-nav[data-route="${CSS.escape(String(route))}"]`);
+  const section=row?.closest(".target-nav-section");
+  const heading=section?.querySelector(":scope>.target-section-heading");
+  const content=section?.querySelector(":scope>.target-subnav");
+  if(!heading||!content||heading.getAttribute("aria-expanded")==="true")return;
+  heading.setAttribute("aria-expanded","true");
+  content.hidden=false;
+  content.inert=false;
+ }
  const footer=document.createElement("div");footer.className="target-sidebar-footer";
- const user=button("Account menu","target-account",'<span class="target-avatar">CW</span><span class="target-account-copy"><strong>Carl Wang <span class="target-account-arrow"><img src="./home-assets/account-arrows.svg" width="16" height="16" alt=""></span></strong><em>Organisation admin</em></span>');
- user.firstElementChild.replaceWith(createAvatar("CW",{className:"target-avatar"}));
- const notifications=button("Notifications","target-icon-button target-notifications");notifications.append(createIcon("notifications"));footer.append(user,notifications);sidebar.append(footer);
+ const user=button("Account menu","target-account");
+ const avatar=createAvatar(initialUser?.initials||"",{className:"target-avatar"});
+ const copy=document.createElement("span");copy.className="target-account-copy";
+ const identity=document.createElement("strong");
+ const name=document.createElement("span");name.className="target-account-name";name.textContent=initialUser?.name||"";
+ const arrow=document.createElement("span");arrow.className="target-account-arrow";arrow.setAttribute("aria-hidden","true");
+ arrow.style.setProperty("--icon-mask",`url("${assetURL("account-arrows.svg")}")`);
+ identity.append(name,arrow);
+ const role=document.createElement("em");role.className="target-account-role";role.textContent=initialUser?.title||"";
+ copy.append(identity,role);
+ user.append(avatar,copy);
+ user.hidden=!initialUser;
+ if(initialUser){
+  const label=`Account menu, ${initialUser.name}, ${initialUser.title}`;
+  user.setAttribute("aria-label",label);
+  user.title=label;
+ }
+ const notifications=button("Notifications","target-icon-button target-notifications");
+ notifications.append(createIcon("notifications"));
+ const notificationBadge=document.createElement("span");
+ notificationBadge.className="target-notification-badge";
+ notificationBadge.hidden=true;
+ notificationBadge.setAttribute("aria-hidden","true");
+ notifications.append(notificationBadge);
+ footer.append(user,notifications);sidebar.append(footer);
 
  const tabs=document.createElement("div");tabs.className="target-main-tabs";
  const add=button("Add tab","target-add-tab");add.append(createIcon("add"));
@@ -52,7 +88,7 @@ export function createAppShell({sidebar,header,workspacePanelId}){
  const theme=button("Toggle light and dark mode","target-header-action target-theme");const moon=createIcon("moon");moon.classList.add("theme-moon");const sun=createIcon("sun");sun.classList.add("theme-sun");theme.append(moon,sun);theme.dataset.targetAction="theme";
  const settings=button("Settings","target-header-action");settings.append(createIcon("settings"));settings.dataset.targetAction="settings";
  const support=button("Support","target-header-action");support.append(createIcon("support"));support.dataset.targetAction="support";actions.append(language,theme,settings,support);header.append(actions);
- const chrome={sidebar,header,search,user,notifications,language,theme,settings,support,history,back,forward,tabs,workspaceTabs,add};
+ const chrome={sidebar,header,search,user,notifications,language,theme,settings,support,history,back,forward,tabs,workspaceTabs,add,revealRoute};
  chromeRef=chrome;
 // Bind semantic chrome to the same named styles as the Figma instances.
 for(const el of document.querySelectorAll('.target-nav,.target-quick-search,.target-avatar'))applyTypeStyle(el,"14/14 medium");

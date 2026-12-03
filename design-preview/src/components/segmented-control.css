@@ -31,6 +31,35 @@
 }
 .wd-segmented-control-option:focus-visible{outline:2px solid var(--wd-blue);outline-offset:2px}
 :root:not([data-theme="light"]) .wd-segmented-control{--wd-segmented-control-indicator-fill:rgba(120,120,128,.56)}
+
+.wd-segmented-control--dialog-tabs{
+  --wd-segmented-control-height:36px;
+  --wd-segmented-control-inset:4px;
+  --wd-segmented-control-option-padding-inline:12px;
+  --wd-glass-hover-scale:1.018;
+  --wd-glass-press-scale:1.055;
+  --wd-glass-hover-stretch:.002;
+  --wd-glass-press-stretch:.004;
+  --wd-motion-glass-hover:360ms;
+  --wd-motion-glass-press:160ms;
+  flex:0 0 auto;
+  grid-auto-columns:minmax(0,1fr);
+  width:100%;max-width:none;margin:10px 0 14px;
+}
+.wd-segmented-control--dialog-tabs>.wd-segmented-control-option{
+  width:100%;min-width:0;
+}
+.wd-segmented-control--dialog-tabs>.wd-segmented-control-option:is(
+  :hover,
+  :focus-visible,
+  :active
+){
+  transform:none;
+}
+.wd-segmented-control--dialog-tabs:is(:hover,:focus-within){
+  will-change:transform;
+}
+
 @media (max-width:560px){
   .wd-segmented-control{--wd-segmented-control-option-padding-inline:8px}
 }

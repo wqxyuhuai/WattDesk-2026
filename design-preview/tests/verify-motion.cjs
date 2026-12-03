@@ -49,10 +49,10 @@ function easingTokens(){
   assert.equal(tokens['--wd-motion-view-switch-out'],'260ms');
   assert.equal(tokens['--wd-motion-view-switch-delay'],'0ms');
   assert.equal(tokens['--wd-motion-chart'],'900ms');
-  assert.equal(tokens['--wd-motion-modal-in'],'520ms');
-  assert.equal(tokens['--wd-motion-modal-content-in'],'520ms');
+  assert.equal(tokens['--wd-motion-modal-in'],'360ms');
+  assert.equal(tokens['--wd-motion-modal-content-in'],'300ms');
   assert.equal(tokens['--wd-motion-modal-out'],'420ms');
-  assert.equal(tokens['--wd-motion-modal-backdrop-in'],'520ms');
+  assert.equal(tokens['--wd-motion-modal-backdrop-in'],'220ms');
   assert.equal(tokens['--wd-motion-modal-backdrop-out'],undefined);
   assert.equal(tokens['--wd-motion-modal-backdrop-delay'],undefined);
   assert.equal(tokens['--wd-motion-refresh'],'640ms');

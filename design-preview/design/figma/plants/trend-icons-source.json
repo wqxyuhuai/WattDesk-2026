@@ -1,0 +1,25 @@
+{
+  "source": "Source online/desk-v4/src/assets",
+  "updated": "2026-11-30",
+  "note": "Exact online Energy trend action and metric-group assets copied into the local runtime. Do not redraw them as approximations.",
+  "assets": {
+    "download.svg": "wdi-icons/download.svg",
+    "fullscreen.svg": "wdi-icons/fullscreen.svg",
+    "scaleback.svg": "wdi-icons/scaleback.svg",
+    "split-chart.svg": "wdi-icons/open-charts.svg",
+    "drag.svg": "wdi-icons/drag.svg",
+    "collapse.svg": "wdi-icons/chart_fold.svg",
+    "expand.svg": "wdi-icons/chart_unfold.svg",
+    "remove.svg": "wdi-icons/minus.svg",
+    "replacement-marker.png": "images/device_replacement_marker.png",
+    "line-chart.svg": "Code-native semantic glyph requested by the user on 2026-11-30; no matching line-chart asset exists in the online icon export.",
+    "pv.svg": "wdi-icons/pv.svg",
+    "battery.svg": "wdi-icons/battery.svg",
+    "genset.svg": "wdi-icons/genset.svg",
+    "grid_meter.svg": "wdi-icons/grid_meter.svg",
+    "backup_load.svg": "wdi-icons/backup_load.svg",
+    "grid_inverter.svg": "wdi-icons/grid_inverter.svg",
+    "grid_load.svg": "wdi-icons/grid_load.svg",
+    "status.svg": "wdi-icons/status.svg"
+  }
+}

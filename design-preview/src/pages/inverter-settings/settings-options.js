@@ -11,7 +11,6 @@ export const DI_PORT_OPTIONS=Object.freeze(Object.values(DRM_SET_VALUES));
 export const NETWORK_INTERFACE_OPTIONS=Object.freeze(["LAN","Wi-Fi","4G"]);
 export const EXPORT_FORMAT_OPTIONS=Object.freeze(["PDF","XLSX"]);
 export const BATTERY_BRAND_OPTIONS=Object.freeze(["Wattsonic"]);
-export const BATTERY_PROTOCOL_OPTIONS=Object.freeze(["Wattsonic"]);
 export const LIMIT_BASIS_OPTIONS=Object.freeze(["Total","Per phase"]);
 export const IMPORT_PERMISSION_OPTIONS=Object.freeze([
  Object.freeze({value:1,label:"Charge From Grid Allowed"}),

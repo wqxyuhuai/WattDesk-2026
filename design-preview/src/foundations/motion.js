@@ -50,7 +50,16 @@ export function modalOverlayExitDuration(){
 const contentGrowthAnimations=new WeakMap();
 export function animateContentHeight(element,height,{from=element.getBoundingClientRect().height,animate=true}={}){
  const next=Math.max(0,Number(height)||0),previous=Math.max(0,Number(from)||0);
- contentGrowthAnimations.get(element)?.cancel();
+ const pending=contentGrowthAnimations.get(element);
+ if(
+  animate&&
+  pending?.animation?.playState==="running"&&
+  Math.abs(pending.target-next)<.5
+ ){
+  element.style.height=`${next}px`;
+  return pending.animation;
+ }
+ pending?.animation?.cancel();
  contentGrowthAnimations.delete(element);
  element.style.height=`${next}px`;
  if(!animate||reducedMotion()||Math.abs(next-previous)<.5)return null;
@@ -58,9 +67,10 @@ export function animateContentHeight(element,height,{from=element.getBoundingCli
   [{height:`${previous}px`},{height:`${next}px`}],
   {duration:motionDuration("--wd-motion-content-grow"),easing:motionEasing("--wd-ease-content-grow")}
  );
- contentGrowthAnimations.set(element,animation);
+ const record={animation,target:next};
+ contentGrowthAnimations.set(element,record);
  animation.finished.catch(()=>{}).finally(()=>{
-  if(contentGrowthAnimations.get(element)===animation)contentGrowthAnimations.delete(element);
+  if(contentGrowthAnimations.get(element)===record)contentGrowthAnimations.delete(element);
  });
  return animation;
 }

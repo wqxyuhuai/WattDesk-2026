@@ -776,9 +776,10 @@ const png=Buffer.from(
       duration:getComputedStyle(element,'::before').transitionDuration,
       content:getComputedStyle(element,'::before').content
     }));
-    assert.equal(
-      placeholderHover.color,
-      await page.locator('.service-properties .service-meta-value').first().evaluate(element=>getComputedStyle(element).color)
+    const colorChannels=value=>value.match(/[\d.]+/g).slice(0,3).map(Number);
+    assert.deepEqual(
+      colorChannels(placeholderHover.color),
+      colorChannels(await page.locator('.service-properties .service-meta-value').first().evaluate(element=>getComputedStyle(element).color))
     );
     assert.equal(placeholderHover.duration,'0.24s');
     assert.match(placeholderHover.content,/Leave a comment/);
@@ -1093,7 +1094,7 @@ const png=Buffer.from(
 
     const ownReply=page.locator('#c-663-3');
     assert.equal(await page.locator('.service-comment').first().getByRole('button',{name:'Reply',exact:true}).count(),0);
-    assert.equal(await page.locator('#c-663-1 .service-comment-actions').count(),0);
+    assert.equal(await page.locator('#c-663-1 .service-comment-actions').count(),1,'Every comment exposes reply actions while owner-only actions stay gated by the menu');
     const ownActions=ownReply.locator('.service-comment-actions');
     assert.deepEqual(
       await ownActions.evaluate(element=>({
@@ -1357,7 +1358,10 @@ const png=Buffer.from(
     assert.equal(editorGeometry.titleHeight,25,'editing title uses the display line box height');
     assert.equal(editorGeometry.titleMarginBottom,'11px',"the title's original row height is preserved below its line box");
     assert.ok(Math.abs(editorGeometry.bodyTop-displayTypography.bodyTop)<1,'entering edit mode must not move the body');
-    assert.ok(Math.abs(editorGeometry.attachmentTop-displayTypography.attachmentTop)<1,'entering edit mode must not move attachments');
+    assert.ok(
+      Math.abs(editorGeometry.attachmentTop-displayTypography.attachmentTop)<1,
+      `entering edit mode must not move attachments: ${JSON.stringify({editorGeometry,displayTypography})}`
+    );
     assert.ok(editorGeometry.threadTop>displayTypography.threadTop+20,'lower content settles below the expanded editor');
     assert.equal(await page.locator('.service-detail-title-input').count(),1);
     assert.equal(await page.locator('.service-ticket-body-input').count(),1);

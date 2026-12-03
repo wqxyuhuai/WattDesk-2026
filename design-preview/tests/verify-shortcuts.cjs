@@ -19,6 +19,8 @@ const assert = require('node:assert/strict');
     ['14613:1162', 'plants', 'Plants'],
     ['14613:1190', 'service', 'Service ticket'],
     ['14613:1210', 'statistics', 'Statistics'],
+    // Stub Following rows have display names but no stable plant IDs, so the
+    // documented fallback is the Plants list rather than a synthetic detail tab.
     ['14613:1250', 'plants', 'Plants', 'Summit Energy Hub'],
     ['14613:1270', 'plants', 'Plants', 'Eastshore Power Plant'],
     ['14613:1290', 'plants', 'Plants', 'Green Valley Wind Farm'],
@@ -30,7 +32,10 @@ const assert = require('node:assert/strict');
     const row = page.locator(`[data-node-id="${id}"]`);
     assert.equal(await row.getAttribute('role'), 'button', `${id} must be a operable shortcut row`);
     assert.equal(await row.getAttribute('tabindex'), '0', `${id} must be keyboard reachable`);
-    assert.equal((await row.getAttribute('aria-label')).trim(), station || (await row.textContent()).trim());
+    assert.equal(
+      (await row.getAttribute('aria-label')).trim(),
+      station ? `Open followed plant ${station}` : (await row.textContent()).trim()
+    );
     if (station) assert.equal(await row.getAttribute('aria-describedby'), null, `${id} must not invent a station detail target`);
     if (index === 0) {
       await row.focus();

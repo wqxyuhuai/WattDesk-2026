@@ -3,13 +3,13 @@ import {motionDuration,motionEasing,reducedMotion} from "../../foundations/motio
 import {applyTypeStyle} from "../../foundations/typography.js";
 import {assetURL,createMaskedIcon,opaqueMaskURL} from "../../components/icons.js";
 import {createStandardButton} from "../../components/controls.js";
-import {createDatePicker,describeRange,presetRange} from "../../components/date-picker.js";
 import {createScrollFeedback} from "../../components/scroll-feedback.js";
 import {createSegmentedControl} from "../../components/segmented-control.js";
 import {createTimeLabel} from "../../components/time-label.js";
 import {formatClockTime} from "../../foundations/time.js";
 import {SERVICE_TICKETS} from "../service-ticket/data.js";
 import {PLANT_SECTIONS} from "./sections.js";
+import {createEnergyTrend} from "./energy-trend.js";
 import {
  createCurrentStateChart,
  createCombinedHistoryChart,
@@ -20,6 +20,13 @@ import {
 } from "./statistics-charts.js";
 import {createStatisticsPeriodControl,statisticsPeriodLabel} from "./statistics-period.js";
 import {plantDeviceIds} from "./devices.js";
+import {FAULT_TYPE_META,ongoingFaultEventsForPlant} from "./fault-data.js";
+import {createFaultCodeBadge} from "./fault-code-badge.js";
+import {timeZoneForPlant} from "./plant-timezone.js";
+import {createDeviceStatistics} from "./device-statistics.js";
+import {systemLogItemsForPlant} from "./system-log-data.js";
+import {createConnectionGlyph} from "./connection-icon.js";
+import {CONNECTION_META,HEALTH_META,connectionOf,healthOf} from "./data.js";
 
 const DEVICE_ORDER=Object.freeze(["inverter","bms","heater"]);
 const DEVICE_META=Object.freeze({
@@ -67,24 +74,6 @@ const LOCATION_SAMPLES=Object.freeze([
  "Ulm, Germany"
 ]);
 
-const DEVICE_CHART={
- inverter:[
-  {id:"solar",label:"Solar",tone:"yellow"},
-  {id:"home",label:"Home",tone:"blue"},
-  {id:"grid",label:"Grid",tone:"green"}
- ],
- bms:[
-  {id:"charge",label:"Charge",tone:"purple"},
-  {id:"soc",label:"SOC",tone:"green"},
-  {id:"temperature",label:"Temperature",tone:"orange"}
- ],
- heater:[
-  {id:"heating",label:"Heating",tone:"orange"},
-  {id:"target",label:"Target",tone:"red"},
-  {id:"return",label:"Return",tone:"blue"}
- ]
-};
-
 function hash(value){
  return [...String(value)].reduce((total,char)=>((total*31)+char.charCodeAt(0))>>>0,7);
 }
@@ -92,11 +81,6 @@ function hash(value){
 function round(value,digits=1){
  const factor=10**digits;
  return Math.round(value*factor)/factor;
-}
-
-function signedPower(value){
- if(Math.abs(value)<0.005)return "0.0";
- return `${value<0?"−":"+"}${Math.abs(value).toFixed(1)}`;
 }
 
 function statusFor(plant){
@@ -112,20 +96,40 @@ function communicationsFor(plant){
 }
 
 export function siteContextFor(plant){
- const seed=hash(plant.id);
+  const location=plant?.live
+   ?plant.locationLabel||plant.address||"Location unavailable"
+   :SITE_PREVIEW[plant.id]?.location??LOCATION_SAMPLES[hash(plant.id)%LOCATION_SAMPLES.length];
+ if(plant?.live){
+  return {
+   communications:communicationsFor(plant),
+   weather:plant.weatherSummary||"Weather unavailable",
+   location,
+   localTime:plant.localTime||"--:--",
+   timezone:timeZoneForPlant(plant,{location}),
+   latitude:plant.latitude??null,
+   longitude:plant.longitude??null
+  };
+ }
  const preview=SITE_PREVIEW[plant.id];
  return {
   communications:communicationsFor(plant),
-  weather:preview?.weather??WEATHER_SAMPLES[seed%WEATHER_SAMPLES.length],
-  location:preview?.location??LOCATION_SAMPLES[seed%LOCATION_SAMPLES.length],
-  localTime:preview?.localTime??formatClockTime(new Date(),{seconds:false})
+  weather:preview?.weather??WEATHER_SAMPLES[hash(plant.id)%WEATHER_SAMPLES.length],
+  location,
+  localTime:preview?.localTime??formatClockTime(new Date(),{seconds:false,timeZone:timeZoneForPlant(plant,{location})}),
+  timezone:timeZoneForPlant(plant,{location})
  };
 }
 
 export function devicesFor(plant){
  const resolved=plantDeviceIds(plant);
- const ids=DEVICE_ORDER.filter(id=>(resolved.length?resolved:plant.devices)?.includes(id));
+ const ids=[...new Set(resolved.length?resolved:plant.devices||[])]
+  .filter(id=>DEVICE_ORDER.includes(id));
  return ids.length?ids:DEVICE_ORDER.slice(0,1);
+}
+
+function liveProductsFor(bundle){
+ if(!bundle?.devices?.length)return [];
+ return bundle.devices.filter(device=>DEVICE_ORDER.includes(device.type));
 }
 
 function overviewData(plant,deviceId){
@@ -173,37 +177,107 @@ function addType(element,style){
  return element;
 }
 
-function statusIcon(tone){
- const file=tone==="green"?"tickle.svg":"asset-64.svg";
- const icon=createMaskedIcon(opaqueMaskURL(file),`plants-icon plants-icon--16 plant-overview-status-icon is-${tone}`);
+function noFaultIcon(){
+ return createMaskedIcon(
+  opaqueMaskURL("icons/settings/check-circle.svg"),
+  "plants-icon plants-icon--16 plant-overview-status-icon is-neutral plant-overview-no-fault-icon"
+ );
+}
+
+function createOpsEmptyState(message,className="",showIcon=true){
+ const row=text("div",`plant-overview-ops-empty ${className}`.trim());
+ if(showIcon)row.append(noFaultIcon());
+ row.append(
+  text(
+   "p",
+   "plant-overview-empty-copy plant-overview-ops-empty-copy",
+   message,
+   "Footnote/Regular"
+  )
+ );
+ return row;
+}
+
+function contextIcon(file,tone="neutral"){
+ const icon=createMaskedIcon(
+  assetURL(`plants/detail/${file}`),
+  `plant-overview-context-icon is-${tone}`
+ );
+ icon.dataset.contextIcon=file;
  return icon;
 }
 
-function contextIcon(file,tone){
+function healthContextIcon(plant,health){
+ if(health.tone==="neutral"){
+  return createConnectionGlyph("unbound",{
+   size:16,
+   className:"plant-overview-context-connection-glyph",
+   alertFill:"currentColor"
+  });
+ }
  return createMaskedIcon(
-  assetURL(`plants/detail/${file}`),
-  `plant-overview-context-icon is-${tone}`
+  opaqueMaskURL(health.icon),
+  `plants-icon plants-health-glyph plants-health-glyph--${health.tone} plant-overview-context-icon is-${health.tone}`
  );
 }
 
 function faultRowsFor(plant){
+ const ongoing=ongoingFaultEventsForPlant(plant);
+ if(ongoing.length){
+  return ongoing.map(event=>({
+   eventId:event.eventId,
+   title:event.title,
+   meta:`${event.systemName} · ${FAULT_TYPE_META[event.type].label.toLowerCase()}`,
+   tone:FAULT_TYPE_META[event.type].tone,
+   code:event.code
+  }));
+ }
  const preview=SITE_PREVIEW[plant.id];
  if(preview?.faults)return preview.faults;
- if(plant.status==="normal")return [{title:"No active faults",meta:"All monitored systems are normal",tone:"green",code:""}];
+ if(plant.status==="normal")return [{title:"No ongoing faults",meta:"",tone:"green",code:""}];
  return [
   {title:plant.status==="offline"?"Inverter communication lost":"Battery connection fault",meta:`${DEVICE_META[devicesFor(plant)[0]].name} · current`,tone:"red",code:"4300"},
   {title:"Communication warning",meta:"Signal interrupted intermittently",tone:"orange",code:"1855"}
  ];
 }
 
+function createFaultRow(item,onOpenFault){
+ const row=text("button","plant-overview-fault-row wd-control-state");
+ row.type="button";
+ row.dataset.faultId=item.eventId||"";
+ row.style.setProperty("--plant-overview-tone",`var(--wd-figma-accents-${item.tone})`);
+ row.setAttribute("aria-label",`Open fault ${item.code}: ${item.title}`);
+ const titleLine=text("div","plant-overview-fault-title-line");
+ titleLine.append(
+  text("div","plant-overview-row-title",item.title,"Footnote/Medium"),
+  createFaultCodeBadge(item)
+ );
+ row.append(titleLine);
+ row.addEventListener("click",event=>{
+  event.stopPropagation();
+  onOpenFault?.(item.eventId||null);
+ });
+ return row;
+}
+
+function setOpsCardWeight(card,weight){
+ card.style.setProperty("--plant-ops-weight",String(weight));
+}
+
+function setFaultCardSizing(card,count){
+ card.dataset.alertCount=String(count);
+ card.classList.toggle("is-compact",count>=1&&count<=2);
+ setOpsCardWeight(card,count>2?1.1:1);
+}
+
+function setTicketCardSizing(card,count){
+ card.dataset.ticketCount=String(count);
+ card.classList.toggle("is-compact",count>=1&&count<=2);
+ setOpsCardWeight(card,count>2?.85:1);
+}
+
 function logRowsFor(plant){
- const preview=SITE_PREVIEW[plant.id];
- if(preview?.logs)return preview.logs;
- return devicesFor(plant).slice(0,2).map((deviceId,index)=>({
-  age:index?15:2,
-  device:DEVICE_META[deviceId].name,
-  event:index?"realtime stream restored":"status normal"
- }));
+ return systemLogItemsForPlant(plant.id,{size:8});
 }
 
 function createOpsCard(sectionId,className,onOpenSection){
@@ -227,7 +301,114 @@ function createOpsCard(sectionId,className,onOpenSection){
  return card;
 }
 
+function syncLogOverflow(card,viewport,content){
+ requestAnimationFrame(()=>{
+  if(!card.isConnected)return;
+  card.classList.toggle(
+   "has-log-overflow",
+   content.scrollHeight>viewport.clientHeight+1
+  );
+ });
+}
+
+function syncTicketOverflow(card,body){
+ requestAnimationFrame(()=>{
+  if(!card.isConnected)return;
+  card.classList.toggle(
+   "has-ticket-overflow",
+   body.scrollHeight>body.clientHeight+1
+  );
+ });
+}
+
+function createTerminalLogMessage(value,{animate=false,startDelay=0}={}){
+ const message=text("span","plant-overview-log-message","","Caption1/Regular");
+ const content=String(value??"")
+  .replace(/\r\n?/g,"\n")
+  .split(/\n|\s*•\s*/)
+  .map(part=>part.trim())
+  .filter(Boolean)
+  .join("\n");
+ message.setAttribute("aria-label",content);
+ if(!animate||reducedMotion()){
+  message.textContent=content;
+  return message;
+ }
+ message.classList.add("is-typing");
+ Array.from(content).forEach((character,index)=>{
+  const glyph=text("span","plant-overview-log-char",character);
+  glyph.style.setProperty("--plant-log-type-delay",`${startDelay+index*12}ms`);
+  message.append(glyph);
+ });
+ return message;
+}
+
+function createOverviewLogRenderer(logCard,logBody,timeZone){
+ let renderedKeys=new Set();
+ const logKey=log=>String(
+  log.id||log.logId||`${log.createdAt||""}:${log.deviceName||""}:${log.message||""}`
+ );
+ return (nextLogs,{animateAll=false}={})=>{
+  const items=(Array.isArray(nextLogs)?nextLogs:[]).slice(0,8);
+  const previousKeys=new Set(renderedKeys);
+  logCard.classList.remove("has-log-overflow");
+  logBody.replaceChildren();
+  if(!items.length){
+   renderedKeys=new Set();
+   logBody.append(text("p","plant-overview-empty-copy","No system logs for this plant.","Footnote/Regular"));
+   return;
+  }
+  const viewport=text("div","plant-overview-log-viewport");
+  const content=text("div","plant-overview-log-content");
+  const groups=[];
+  items.forEach((log,index)=>{
+   const clock=formatClockTime(new Date(log.createdAt),{seconds:true,timeZone});
+   const groupKey=`${clock}:${log.deviceName||""}`;
+   const previous=groups.at(-1);
+   if(previous?.key===groupKey){
+    previous.items.push({log,index});
+   }else{
+    groups.push({key:groupKey,clock,items:[{log,index}]});
+   }
+  });
+  groups.forEach(group=>{
+   const row=text("div","plant-overview-log-row");
+   const copy=text("div","plant-overview-log-copy");
+   copy.append(text("span","plant-overview-log-device",group.items[0].log.deviceName,"Caption1/Regular"));
+   const stack=text("div","plant-overview-log-message-stack");
+   group.items.forEach(({log,index})=>{
+    const key=logKey(log);
+    const animate=animateAll||!previousKeys.has(key);
+    const line=text("div","plant-overview-log-message-line");
+    const marker=text("span",`plant-overview-log-marker is-${log.typeTone||"running"}`);
+    marker.setAttribute("aria-hidden","true");
+    line.append(marker,createTerminalLogMessage(log.message,{
+     animate,
+     startDelay:animateAll?Math.min(index*70,420):0
+    }));
+    stack.append(line);
+   });
+   copy.append(stack);
+   row.append(
+    createTimeLabel(group.items[0].log.createdAt,{
+     clock:true,
+     timeZone,
+     className:"plant-overview-log-time",
+     typeStyle:"Caption1/Regular"
+    }),
+    copy
+   );
+   content.append(row);
+  });
+  viewport.append(content);
+  logBody.append(viewport);
+  renderedKeys=new Set(items.map(logKey));
+  syncLogOverflow(logCard,viewport,content);
+ };
+}
+
 function createOpsRail(plant,onOpenTicket,onOpenNewTicket,onOpenSection){
+ const timeZone=siteContextFor(plant).timezone;
  const state=statusFor(plant);
  const rail=text("aside","plant-overview-operations");
  rail.setAttribute("aria-label","System health and service");
@@ -241,18 +422,24 @@ function createOpsRail(plant,onOpenTicket,onOpenNewTicket,onOpenSection){
  faults.classList.toggle("is-empty",activeFaultCount===0);
  if(activeFaultCount)faultsHead.append(text("span","plant-overview-ops-count",`${activeFaultCount} alerts`,"Caption1/Regular"));
 
+ const faultViewport=text("div","plant-overview-fault-viewport");
+ const faultContent=text("div","plant-overview-fault-content");
  for(const item of faultRows){
-  const row=text("div","plant-overview-fault-row");
-  row.style.setProperty("--plant-overview-tone",`var(--wd-figma-accents-${item.tone})`);
-  row.append(statusIcon(item.tone));
-  const copy=text("div","plant-overview-fault-copy");
-  copy.append(text("div","plant-overview-row-title",item.title,"Footnote/Medium"));
-  copy.append(text("div","plant-overview-row-meta",item.meta,"Caption1/Regular"));
-  row.append(copy);
-  if(item.code)row.append(text("span","plant-overview-code",item.code,"Caption1/Regular"));
-  faultBody.append(row);
+  if(item.code){
+   faultContent.append(createFaultRow(
+    item,
+    faultId=>onOpenSection?.("faults",faultId)
+   ));
+   continue;
+  }else{
+   const row=createOpsEmptyState(item.title,"plant-overview-fault-row");
+   faultContent.append(row);
+  }
  }
+ faultViewport.append(faultContent);
+ faultBody.append(faultViewport);
  faults.append(faultsHead,faultBody);
+ faults.classList.toggle("has-error-overflow",activeFaultCount>2);
 
  const log=createOpsCard("logs","plant-overview-log-section",onOpenSection);
  const logHead=text("div","plant-overview-ops-head");
@@ -261,58 +448,17 @@ function createOpsRail(plant,onOpenTicket,onOpenNewTicket,onOpenSection){
  logHead.append(live);
  log.append(logHead);
  const logRows=logRowsFor(plant).slice();
- const placeholderLogs=[
-  {age:18,device:"iHybrid",event:"telemetry packet received"},
-  {age:24,device:"iStorage-G3",event:"heartbeat acknowledged"},
-  {age:31,device:"iHeater",event:"clock synchronized"}
- ];
- let placeholderIndex=0;
- while(logRows.length<5)logRows.push(placeholderLogs[placeholderIndex++%placeholderLogs.length]);
  const logBody=text("div","plant-overview-ops-body plant-overview-log-body");
- const logViewport=text("div","plant-overview-log-viewport");
- const logContent=text("div","plant-overview-log-content");
- logRows.forEach((item,index)=>{
-  const row=text("div","plant-overview-log-row");
-  row.append(createTimeLabel(item.age,{ageMinutes:true,clock:true,className:"plant-overview-log-time",typeStyle:"Caption1/Regular"}));
-  row.append(text("span","plant-overview-log-device",item.device,"Caption1/Regular"));
-  row.append(text("span","plant-overview-log-message",item.event,"Caption1/Regular"));
-  row.style.setProperty("--plant-overview-delay",`${index*20}ms`);
-  logContent.append(row);
- });
- logViewport.append(logContent);
- logBody.append(logViewport);
+ const renderLogs=createOverviewLogRenderer(log,logBody,timeZone);
+ renderLogs(logRows,{animateAll:true});
+ log.updateLogs=nextLogs=>renderLogs(nextLogs,{animateAll:false});
  log.append(logHead,logBody);
- const logScroll=createScrollFeedback({
-  host:logBody,
-  viewport:logViewport,
-  content:logContent,
-  elastic:false,
-  preserveBottomOnShrink:true,
-  bottomInset:2
- });
 
  const tickets=createOpsCard("tickets","plant-overview-ticket-section",onOpenSection);
  const ticketHead=text("div","plant-overview-ops-head");
  ticketHead.append(text("span","plant-overview-ops-label",PLANT_SECTIONS.tickets.label,"Footnote/Medium"));
- const related=SERVICE_TICKETS.filter(ticket=>ticket.plantId===plant.id).slice(0,2);
- const ticketMeta=text("span","plant-overview-ops-actions");
- if(related.length)ticketMeta.append(text("span","plant-overview-ops-count",`${related.length} linked`,"Caption1/Regular"));
- let newTicket=null;
- if(onOpenNewTicket){
-  newTicket=createStandardButton({
-   label:"New ticket",
-   variant:"neutral",
-   className:"plant-overview-ticket-add",
-   icon:createMaskedIcon(assetURL("plants/plus.svg"),"plants-icon plants-icon--16"),
-   iconOnly:true
-  });
-  newTicket.addEventListener("click",event=>{
-   event.stopPropagation();
-   onOpenNewTicket();
-  });
-  ticketMeta.append(newTicket);
- }
- ticketHead.append(ticketMeta);
+ const related=SERVICE_TICKETS
+  .filter(ticket=>ticket.plantId===plant.id&&ticket.status==="ongoing");
  const ticketBody=text("div","plant-overview-ops-body plant-overview-ticket-body");
  if(related.length){
   related.forEach(ticket=>{
@@ -329,172 +475,57 @@ function createOpsRail(plant,onOpenTicket,onOpenNewTicket,onOpenSection){
    ticketBody.append(row);
   });
  }else{
-  ticketBody.append(text("p","plant-overview-empty-copy","No service tickets for this plant.","Footnote/Regular"));
+  ticketBody.append(createOpsEmptyState("No ongoing service tickets","plant-overview-ticket-empty",false));
  }
  tickets.append(ticketHead,ticketBody);
+ syncTicketOverflow(tickets,ticketBody);
 
+ setFaultCardSizing(faults,activeFaultCount);
+ setOpsCardWeight(log,1.1);
+ setTicketCardSizing(tickets,related.length);
  rail.append(faults,log,tickets);
  return {
   element:rail,
-  controls:newTicket?[{host:newTicket,radius:18}]:[],
-  cleanups:[()=>logScroll.destroy()]
+  controls:[],
+  cleanups:[]
  };
 }
 
-function pathFor(values,width=900,height=132){
- const min=Math.min(...values);
- const max=Math.max(...values);
- const span=Math.max(.1,max-min);
- const verticalPadding=8;
- const points=values.map((value,index)=>{
-  const x=values.length===1?0:(index/(values.length-1))*width;
-  const y=verticalPadding+(1-(value-min)/span)*(height-verticalPadding*2);
-  return {x,y};
- });
- if(points.length<2)return "";
- let path=`M${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
- for(let index=0;index<points.length-1;index+=1){
-  const previous=points[index-1]||points[index];
-  const current=points[index];
-  const next=points[index+1];
-  const following=points[index+2]||next;
-  const control1={x:current.x+(next.x-previous.x)/6,y:current.y+(next.y-previous.y)/6};
-  const control2={x:next.x-(following.x-current.x)/6,y:next.y-(following.y-current.y)/6};
-  path+=` C${control1.x.toFixed(1)} ${control1.y.toFixed(1)} ${control2.x.toFixed(1)} ${control2.y.toFixed(1)} ${next.x.toFixed(1)} ${next.y.toFixed(1)}`;
- }
- return path;
-}
-
-function seriesFor(deviceId,metric){
- const seed=hash(`${deviceId}:${metric}`);
- const base=[.54,.58,.55,.66,.73,.71,.82,.76,.68,.84,.91,.87,.78,.74,.8,.86,.82,.9];
- const values=base.map((value,index)=>{
-  const jitter=((seed>>(index%16))&7)/100;
-  return metric==="energy"?value*4.2+jitter:value*3.6+jitter;
- });
- return values;
-}
-
-function createPeriodButton({glass,registerPanel,close,toast}){
- const button=text("button","plant-overview-period-button wd-control-state");
- button.type="button";
- button.setAttribute("aria-label","Select statistics period");
- button.setAttribute("aria-haspopup","dialog");
- const icon=createMaskedIcon(assetURL("asset-68.svg"),"plant-overview-period-icon");
- const label=text("span","plant-overview-date-label","Today","14/14 medium");
- button.append(icon,label);
- const now=new Date(2026,9,10,14,32);
- let activeRange=presetRange("Today",now);
- button.addEventListener("click",()=>{
-  createDatePicker({
-   trigger:button,
-   glass,
-   registerPanel,
-   close,
-   range:activeRange,
-   onApply(range){
-    activeRange=range;
-    label.textContent=describeRange(range);
-    toast?.("Period selected · Preview data");
-   }
-  });
- });
- return {element:button,range:()=>activeRange};
-}
-
-function createTrend(deviceId,{glass,registerPanel,close,toast}={}){
- const section=text("section","plant-overview-trend");
- section.setAttribute("aria-label","Energy trend");
- const head=text("div","plant-overview-section-head");
- const title=text("h2","plant-overview-section-title","Energy trend","Subheadline/Emphasized");
- const switchControl=createSegmentedControl({
-  items:[
-   {id:"all",label:"All"},
-   {id:"default",label:"Default"},
-   {id:"battery",label:"Battery"},
-   {id:"frequency",label:"Frequency"}
-  ],
-  value:"all",
-  label:"Energy trend mode",
-  glass,
-  onChange:id=>{
-   const metric=id==="all"?"power":id==="default"?"energy":null;
-   if(metric)applyMetric(metric);
-  }
- });
- const controls=text("div","plant-overview-chart-actions");
- const period=createPeriodButton({glass,registerPanel,close,toast});
- controls.append(switchControl.element,period.element);
- head.append(title,controls);
- const chart=text("div","plant-overview-chart is-line-hidden");
- const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
- svg.setAttribute("viewBox","0 0 900 132");
- svg.setAttribute("preserveAspectRatio","none");
- svg.setAttribute("role","img");
- svg.setAttribute("aria-label","Daily energy trend");
- const titleNode=document.createElementNS("http://www.w3.org/2000/svg","title");
- titleNode.textContent="Daily energy trend for the selected device";
- svg.append(titleNode);
- const grid=document.createElementNS("http://www.w3.org/2000/svg","path");
- grid.setAttribute("class","plant-overview-chart-grid");
- grid.setAttribute("d","M0 18H900M0 66H900M0 114H900");
- svg.append(grid);
- const lines=DEVICE_CHART[deviceId]||DEVICE_CHART.inverter;
- const lineNodes=lines.map((item,index)=>{
-  const path=document.createElementNS("http://www.w3.org/2000/svg","path");
-  path.setAttribute("class",`plant-overview-chart-line is-${item.tone}${index===0?" is-primary":" is-secondary"}`);
-  path.dataset.series=item.id;
-  const values=seriesFor(deviceId+item.id,"power").map(value=>value*(1-index*.035));
-  path.setAttribute("d",pathFor(values));
-  svg.append(path);
-  return path;
- });
- chart.append(svg);
- section.append(head,chart);
- function applyMetric(metric){
-  lineNodes.forEach((line,index)=>{
-   const item=lines[index];
-   const values=seriesFor(deviceId+item.id,metric).map(value=>value*(1-index*.035));
-   line.setAttribute("d",pathFor(values));
-  });
- }
- function updateMetric(metric){
-  switchControl.setValue(metric==="energy"?"default":"all",{notify:false});
-  applyMetric(metric);
- }
- return {
-  element:section,
-  updateMetric,
-  controls:[
-   {host:period.element,radius:18}
-  ],
-  destroy:switchControl.destroy
- };
-}
-
-function createDeviceRail(plant,devices,activeId,onSelect){
+function createDeviceRail(plant,devices,activeId,onSelect,{productMode=false}={}){
  if(devices.length<=1)return null;
  const rail=text("aside","plant-overview-device-rail");
  rail.setAttribute("aria-label","Plant devices");
  rail.append(text("div","plant-overview-rail-label","Devices","Caption2/Emphasized"));
- for(const deviceId of devices){
+ for(const item of devices){
+  const deviceId=productMode?item.type:item;
+  const productId=productMode?item.id:"";
   const meta=DEVICE_META[deviceId];
-  const tone=statusFor(plant).tone;
+  const tone=productMode
+   ? STATUS_VIEW[item.status]?.tone || statusFor(plant).tone
+   : statusFor(plant).tone;
   const button=text("button","plant-overview-device wd-control-state");
   button.type="button";
   button.dataset.device=deviceId;
-  button.setAttribute("aria-pressed",String(deviceId===activeId));
-  button.setAttribute("aria-label",`${meta.name}, ${meta.kind}, ${statusFor(plant).label}`);
-  button.title=`${meta.name} · ${meta.kind}`;
+  if(productId)button.dataset.subsystem=productId;
+  const displayName=productMode?item.name||meta.name:meta.name;
+  button.setAttribute(
+   "aria-pressed",
+   String(productMode?productId===activeId:deviceId===activeId),
+  );
+  button.setAttribute(
+   "aria-label",
+   `${displayName}, ${meta.kind}, ${productMode?STATUS_VIEW[item.status]?.label||item.status||"Unknown":statusFor(plant).label}`,
+  );
+  button.title=`${displayName} · ${meta.kind}`;
   const dot=text("span",`plant-overview-device-dot is-${tone}`);
   dot.setAttribute("aria-hidden","true");
   const copy=text("span","plant-overview-device-copy");
   copy.append(
-   text("span","plant-overview-device-name wd-control-label",meta.name,"Footnote/Medium"),
+   text("span","plant-overview-device-name wd-control-label",displayName,"Footnote/Medium"),
    text("span","plant-overview-device-state",meta.kind,"Caption2/Regular")
   );
   button.append(dot,copy);
-  button.addEventListener("click",()=>onSelect(deviceId));
+  button.addEventListener("click",()=>onSelect(productMode?item:deviceId));
   rail.append(button);
  }
  return rail;
@@ -507,9 +538,153 @@ function createFlow(){
  return {element:section};
 }
 
+function stubDeviceStatistics(plant,deviceId,data){
+ if(deviceId==="heater"){
+  const todaySolar=round(data.solarToday*.08,3);
+  const todayGrid=round(Math.max(0,data.home-data.solar)*.7,3);
+  return {
+   todaySolarKwh:todaySolar,
+   todayGridKwh:todayGrid,
+   totalSolarKwh:round(todaySolar*365+hash(`${plant.id}:heater-solar`)%70,2),
+   totalGridKwh:round(todayGrid*365+hash(`${plant.id}:heater-grid`)%120,2)
+  };
+ }
+ const seed=hash(`${plant.id}:${deviceId}:statistics`);
+ const totalChargeKwh=round(Math.max(4.2,data.homeToday*178+seed%900),2);
+ const totalDischargeKwh=round(totalChargeKwh*(.72+(seed%15)/100),2);
+ const totalChargeTrend=Array.from({length:30},(_,index)=>(
+  round(.35+((seed+index*97)%120)/100,2)
+ ));
+ return {
+  totalChargeKwh,
+  totalDischargeKwh,
+  totalChargeTrend,
+  coalSavedKg:round(totalDischargeKwh*.31,2),
+  carbonDioxideKg:round(totalDischargeKwh*.82,2),
+  treesSaved:round(totalDischargeKwh*.072,1)
+ };
+}
+
+function createLiveOpsRail(liveBundle,onOpenSection,onOpenTicket){
+ const timeZone=liveBundle?.plant?.timezone||"UTC";
+ const rail=text("aside","plant-overview-operations");
+ rail.setAttribute("aria-label","System health and service");
+ const faults=liveBundle?.faults||[];
+ const faultCard=createOpsCard(
+  "faults",
+  "plant-overview-live-faults plant-overview-faults",
+  onOpenSection
+ );
+ const faultHead=text("div","plant-overview-ops-head");
+ faultHead.append(text("span","plant-overview-ops-label",PLANT_SECTIONS.faults.label,"Footnote/Medium"));
+ if(faults.length)faultHead.append(text("span","plant-overview-ops-count",`${faults.length} alerts`,"Caption1/Regular"));
+ const faultBody=text("div","plant-overview-ops-body plant-overview-fault-body");
+ if(faults.length){
+  const viewport=text("div","plant-overview-fault-viewport");
+  const content=text("div","plant-overview-fault-content");
+  for(const fault of faults){
+   const tone=fault.type==="warning"?"orange":"red";
+   content.append(createFaultRow(
+    {...fault,tone},
+    faultId=>onOpenSection?.("faults",faultId)
+   ));
+  }
+  viewport.append(content);
+  faultBody.append(viewport);
+  faultCard.append(faultHead,faultBody);
+  faultCard.classList.toggle("has-error-overflow",faults.length>2);
+ }else{
+  faultCard.classList.add("is-empty");
+  const viewport=text("div","plant-overview-fault-viewport");
+  const content=text("div","plant-overview-fault-content");
+  const row=createOpsEmptyState("No ongoing faults","plant-overview-fault-row");
+  content.append(row);
+  viewport.append(content);
+  faultBody.append(viewport);
+  faultCard.append(faultHead,faultBody);
+ }
+ rail.append(faultCard);
+
+ const logs=liveBundle?.systemLogs?.items||[];
+ const logCard=createOpsCard("logs","plant-overview-live-logs",onOpenSection);
+ const logHead=text("div","plant-overview-ops-head");
+ logHead.append(
+  text("span","plant-overview-ops-label",PLANT_SECTIONS.logs.label,"Footnote/Medium"),
+  text("span","plant-overview-log-live","LIVE","Caption1/Emphasized")
+ );
+ const logBody=text("div","plant-overview-ops-body plant-overview-log-body");
+ const renderLogs=createOverviewLogRenderer(logCard,logBody,timeZone);
+ renderLogs(logs,{animateAll:true});
+ logCard.updateLogs=nextLogs=>renderLogs(nextLogs,{animateAll:false});
+ logCard.append(logHead,logBody);
+ rail.append(logCard);
+
+ const tickets=(liveBundle?.serviceTickets?.items||[])
+  .filter(ticket=>ticket.status==="ongoing");
+ const ticketCard=createOpsCard("tickets","plant-overview-live-tickets",onOpenSection);
+ const ticketHead=text("div","plant-overview-ops-head");
+ ticketHead.append(text("span","plant-overview-ops-label",PLANT_SECTIONS.tickets.label,"Footnote/Medium"));
+ const ticketBody=text("div","plant-overview-ops-body plant-overview-ticket-body");
+ if(tickets.length){
+  for(const ticket of tickets){
+   const row=text("button","plant-overview-ticket wd-control-state");
+   row.type="button";
+   row.setAttribute("aria-label",`Open ${ticket.number}: ${ticket.title}`);
+   row.addEventListener("click",event=>{
+    event.stopPropagation();
+    onOpenTicket?.(ticket);
+   });
+   row.append(
+    text("span","plant-overview-ticket-number",ticket.number,"Caption1/Regular"),
+    text("span","plant-overview-ticket-title",ticket.title,"Footnote/Medium"),
+    text("span",`plant-overview-ticket-state is-${ticket.status}`,ticket.status==="ongoing"?"ONGOING":"CLOSED","Caption1/Emphasized")
+   );
+   ticketBody.append(row);
+  }
+ }else{
+  ticketBody.append(createOpsEmptyState("No ongoing service tickets","plant-overview-ticket-empty",false));
+ }
+ ticketCard.append(ticketHead,ticketBody);
+ syncTicketOverflow(ticketCard,ticketBody);
+ setFaultCardSizing(faultCard,faults.length);
+ setOpsCardWeight(logCard,1.1);
+ setTicketCardSizing(ticketCard,tickets.length);
+ rail.append(ticketCard);
+ return rail;
+}
+
 const STATISTICS_TODAY=new Date(2026,10,9);
 const MONTH_NAMES=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const MONTH_SHORT=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+function calendarDateInTimeZone(value,timeZone){
+ const date=value instanceof Date?new Date(value):new Date(value);
+ if(Number.isNaN(date.getTime()))return new Date(STATISTICS_TODAY);
+ if(!timeZone)return new Date(date.getFullYear(),date.getMonth(),date.getDate());
+ try{
+  const parts=Object.fromEntries(
+   new Intl.DateTimeFormat("en-US",{
+    timeZone,
+    year:"numeric",
+    month:"2-digit",
+    day:"2-digit"
+   }).formatToParts(date)
+    .filter(part=>part.type!=="literal")
+    .map(part=>[part.type,Number(part.value)])
+  );
+  return new Date(parts.year,parts.month-1,parts.day);
+ }catch{
+  return calendarDateInTimeZone(date,"UTC");
+ }
+}
+
+function statisticsToday(liveBundle){
+ if(!liveBundle)return new Date(STATISTICS_TODAY);
+ return calendarDateInTimeZone(
+  liveBundle.runtime?.now||Date.now(),
+  liveBundle.info?.timezone||liveBundle.runtime?.timezone||liveBundle.plant?.timezone||"UTC"
+ );
+}
 
 function sameStatisticsDay(a,b){
  return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();
@@ -605,7 +780,7 @@ function historySnapshot(base,period,kind,{dailyYear=false}={}){
   series:[
    {
     id:"home",
-    title:"Home use",
+    title:"Home Usage",
     points:points.map(point=>({
      ...point,
      value:point.value.homeToday,
@@ -614,7 +789,7 @@ function historySnapshot(base,period,kind,{dailyYear=false}={}){
    },
    {
     id:"solar",
-    title:"Solar energy",
+    title:"Solar Energy",
     points:points.map(point=>({
      ...point,
      value:point.value.solarToday,
@@ -632,8 +807,136 @@ function historySnapshot(base,period,kind,{dailyYear=false}={}){
    },
    {
     id:"grid",
-    title:"Grid exchange",
+    title:"Grid Usage",
     signed:true,
+    inputPoints:points.map(point=>({
+     ...point,
+     value:point.value.importedToday,
+     detail:`${point.value.importedToday.toFixed(1)} kWh purchased`
+    })),
+    outputPoints:points.map(point=>({
+     ...point,
+     value:point.value.exportedToday,
+     detail:`${point.value.exportedToday.toFixed(1)} kWh injected`
+    })),
+    points:points.map(point=>({
+     ...point,
+     value:round(point.value.importedToday-point.value.exportedToday,1),
+     detail:`${point.value.importedToday.toFixed(1)} kWh from grid\n${point.value.exportedToday.toFixed(1)} kWh to grid`
+    }))
+   }
+  ]
+ };
+}
+
+function liveStatisticsDayData(bundle){
+ const day=bundle?.inverterDailyStatistics||{};
+ const total=bundle?.inverterTotalStatistics||{};
+ const inverter=bundle?.devices?.find(device=>device.type==="inverter");
+ const sourceComposition=liveSourceComposition(day);
+ return {
+  solarToday:Number(day.solarGenerationKwh)||0,
+  homeToday:Number(day.loadConsumptionKwh)||0,
+  gridToday:(Number(day.injectedKwhToGrid)||0)-(Number(day.purchasedKwhFromGrid)||0),
+  importedToday:Number(day.purchasedKwhFromGrid)||0,
+  exportedToday:Number(day.injectedKwhToGrid)||0,
+  chargedToday:Number(day.bmsChargeKwh)||0,
+  dischargedToday:Number(day.bmsDischargeKwh)||0,
+  savings:Number(day.totalCost)||0,
+  totalSavings:Number(total.totalCost)||0,
+  selfPowered:sourceComposition.selfPowered,
+  hasSourceBreakdown:sourceComposition.hasSourceBreakdown,
+  solarToHomeToday:sourceComposition.solarToHome,
+  batteryToHomeToday:sourceComposition.batteryToHome,
+  gridToHomeToday:sourceComposition.gridToHome,
+  solar:(Number(day.pvActivePower)||0)/1000,
+  batteryRate:0,
+  home:(Number(day.loadActivePower)||0)/1000,
+  grid:(Number(day.gridActivePower)||0)/1000,
+  soc:Number(inverter?.soc)||0,
+  temperature:0,
+  targetTemp:0
+ };
+}
+
+function liveSourceComposition(statistics={}){
+ const fields=["solarToHomeKwh","batToHomeKwh","gridToHomeKwh"];
+ const hasSourceBreakdown=fields.every(key=>statistics?.[key]!==null&&statistics?.[key]!==undefined);
+ const solarToHome=Number(statistics?.solarToHomeKwh)||0;
+ const batteryToHome=Number(statistics?.batToHomeKwh)||0;
+ const gridToHome=Number(statistics?.gridToHomeKwh)||0;
+ const totalToHome=solarToHome+batteryToHome+gridToHome;
+ return {
+  hasSourceBreakdown,
+  solarToHome,
+  batteryToHome,
+  gridToHome,
+  selfPowered:totalToHome>0?Math.round(((solarToHome+batteryToHome)/totalToHome)*100):0
+ };
+}
+
+function liveHistoryRecord(record={}){
+ const imported=Number(record.purchasedKwhFromGrid)||0;
+ const exported=Number(record.injectedKwhToGrid)||0;
+ return {
+  homeToday:Number(record.loadConsumptionKwh)||0,
+  solarToday:Number(record.solarGenerationKwh)||0,
+  dischargedToday:Number(record.bmsDischargeKwh)||0,
+  chargedToday:Number(record.bmsChargeKwh)||0,
+  importedToday:imported,
+  exportedToday:exported
+ };
+}
+
+function liveHistorySnapshot(records,kind){
+ const points=(Array.isArray(records)?records:[]).map(record=>{
+  const parts=String(record.period||"").split("/").map(Number);
+  const date=kind==="year"
+   ?new Date(parts[0]||2000,(parts[1]||1)-1,1)
+   :new Date(parts[0]||2000,(parts[1]||1)-1,parts[2]||1);
+  return {
+   label:kind==="year"?MONTH_SHORT[date.getMonth()]:String(date.getDate()),
+   fullLabel:kind==="year"
+    ?`${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`
+    :`${MONTH_NAMES[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`,
+   value:liveHistoryRecord(record),
+   weekend:kind==="month"&&(date.getDay()===0||date.getDay()===6)
+  };
+ });
+ return {
+  rangeLabel:points[0]?.fullLabel&&points.at(-1)?.fullLabel
+   ?`${points[0].fullLabel} – ${points.at(-1).fullLabel}`
+   :"",
+  series:[
+   {
+    id:"home",
+    title:"Home Usage",
+    points:points.map(point=>({...point,value:point.value.homeToday,detail:`${point.value.homeToday.toFixed(1)} kWh`}))
+   },
+   {
+    id:"solar",
+    title:"Solar Energy",
+    points:points.map(point=>({...point,value:point.value.solarToday,detail:`${point.value.solarToday.toFixed(1)} kWh`}))
+   },
+   {
+    id:"storage",
+    title:"From iStorage",
+    points:points.map(point=>({...point,value:point.value.dischargedToday,detail:`${point.value.dischargedToday.toFixed(1)} kWh`}))
+   },
+   {
+    id:"grid",
+    title:"Grid Usage",
+    signed:true,
+    inputPoints:points.map(point=>({
+     ...point,
+     value:point.value.importedToday,
+     detail:`${point.value.importedToday.toFixed(1)} kWh purchased`
+    })),
+    outputPoints:points.map(point=>({
+     ...point,
+     value:point.value.exportedToday,
+     detail:`${point.value.exportedToday.toFixed(1)} kWh injected`
+    })),
     points:points.map(point=>({
      ...point,
      value:round(point.value.importedToday-point.value.exportedToday,1),
@@ -666,14 +969,16 @@ function createDayStatisticsView(data){
  return {element:view,replaceData(nextData){view.replaceChildren(createDayStatisticsView(nextData).element.firstElementChild)}};
 }
 
-function createHistoryStatisticsView(base,kind){
+function createHistoryStatisticsView(base,kind,liveRecords=null){
  const view=text("div",`plant-overview-statistics-view plant-overview-history-view is-${kind}`);
  view.dataset.periodView=kind;
+  let records=liveRecords;
+  let latestPeriod={mode:kind,date:new Date(STATISTICS_TODAY)};
  const grid=text("div","plant-overview-history-grid");
  const chartBySeries={};
  for(const id of ["home","solar","storage","grid"]){
   const group=text("div",`plant-overview-history-group is-${id}`);
-  const title=text("h3","plant-overview-day-title",id==="home"?"Home use":id==="solar"?"Solar energy":id==="storage"?"From iStorage":"Grid exchange","14/14 medium");
+   const title=text("h3","plant-overview-day-title",id==="home"?"Home Usage":id==="solar"?"Solar Energy":id==="storage"?"From iStorage":"Grid Usage","14/14 medium");
   const chart=createHistoryChart(kind,title.textContent);
   chartBySeries[id]=chart;
   group.append(title,chart.element);
@@ -683,9 +988,14 @@ function createHistoryStatisticsView(base,kind){
  combined.element.hidden=true;
  view.append(grid,combined.element);
  const update=period=>{
-  const snapshot=historySnapshot(base,period,kind);
+  latestPeriod=period;
+  const snapshot=Array.isArray(records)
+   ?liveHistorySnapshot(records,kind)
+   :historySnapshot(base,period,kind);
   for(const series of snapshot.series)chartBySeries[series.id].update({...snapshot,...series});
-  combined.update(kind==="year"?historySnapshot(base,period,kind,{dailyYear:true}):snapshot);
+  combined.update(Array.isArray(records)
+   ?snapshot
+   :kind==="year"?historySnapshot(base,period,kind,{dailyYear:true}):snapshot);
   view.dataset.range=snapshot.rangeLabel;
  };
  const setLayout=layout=>{
@@ -694,23 +1004,49 @@ function createHistoryStatisticsView(base,kind){
   grid.hidden=combinedLayout;
   combined.element.hidden=!combinedLayout;
  };
- return {element:view,update,setLayout};
+ return {
+  element:view,
+  update,
+  setLayout,
+  setRecords(nextRecords){
+   records=Array.isArray(nextRecords)?nextRecords:null;
+   update(latestPeriod);
+  }
+ };
 }
 
-function createTotalStatisticsView(base){
+function createTotalStatisticsView(base,totalData=null){
  const view=text("div","plant-overview-statistics-view plant-overview-total-view");
  view.dataset.periodView="total";
- const cumulative={
-  ...base,
-  solarToday:round(base.solarToday*365,1),
-  homeToday:round(base.homeToday*365,1),
-  gridToday:round(base.gridToday*365,1),
-  importedToday:round(base.importedToday*365,1),
-  exportedToday:round(base.exportedToday*365,1),
-  chargedToday:round(base.chargedToday*365,1),
-  dischargedToday:round(base.dischargedToday*365,1),
-  savings:round(base.savings*365,2)
- };
+ const totalComposition=totalData?liveSourceComposition(totalData):null;
+ const cumulative=totalData
+  ?{
+    ...base,
+    solarToday:Number(totalData.solarGenerationKwh)||0,
+    homeToday:Number(totalData.loadConsumptionKwh)||0,
+    gridToday:(Number(totalData.injectedKwhToGrid)||0)-(Number(totalData.purchasedKwhFromGrid)||0),
+    importedToday:Number(totalData.purchasedKwhFromGrid)||0,
+    exportedToday:Number(totalData.injectedKwhToGrid)||0,
+    chargedToday:Number(totalData.bmsChargeKwh)||0,
+    dischargedToday:Number(totalData.bmsDischargeKwh)||0,
+    savings:Number(totalData.totalCost)||0,
+    selfPowered:totalComposition.selfPowered,
+    hasSourceBreakdown:totalComposition.hasSourceBreakdown,
+    solarToHomeToday:totalComposition.solarToHome,
+    batteryToHomeToday:totalComposition.batteryToHome,
+    gridToHomeToday:totalComposition.gridToHome
+   }
+  :{
+    ...base,
+    solarToday:round(base.solarToday*365,1),
+    homeToday:round(base.homeToday*365,1),
+    gridToday:round(base.gridToday*365,1),
+    importedToday:round(base.importedToday*365,1),
+    exportedToday:round(base.exportedToday*365,1),
+    chargedToday:round(base.chargedToday*365,1),
+    dischargedToday:round(base.dischargedToday*365,1),
+    savings:round(base.savings*365,2)
+   };
  const metrics=text("section","plant-overview-total-metrics");
  metrics.setAttribute("aria-label","Total energy summary");
  const metricItems=[
@@ -720,7 +1056,7 @@ function createTotalStatisticsView(base){
   ["To iStorage",cumulative.chargedToday,"kWh"],
   ["Solar energy",cumulative.solarToday,"kWh"],
   ["Home use",cumulative.homeToday,"kWh"],
-  ["Self-powered",base.selfPowered,"%"],
+  ["Self-powered",cumulative.selfPowered,"%"],
   ["Savings",cumulative.savings,"kr"]
  ];
  const metricGrid=text("div","plant-overview-total-metric-grid");
@@ -776,18 +1112,52 @@ function animateChartSet(charts){
  return charts.flatMap((chart,groupIndex)=>animateChartMarks(chart,{groupIndex}));
 }
 
-function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
+function createInverterStatistics(
+ initialData,
+ {
+  glass,
+  registerPanel,
+  close,
+  toggle,
+  liveBundle: initialLiveBundle=null,
+  onLivePeriodChange=null,
+  today=STATISTICS_TODAY
+ }={}
+){
+ let data=initialData;
+ let liveBundle=initialLiveBundle;
+ const currentToday=()=>{
+  const value=typeof today==="function"?today():today;
+  return value instanceof Date?new Date(value.getTime()):new Date(STATISTICS_TODAY);
+ };
  const section=text("section","plant-overview-stats plant-overview-day-statistics");
  const head=text("div","plant-overview-stats-head");
  const title=text("h2","plant-overview-stats-title","Statistics","Subheadline/Emphasized");
  const actions=text("div","plant-overview-stats-actions");
+ const historyRefreshState=text(
+  "button",
+  "plant-overview-statistics-refresh-state wd-control-state",
+  "Update failed · Retry",
+  "Caption2/Emphasized"
+ );
+ historyRefreshState.type="button";
+ historyRefreshState.hidden=true;
+ historyRefreshState.setAttribute("aria-live","polite");
  let layoutControl=null;
  let historyLayout="separate";
- const periodState={mode:"day",date:new Date(STATISTICS_TODAY)};
+ const periodState={mode:"day",date:currentToday()};
  const dayView=createDayStatisticsView(data);
- const monthView=createHistoryStatisticsView(data,"month");
- const yearView=createHistoryStatisticsView(data,"year");
- const totalView=createTotalStatisticsView(data);
+ const monthView=createHistoryStatisticsView(
+  data,
+  "month",
+  liveBundle?.inverterMonthStatistics||null
+ );
+ const yearView=createHistoryStatisticsView(
+  data,
+  "year",
+  liveBundle?.inverterYearStatistics||null
+ );
+ const totalView=createTotalStatisticsView(data,liveBundle?.inverterTotalStatistics||null);
  const views=text("div","plant-overview-statistics-views");
  views.append(dayView.element,monthView.element,yearView.element,totalView.element);
 
@@ -796,6 +1166,13 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
  let viewAnimation=null;
  let chartAnimations=[];
  let initial=true;
+ let liveRequest=0;
+ let statisticsRevision=JSON.stringify([
+  data,
+  liveBundle?.inverterMonthStatistics||null,
+  liveBundle?.inverterYearStatistics||null,
+  liveBundle?.inverterTotalStatistics||null
+ ]);
 
  function removeLocalSurfaces(){
   if(!glass)return;
@@ -835,6 +1212,26 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
   section.dataset.statisticsLayout=historyLayout;
   syncReadoutSurfaces();
   if(animate&&!initial)requestAnimationFrame(animateActiveView);
+  if(!initial&&liveBundle&&onLivePeriodChange&&periodState.mode==="year"){
+   void refreshLivePeriod("year",new Date(periodState.date));
+  }
+ }
+
+ async function refreshLivePeriod(mode,date){
+  if(!liveBundle||!onLivePeriodChange)return;
+  const request=++liveRequest;
+  try{
+   const result=await onLivePeriodChange({mode,date:new Date(date),layout:historyLayout});
+   if(request!==liveRequest)return;
+   if(mode==="day"&&result)dayView.replaceData(result);
+   else if(mode==="month"&&Array.isArray(result))monthView.setRecords(result);
+   else if(mode==="year"&&Array.isArray(result))yearView.setRecords(result);
+   historyRefreshState.hidden=true;
+  }catch{
+   if(request!==liveRequest)return;
+   // Keep the last successful chart visible while clearly marking it as stale.
+   historyRefreshState.hidden=false;
+  }
  }
 
  function ensureLayoutControl(){
@@ -857,9 +1254,12 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
  }
 
  function applyPeriod(period,{animate=true}={}){
+  const wasInitial=initial;
   periodState.mode=period.mode;
   periodState.date=new Date(period.date.getFullYear(),period.date.getMonth(),period.date.getDate());
-  if(period.mode==="day")dayView.replaceData(statisticsDayData(data,periodState.date));
+  if(period.mode==="day"){
+   dayView.replaceData(liveBundle?data:statisticsDayData(data,periodState.date));
+  }
   else if(period.mode==="month")monthView.update(periodState);
   else if(period.mode==="year")yearView.update(periodState);
   section.dataset.periodMode=period.mode;
@@ -867,12 +1267,16 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
   if(isHistory)ensureLayoutControl();
   if(layoutControl)layoutControl.element.hidden=!isHistory;
   applyHistoryLayout({animate:false});
-  const label=statisticsPeriodLabel(periodState);
+  const label=statisticsPeriodLabel(periodState,{today:currentToday()});
   section.setAttribute("aria-label",`Inverter statistics, ${label.toLowerCase()==="total"?"all time":label}`);
   for(const view of views.children)view.hidden=view.dataset.periodView!==period.mode;
   syncReadoutSurfaces();
   if(animate&&!initial)requestAnimationFrame(animateActiveView);
   initial=false;
+  historyRefreshState.hidden=true;
+  if(!wasInitial&&(period.mode==="day"||period.mode==="month"||period.mode==="year")&&liveBundle){
+   void refreshLivePeriod(period.mode,new Date(periodState.date));
+  }
  }
 
  const period=createStatisticsPeriodControl({
@@ -881,9 +1285,14 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
   close,
   toggle,
   state:periodState,
+  today:currentToday,
+  maxDate:currentToday,
   onChange:nextPeriod=>applyPeriod(nextPeriod)
  });
- actions.append(period.element);
+ historyRefreshState.addEventListener("click",()=>{
+  void refreshLivePeriod(periodState.mode,new Date(periodState.date));
+ });
+ actions.append(historyRefreshState,period.element);
  head.append(title,actions);
  monthView.update({mode:"month",date:new Date(periodState.date)});
  yearView.update({mode:"year",date:new Date(periodState.date)});
@@ -897,6 +1306,23 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
    mounted=true;
    syncReadoutSurfaces();
   },
+  refresh(nextData,nextBundle){
+   const nextRevision=JSON.stringify([
+    nextData,
+    nextBundle?.inverterMonthStatistics||null,
+    nextBundle?.inverterYearStatistics||null,
+    nextBundle?.inverterTotalStatistics||null
+   ]);
+   if(nextRevision===statisticsRevision)return false;
+   data=nextData;
+   liveBundle=nextBundle;
+   statisticsRevision=nextRevision;
+   dayView.replaceData(liveBundle?data:statisticsDayData(data,periodState.date));
+   monthView.setRecords(liveBundle?.inverterMonthStatistics||null);
+   yearView.setRecords(liveBundle?.inverterYearStatistics||null);
+   syncReadoutSurfaces();
+   return true;
+  },
   destroy(){
    layoutControl?.destroy();
    removeLocalSurfaces();
@@ -904,65 +1330,59 @@ function createInverterStatistics(data,{glass,registerPanel,close,toggle}={}){
  };
 }
 
-function createStats(plant,deviceId,data){
- const stats=text("div","plant-overview-stats plant-overview-device-stats");
- const items=deviceId==="bms"
-  ? [
-    ["State of charge",`${data.soc}%`],
-    ["Battery power",`${signedPower(data.batteryRate)} kW`],
-    ["Cell temperature",`${data.temperature}°C`],
-    ["Self-powered",`${data.selfPowered}%`],
-    ["Savings",`kr ${data.savings.toFixed(2)}`]
-   ]
-  : deviceId==="heater"
-   ? [
-     ["Heating power",`${Math.max(0,data.home-data.solar).toFixed(1)} kW`],
-     ["Target",`${data.targetTemp}°C`],
-     ["Runtime",`${5+(hash(plant.id)%5)}h ${18+(hash(deviceId)%39)}m`],
-     ["Energy used",`${data.homeToday.toFixed(1)} kWh`],
-     ["Savings",`kr ${data.savings.toFixed(2)}`]
-    ]
-   : [
-     ["Solar today",`${data.solarToday.toFixed(1)} kWh`],
-     ["Home use",`${data.homeToday.toFixed(1)} kWh`],
-     ["Self-powered",`${data.selfPowered}%`],
-     ["Grid balance",`${data.gridToday.toFixed(1)} kWh`],
-     ["Savings",`kr ${data.savings.toFixed(2)}`]
-    ];
- for(const [label,value] of items){
-  const item=text("div","plant-overview-stat");
-  item.append(text("span","plant-overview-stat-label",label,"Caption1/Emphasized"));
-  item.append(text("strong","plant-overview-stat-value",value,"Title3/Emphasized"));
-  stats.append(item);
- }
- return stats;
-}
-
 function createContext(plant){
- const state=statusFor(plant);
  const context=siteContextFor(plant);
+ const health=HEALTH_META[healthOf(plant)]||HEALTH_META.attention;
+ const connection=connectionOf(plant);
+ const connectionMeta=CONNECTION_META[connection]||CONNECTION_META.offline;
  const strip=text("div","plant-overview-context");
  strip.setAttribute("aria-label","Plant context");
  const operational=text("div","plant-overview-context-group is-operational");
  operational.setAttribute("aria-label","System status");
  const environment=text("div","plant-overview-context-group is-environment");
  environment.setAttribute("aria-label","Site environment");
- const add=(file,tone,label,value)=>{
+ const add=(icon,label,value,target,className="")=>{
   const item=text("div","plant-overview-context-item");
+  if(className)item.classList.add(...className.split(/\s+/).filter(Boolean));
   item.setAttribute("aria-label",`${label}: ${value}`);
   item.title=`${label}: ${value}`;
-  item.append(contextIcon(file,tone),text("span","plant-overview-context-value",value,"Footnote/Medium"));
+  item.append(icon,text("span","plant-overview-context-value",value,"Footnote/Medium"));
   (label==="Running status"||label==="Communications"?operational:environment).append(item);
+  return item;
  };
- add("status-check.svg",state.tone,"Running status",`Plant ${state.label.toLowerCase()}`);
  add(
-  "signal.svg",
-  context.communications==="Online"?"green":context.communications==="Unbound"?"neutral":"orange",
-  "Communications",
-  `Comms ${context.communications.toLowerCase()}`
+  healthContextIcon(plant,health),
+  "Running status",
+  health.label,
+  operational,
+  `plants-health plants-health--${health.tone}`
  );
- add("cloud-sun.svg","neutral","Weather",context.weather);
- add("location.svg","neutral","Location",`${context.location} · ${context.localTime}`);
+ add(
+  createConnectionGlyph(connection,{
+   size:16,
+   className:`plants-connection-glyph plants-connection-glyph--${connection} plant-overview-context-connection-glyph`
+  }),
+  "Communications",
+  connectionMeta.label,
+  operational,
+  "plant-overview-context-item--connection"
+ );
+ add(
+  contextIcon("cloud-sun.svg"),
+  "Weather",
+  context.weather,
+  environment,
+  "plant-overview-context-item--weather"
+ );
+ const locationItem=add(
+  contextIcon("location-solid.svg"),
+  "Location",
+  `${context.location} · ${context.localTime}`,
+  environment,
+  "plant-overview-context-item--location"
+ );
+ locationItem.dataset.contextLocation=context.location;
+ locationItem.dataset.contextTimeZone=context.timezone;
  strip.append(operational,environment);
  return strip;
 }
@@ -970,6 +1390,13 @@ function createContext(plant){
 export function createPlantOverview({
  plant,
  requestedDevice,
+ requestedSubsystemId=null,
+ liveBundle: initialLiveBundle=null,
+ onLivePeriodChange=null,
+ onDeviceStatisticsRequest=null,
+ onTrendRequest=null,
+ onSystemLogRefresh=null,
+ trendGateway=null,
  onDeviceChange,
  onOpenTicket,
  onOpenNewTicket,
@@ -980,12 +1407,106 @@ export function createPlantOverview({
  toggle,
  toast
 }){
+ let liveBundle=initialLiveBundle;
  const devices=devicesFor(plant);
- let activeId=devices.includes(requestedDevice)?requestedDevice:devices[0];
+ const initialLiveProducts=liveProductsFor(liveBundle);
+ const initialLiveProduct=initialLiveProducts.find(device =>
+  device.id===requestedSubsystemId
+ ) || initialLiveProducts.find(device =>
+  device.type===requestedDevice
+ ) || null;
+ let activeProductId=initialLiveProduct?.id||null;
+ let activeId=initialLiveProduct?.type||(
+  devices.includes(requestedDevice)?requestedDevice:devices[0]
+ );
  const root=text("div","plant-overview");
  root.dataset.activeDevice=activeId;
+ root.dataset.activeSubsystem=activeProductId||"";
  const mountedSurfaces=[];
  const mountedCleanups=[];
+ let liveContext=null;
+ let liveStatistics=null;
+ let liveLogCard=null;
+ let contextClockTimer=0;
+ let systemLogPollTimer=0;
+ let systemLogPollGeneration=0;
+ let systemLogPollInFlight=false;
+ const contextClockLifecycle=new AbortController();
+
+ function syncLiveContextClock(){
+  if(!liveBundle||!liveContext)return;
+  const item=liveContext.querySelector(".plant-overview-context-item--location");
+  const value=item?.querySelector(".plant-overview-context-value");
+  if(!item||!value)return;
+  const location=item.dataset.contextLocation||liveBundle.plant.locationLabel||"Location unavailable";
+  const timeZone=item.dataset.contextTimeZone||
+   timeZoneForPlant(liveBundle.plant,{location});
+  const localTime=formatClockTime(new Date(),{seconds:false,timeZone});
+  const label=`${location} · ${localTime}`;
+  if(value.textContent!==label)value.textContent=label;
+  item.title=`Location: ${label}`;
+  item.setAttribute("aria-label",`Location: ${label}`);
+ }
+
+ function scheduleLiveContextClock(){
+  clearTimeout(contextClockTimer);
+  if(!liveBundle)return;
+  const delay=60_000-(Date.now()%60_000)+32;
+  contextClockTimer=setTimeout(()=>{
+   syncLiveContextClock();
+   scheduleLiveContextClock();
+  },delay);
+ }
+
+ function systemLogSignature(items=[]){
+  return (Array.isArray(items)?items:[])
+   .map(item=>`${item.id||item.logId||""}:${item.createdAt||""}:${item.message||""}`)
+   .join("|");
+ }
+
+ function scheduleSystemLogPoll(delay=8_000){
+  clearTimeout(systemLogPollTimer);
+  if(!liveBundle||!onSystemLogRefresh)return;
+  systemLogPollTimer=setTimeout(()=>{
+   if(document.visibilityState!=="visible"){
+    scheduleSystemLogPoll();
+    return;
+   }
+   void refreshSystemLogs();
+  },delay);
+ }
+
+ async function refreshSystemLogs(){
+  if(!liveBundle||!onSystemLogRefresh||systemLogPollInFlight)return;
+  systemLogPollInFlight=true;
+  const generation=++systemLogPollGeneration;
+  try{
+   const page=await onSystemLogRefresh();
+   if(
+    generation!==systemLogPollGeneration||
+    !liveBundle||
+    !liveLogCard?.isConnected||
+    !page
+   )return;
+   const previousItems=liveBundle.systemLogs?.items||[];
+   const nextItems=Array.isArray(page.items)?page.items:[];
+   if(systemLogSignature(previousItems)===systemLogSignature(nextItems))return;
+   liveBundle={...liveBundle,systemLogs:page};
+   liveLogCard.updateLogs?.(nextItems);
+  }catch{
+   // Realtime system logs are opportunistic; keep the last successful view.
+  }finally{
+   systemLogPollInFlight=false;
+   if(generation===systemLogPollGeneration)scheduleSystemLogPoll();
+  }
+ }
+
+ document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState!=="visible")return;
+  syncLiveContextClock();
+  scheduleLiveContextClock();
+  scheduleSystemLogPoll(0);
+ },{signal:contextClockLifecycle.signal});
 
  function clearGlassSurfaces(){
   while(mountedCleanups.length)mountedCleanups.pop()();
@@ -1002,19 +1523,131 @@ export function createPlantOverview({
 
  function render(){
   clearGlassSurfaces();
+  if(liveBundle){
+   const liveProducts=liveProductsFor(liveBundle);
+   if(!liveProducts.some(product => product.id===activeProductId)){
+    activeProductId=liveProducts.find(product => product.type===activeId)?.id ||
+     liveProducts[0]?.id ||
+     null;
+   }
+   const activeProduct=liveProducts.find(product => product.id===activeProductId) || null;
+   if(activeProduct)activeId=activeProduct.type;
+   root.dataset.activeDevice=activeId;
+   root.dataset.activeSubsystem=activeProductId||"";
+   const rail=createDeviceRail(
+    liveBundle.plant,
+    liveProducts,
+    activeProductId,
+    selectDeviceProduct,
+    {productMode:true},
+   );
+   const context=createContext(liveBundle.plant);
+   const flow=createFlow();
+   const trend=createEnergyTrend({
+    deviceType:activeId,
+    initialSubSysId:activeProductId,
+    live:true,
+    loadLive:onTrendRequest,
+    gateway:trendGateway,
+    now:new Date(liveBundle.runtime?.now||Date.now()),
+    timezone:liveBundle.info?.timezone||liveBundle.runtime?.timezone||undefined,
+    glass,
+    registerPanel,
+    close,
+    toggle,
+    toast
+   });
+   const ops=createLiveOpsRail(
+    liveBundle,
+    (section,faultId)=>onOpenSection?.(
+     section,
+     activeId,
+     activeProductId,
+     null,
+     faultId||null
+    ),
+    ticket=>onOpenSection?.(
+     "tickets",
+     activeId,
+     activeProductId,
+     ticket?.id||null,
+     null
+    )
+   );
+   liveLogCard=ops.querySelector(".plant-overview-live-logs");
+   const statistics=activeId==="inverter"
+    ?createInverterStatistics(liveStatisticsDayData(liveBundle),{
+      glass,
+      registerPanel,
+      close,
+      toggle,
+      liveBundle,
+      onLivePeriodChange,
+      today:()=>statisticsToday(liveBundle)
+     })
+    :createDeviceStatistics({
+      deviceType:activeId,
+      subSysId:activeProductId,
+      load:onDeviceStatisticsRequest
+     });
+   liveContext=context;
+   liveStatistics=statistics;
+   const canvas=text("div","plant-overview-canvas");
+   canvas.classList.toggle("is-single-device",liveProducts.length<=1);
+   canvas.classList.toggle("has-daily-statistics",activeId==="inverter");
+   canvas.classList.toggle("has-device-statistics",activeId!=="inverter");
+   if(rail)canvas.append(rail);
+   canvas.append(context,flow.element,ops,trend.element,statistics.element);
+   for(const card of ops.children){
+    if(card._liveCleanup)mountedCleanups.push(card._liveCleanup);
+   }
+   if(statistics.destroy)mountedCleanups.push(statistics.destroy);
+   mountedCleanups.push(trend.destroy);
+   if(activeId==="inverter")statistics.element.classList.add("is-statistics-optimized");
+   root.replaceChildren(canvas);
+   mountGlassSurfaces(trend.controls);
+   statistics.mountSurfaces?.();
+   prepareAnimation();
+   syncLiveContextClock();
+   scheduleLiveContextClock();
+   scheduleSystemLogPoll();
+   return;
+  }
+  liveLogCard=null;
+  clearTimeout(systemLogPollTimer);
   const data=overviewData(plant,activeId);
   const rail=createDeviceRail(plant,devices,activeId,selectDevice);
   const flow=createFlow();
-  const trend=createTrend(activeId,{glass,registerPanel,close,toast});
-  const ops=createOpsRail(plant,onOpenTicket,onOpenNewTicket,section=>onOpenSection?.(section,activeId));
+  const trend=createEnergyTrend({
+   deviceType:activeId,
+   live:false,
+   now:new Date(2026,9,10,14,32),
+   timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC",
+   glass,
+   registerPanel,
+   close,
+   toggle,
+   toast
+  });
+  const ops=createOpsRail(
+   plant,
+   ticket=>onOpenSection?.("tickets",activeId,null,ticket?.id||null),
+   onOpenNewTicket,
+   (section,faultId)=>onOpenSection?.(section,activeId,null,null,faultId||null)
+  );
   const context=createContext(plant);
   const isInverter=activeId==="inverter";
   const stats=isInverter
    ?createInverterStatistics(data,{glass,registerPanel,close,toggle})
-   :{element:createStats(plant,activeId,data),controls:[]};
+   :createDeviceStatistics({
+     deviceType:activeId,
+     subSysId:`stub:${plant.id}:${activeId}`,
+     initialData:stubDeviceStatistics(plant,activeId,data)
+    });
   const canvas=text("div","plant-overview-canvas");
   canvas.classList.toggle("is-single-device",devices.length<=1);
   canvas.classList.toggle("has-daily-statistics",isInverter);
+  canvas.classList.toggle("has-device-statistics",!isInverter);
   if(rail)canvas.append(rail);
   canvas.append(context,flow.element,ops.element,trend.element,stats.element);
   root.replaceChildren(canvas);
@@ -1035,7 +1668,17 @@ export function createPlantOverview({
   if(deviceId===activeId)return;
   activeId=deviceId;
   root.dataset.activeDevice=deviceId;
-  onDeviceChange?.(deviceId);
+  onDeviceChange?.(deviceId,null);
+  render();
+ }
+
+ function selectDeviceProduct(product){
+  if(!product?.id||product.id===activeProductId)return;
+  activeProductId=product.id;
+  activeId=product.type;
+  root.dataset.activeDevice=activeId;
+  root.dataset.activeSubsystem=activeProductId;
+  onDeviceChange?.(activeId,activeProductId);
   render();
  }
 
@@ -1080,7 +1723,59 @@ export function createPlantOverview({
  }
 
  render();
- return {element:root,destroy:clearGlassSurfaces};
+ return {
+  element:root,
+  refreshLiveBundle(nextBundle){
+   const previous=liveBundle;
+   const previousLogSignature=systemLogSignature(previous?.systemLogs?.items||[]);
+   const previousProducts=liveProductsFor(previous);
+   const nextProducts=liveProductsFor(nextBundle);
+   const structureChanged=!previous ||
+    previous.plant.id!==nextBundle.plant.id ||
+    previous.plant.name!==nextBundle.plant.name ||
+    previousProducts.map(product=>product.id).join("|")!==
+      nextProducts.map(product=>product.id).join("|") ||
+    !nextProducts.some(product=>product.id===activeProductId);
+   liveBundle=nextBundle;
+   if(structureChanged){
+    if(!nextProducts.some(product=>product.id===activeProductId)){
+     const nextProduct=nextProducts.find(product=>product.type===activeId)||
+      nextProducts[0]||
+      null;
+     activeProductId=nextProduct?.id||null;
+     activeId=nextProduct?.type||devicesFor(nextBundle.plant)[0];
+    }
+    root.dataset.activeDevice=activeId;
+    root.dataset.activeSubsystem=activeProductId||"";
+    render();
+    return;
+   }
+   if(liveContext){
+    const nextContext=createContext(nextBundle.plant);
+    liveContext.replaceWith(nextContext);
+    liveContext=nextContext;
+    syncLiveContextClock();
+    scheduleLiveContextClock();
+   }
+   if(activeId==="inverter"){
+    liveStatistics?.refresh?.(
+     liveStatisticsDayData(nextBundle),
+     nextBundle
+    );
+   }
+   const nextLogs=nextBundle.systemLogs?.items||[];
+   if(systemLogSignature(nextLogs)!==previousLogSignature){
+    liveLogCard?.updateLogs?.(nextLogs);
+   }
+  },
+  destroy(){
+   clearTimeout(contextClockTimer);
+   clearTimeout(systemLogPollTimer);
+   systemLogPollGeneration++;
+   contextClockLifecycle.abort();
+   clearGlassSurfaces();
+  }
+ };
 }
 
 export function createPlantSectionPlaceholder(sectionId){

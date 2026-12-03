@@ -11,16 +11,24 @@
 }
 /* The solid accent button keeps white ink in both themes; the generic light
  * hover state must not turn its label or icon into the dark primary ink. */
-:root[data-theme="light"] :is(.wd-button--primary,.wd-button--danger-solid):is(:hover,:focus-visible,:has(:focus-visible)){
+:root[data-theme="light"] :is(.wd-button--primary,.wd-button--danger-solid,.wd-button--gray-solid):is(:hover,:focus-visible,:has(:focus-visible)){
  color:var(--wd-figma-grays-white)!important;
 }
-:root[data-theme="light"] :is(.wd-button--primary,.wd-button--danger-solid):is(:hover,:focus-visible,:has(:focus-visible)) :is(.wd-control-label,.wd-control-label>span){
+:root[data-theme="light"] :is(.wd-button--primary,.wd-button--danger-solid,.wd-button--gray-solid):is(:hover,:focus-visible,:has(:focus-visible)) :is(.wd-control-label,.wd-control-label>span){
  color:var(--wd-figma-grays-white)!important;
 }
 .wd-button--danger-solid,
+.wd-button--gray-solid,
 .wd-button--danger-solid :is(.wd-control-label,.wd-control-label>span),
+.wd-button--gray-solid :is(.wd-control-label,.wd-control-label>span),
 .wd-button--danger-solid:is(:hover,:focus-visible,:has(:focus-visible)),
-.wd-button--danger-solid:is(:hover,:focus-visible,:has(:focus-visible)) :is(.wd-control-label,.wd-control-label>span){
+.wd-button--gray-solid:is(:hover,:focus-visible,:has(:focus-visible)),
+.wd-button--danger-solid:is(:hover,:focus-visible,:has(:focus-visible)) :is(.wd-control-label,.wd-control-label>span),
+.wd-button--gray-solid:is(:hover,:focus-visible,:has(:focus-visible)) :is(.wd-control-label,.wd-control-label>span){
+ color:var(--wd-figma-grays-white)!important;
+}
+.wd-button--gray-solid button:not(.wd-button--gray-solid),
+.wd-button--gray-solid :is(.target-icon-art,.wd-control-icon){
  color:var(--wd-figma-grays-white)!important;
 }
 .wd-button--danger,
@@ -45,7 +53,9 @@
 .wd-button--primary:is(:disabled,[aria-disabled="true"]),
 .wd-button--primary:is(:disabled,[aria-disabled="true"]) :is(.wd-control-label,.wd-control-label>span),
 .wd-button--danger-solid:is(:disabled,[aria-disabled="true"]),
-.wd-button--danger-solid:is(:disabled,[aria-disabled="true"]) :is(.wd-control-label,.wd-control-label>span){
+.wd-button--danger-solid:is(:disabled,[aria-disabled="true"]) :is(.wd-control-label,.wd-control-label>span),
+.wd-button--gray-solid:is(:disabled,[aria-disabled="true"]),
+.wd-button--gray-solid:is(:disabled,[aria-disabled="true"]) :is(.wd-control-label,.wd-control-label>span){
  color:var(--wd-figma-grays-white)!important;
 }
 .wd-control-state:is(:disabled,[aria-disabled="true"]) .target-icon-neutral::after{opacity:0!important}

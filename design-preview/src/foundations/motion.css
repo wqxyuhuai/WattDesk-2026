@@ -98,6 +98,16 @@
   transition-timing-function: var(--wd-hover-ease);
 }
 
+/* Edge fades keep list dividers continuous when their owner crosses a
+ * placeholder or changes between first and subsequent rows. Consumers provide
+ * the static line geometry; this shared rule owns its opacity rhythm. */
+:where(.wd-edge-opacity)::before,
+:where(.wd-edge-opacity)::after {
+  transition-property: opacity;
+  transition-duration: var(--wd-motion-tab-out);
+  transition-timing-function: var(--wd-ease-content-grow);
+}
+
 /* Placeholder text is a native pseudo-element, so it cannot inherit the
  * transition declarations from its host input. Give it the same shared
  * colour rhythm explicitly; callers still own only idle and active colours. */
@@ -186,6 +196,14 @@
   --wd-hover-ease: var(--wd-ease-hover);
 }
 
+/* Generic layered content transitions use the shared panel rhythm so image,
+ * map and preview swaps never invent a page-specific fade duration. */
+:where(.wd-crossfade-layer) {
+  transition-property: opacity;
+  transition-duration: var(--wd-motion-panel);
+  transition-timing-function: var(--wd-ease-panel);
+}
+
 /* Decorative hover fields belong to their control; animate their appearance
  * with the same rhythm instead of repeating a transition on every page. */
 :where(button, [role=button], [role=tab], [role=menuitem], .wd-control-state)::before,
@@ -254,6 +272,10 @@
 /* Height animation needs clipping only while a disclosure is visibly moving. */
 :where(.wd-disclosure-content.is-disclosing) {
   overflow: clip;
+  backface-visibility: hidden;
+  contain: layout paint style;
+  pointer-events: none;
+  will-change: height, opacity, transform;
 }
 
 /* Tree disclosures reuse the category-disclosure rhythm while rotating the
@@ -290,6 +312,15 @@
   transition-timing-function: var(--wd-hover-ease);
 }
 
+/* Energy trend keeps the timeline and axis in the layout while loading. Once
+ * the complete data set commits, reveal those reserved rails with the shared
+ * view-switch rhythm instead of introducing them as a second layout pass. */
+:where(.plant-overview-trend-zoom, .plant-overview-trend-axis) {
+  transition-property: opacity;
+  transition-duration: var(--wd-motion-view-switch);
+  transition-timing-function: var(--wd-ease-view-switch);
+}
+
 /* Siblings keep their colour feedback but must not animate a width while the
  * entering tab owns the slot animation. */
 .workspace-tab.is-resizing {
@@ -301,6 +332,13 @@
 /* Shortcut links reveal their underline on hover/focus. */
 :where(.shortcut-link.text, .shortcut-link .text, .recent-visit-row .wd-history-path) {
   transition-property: text-decoration-color;
+  transition-duration: var(--wd-hover-duration);
+  transition-timing-function: var(--wd-hover-ease);
+}
+
+/* Search placeholders share the icon and field hover rhythm. */
+.wd-search-input::placeholder {
+  transition-property: color;
   transition-duration: var(--wd-hover-duration);
   transition-timing-function: var(--wd-hover-ease);
 }
@@ -421,16 +459,18 @@
 /* Inverter SOC ranges keep their layout height stable while the visible line
  * thickens. The page owns the 4px/8px geometry; this file owns the shared
  * hover rhythm and reduced-motion fallback. */
-:where(.isw-soc-range-track)::before,
-:where(.isw-soc-range-fill) {
+:where(.isw-soc-range-track,.plant-overview-trend-zoom-track)::before,
+:where(.isw-soc-range-fill,.plant-overview-trend-zoom-window) {
   transition-property: height, border-radius;
   transition-duration: var(--wd-motion-hover-out);
-  transition-timing-function: var(--wd-ease-hover-out);
+  transition-timing-function: var(--wd-ease-content-settle);
 }
 :where(.isw-soc-range-track):is(:hover,:has(.isw-soc-handle:focus-visible))::before,
-:where(.isw-soc-range-track):is(:hover,:has(.isw-soc-handle:focus-visible)) :where(.isw-soc-range-fill) {
-  transition-duration: var(--wd-motion-hover);
-  transition-timing-function: var(--wd-ease-hover);
+:where(.isw-soc-range-track):is(:hover,:has(.isw-soc-handle:focus-visible)) :where(.isw-soc-range-fill),
+:where(.plant-overview-trend-zoom-track):is(:hover,:has(.plant-overview-trend-zoom-handle:focus-visible))::before,
+:where(.plant-overview-trend-zoom-track):is(:hover,:has(.plant-overview-trend-zoom-handle:focus-visible)) :where(.plant-overview-trend-zoom-window) {
+  transition-duration: var(--wd-motion-hover-out);
+  transition-timing-function: var(--wd-ease-content-settle);
 }
 
 /* The full track, rather than only the small thumb, is the social hover area

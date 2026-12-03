@@ -1,6 +1,7 @@
 import {createTextElement as text} from "../foundations/dom.js";
 import {createStandardButton} from "./controls.js";
 import {createModalDialog} from "./modal-dialog.js";
+import {assetURL,createMaskedIcon,opaqueMaskURL} from "./icons.js";
 
 export function createConfirmDialog({
  glass,
@@ -21,9 +22,13 @@ export function createConfirmDialog({
  const content=text("div","plants-device-dialog-form");
  const body=text("div","plants-device-confirm-dialog");
  const intro=text("div","plants-device-confirm-intro");
- if(icon){
+ const resolvedIcon=icon||createMaskedIcon(
+  danger?assetURL("plants/devices/actions/delete.svg"):opaqueMaskURL("plants/detail/info2.svg"),
+  "plants-device-action-icon"
+ );
+ if(resolvedIcon){
   const mark=text("span",`plants-device-confirm-mark${danger?" is-danger":""}`);
-  mark.append(icon);
+  mark.append(resolvedIcon);
   intro.append(mark);
  }
  intro.append(

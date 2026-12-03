@@ -36,8 +36,8 @@
 
 .isw-setup-title-glyph {
   display: block;
-  width: 19px;
-  height: 19px;
+  width: 22px;
+  height: 22px;
   background: currentColor;
   -webkit-mask: var(--icon-mask) center/contain no-repeat;
   mask: var(--icon-mask) center/contain no-repeat;

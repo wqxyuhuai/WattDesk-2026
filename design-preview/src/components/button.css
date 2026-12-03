@@ -6,9 +6,33 @@
 
 /* Standard button pair. Both are 36px pills with 13px / 510 text; the material
  * lives here so every panel uses the same wording, edge light and press feel.
- * Neutral keeps the shared glass face; Primary is the one solid accent and
- * suppresses the white reflection field that would otherwise wash the blue. */
+ * Neutral keeps the shared glass face; primary, danger and selected-grey
+ * variants share one solid optical structure and switch only their fill hue. */
 .wd-button--pill{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:36px;height:36px;padding:0 16px;border:0;border-radius:999px;font-size:13px;font-weight:510;line-height:18px;letter-spacing:-.08px;white-space:nowrap}
+/* Shared action bar for settings-style dialogs. Keeping it here means pages
+ * reuse the same material, rhythm and responsive button geometry instead of
+ * maintaining local copies around modal content. */
+.wd-dialog-actions{
+  --wd-dialog-action-blur:18px;
+  --wd-dialog-action-saturation:1.2;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  min-height:68px;padding:10px 24px;
+  border-top:1px solid var(--wd-separator-nonopaque);
+  background:transparent;
+  -webkit-backdrop-filter:blur(var(--wd-dialog-action-blur)) saturate(var(--wd-dialog-action-saturation));
+  backdrop-filter:blur(var(--wd-dialog-action-blur)) saturate(var(--wd-dialog-action-saturation));
+}
+.wd-dialog-actions>.wd-button{
+  flex:0 1 auto;width:max-content;min-width:100px;max-width:100%;
+}
+:root[data-theme="light"] .wd-dialog-actions{
+  --wd-dialog-action-blur:9px;
+  --wd-dialog-action-saturation:1.45;
+}
+@media (max-width:680px){
+  .wd-dialog-actions{min-height:62px;padding:9px 16px}
+  .wd-dialog-actions>.wd-button{flex:1 1 0;width:auto;min-width:0}
+}
 /* Circular icon variant of the standard pill. The 36px glass disc keeps the
  * shared neutral material, press depth, focus ring and disabled contract; only
  * the silhouette and padding change, so toolbar actions cannot invent a local
@@ -26,6 +50,10 @@
 }
 .wd-button--danger-solid{
   --wd-button-solid-color:var(--wd-accent-red);
+  color:var(--wd-figma-grays-white);
+}
+.wd-button--gray-solid{
+  --wd-button-solid-color:var(--wd-gray);
   color:var(--wd-figma-grays-white);
 }
 .wd-button--danger{
@@ -75,7 +103,8 @@
   opacity:1;
 }
 .wd-button--primary>.wd-glass-material,
-.wd-button--danger-solid>.wd-glass-material{
+.wd-button--danger-solid>.wd-glass-material,
+.wd-button--gray-solid>.wd-glass-material{
   --wd-glass-tint:var(--wd-button-solid-color);
   --wd-glass-blur:0px;--wd-glass-saturation:1;
   --wd-glass-outline:color-mix(in srgb,var(--wd-button-solid-color) 58%,rgba(0,0,0,1));
@@ -98,7 +127,8 @@
   --wd-glass-glow-edge:rgba(255,255,255,.34);
 }
 :root[data-theme="light"] .wd-button--primary>.wd-glass-material,
-:root[data-theme="light"] .wd-button--danger-solid>.wd-glass-material{
+:root[data-theme="light"] .wd-button--danger-solid>.wd-glass-material,
+:root[data-theme="light"] .wd-button--gray-solid>.wd-glass-material{
   --wd-glass-rim-top:rgba(255,255,255,.60);
   --wd-glass-rim-bottom:rgba(255,255,255,.34);
   --wd-glass-inner-top:rgba(255,255,255,.46);
@@ -106,18 +136,24 @@
   --wd-glass-optical-light-top:rgba(255,255,255,.36);
   --wd-glass-optical-light-bottom:rgba(255,255,255,.18);
 }
-.wd-button--primary:is(:hover,:focus-visible)>.wd-glass-material,
-.wd-button--danger-solid:is(:hover,:focus-visible)>.wd-glass-material{--wd-glass-tint:color-mix(in srgb,var(--wd-button-solid-color) 93%,var(--wd-figma-grays-white) 7%)}
-:root[data-theme="dark"] .wd-button--primary:is(:hover,:focus-visible)>.wd-glass-material,
-:root[data-theme="dark"] .wd-button--danger-solid:is(:hover,:focus-visible)>.wd-glass-material{
+.wd-button--primary:not(:disabled):not([aria-disabled="true"]):is(:hover,:focus-visible)>.wd-glass-material,
+.wd-button--danger-solid:not(:disabled):not([aria-disabled="true"]):is(:hover,:focus-visible)>.wd-glass-material,
+.wd-button--gray-solid:not(:disabled):not([aria-disabled="true"]):is(:hover,:focus-visible)>.wd-glass-material{--wd-glass-tint:color-mix(in srgb,var(--wd-button-solid-color) 93%,var(--wd-figma-grays-white) 7%)}
+:root[data-theme="dark"] .wd-button--primary:not(:disabled):not([aria-disabled="true"]):is(:hover,:focus-visible)>.wd-glass-material,
+:root[data-theme="dark"] .wd-button--danger-solid:not(:disabled):not([aria-disabled="true"]):is(:hover,:focus-visible)>.wd-glass-material,
+:root[data-theme="dark"] .wd-button--gray-solid:not(:disabled):not([aria-disabled="true"]):is(:hover,:focus-visible)>.wd-glass-material{
   --wd-glass-hover-field:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.045) 52%,rgba(255,255,255,.09));
   --wd-glass-state-edge:inset 0 1px 2px rgba(255,255,255,.28),inset 0 -2px 8px -3px rgba(255,255,255,.32);
 }
 :root[data-theme="light"] .wd-button--primary>.wd-glass-material,
-:root[data-theme="light"] .wd-button--danger-solid>.wd-glass-material{
+:root[data-theme="light"] .wd-button--danger-solid>.wd-glass-material,
+:root[data-theme="light"] .wd-button--gray-solid>.wd-glass-material{
   --wd-glass-outline:color-mix(in srgb,var(--wd-button-solid-color) 66%,rgba(0,0,0,1));
   --wd-glass-outline-side:color-mix(in srgb,var(--wd-button-solid-color) 70%,rgba(0,0,0,.94));
-  --wd-glass-drop:rgba(0,0,0,.20);
+  --wd-glass-contact:rgba(0,0,0,.08);
+  --wd-glass-drop:rgba(0,0,0,.18);
+  --wd-glass-drop-y:4px;
+  --wd-glass-drop-blur:10px;
 }
 :root[data-theme="light"] :is(.wd-button--danger,.wd-button--warning)>.wd-glass-material{
   --wd-glass-outline:color-mix(in srgb,var(--wd-button-special-color) 28%,rgba(0,0,0,.18));
@@ -125,4 +161,4 @@
   --wd-glass-drop:rgba(0,0,0,.045);
 }
 .wd-button--pill:is(:disabled,[aria-disabled="true"]){opacity:.55;cursor:default}
-.wd-button--pill:is(.wd-button--primary,.wd-button--danger-solid):is(:disabled,[aria-disabled="true"]){opacity:.68}
+.wd-button--pill:is(.wd-button--primary,.wd-button--danger-solid,.wd-button--gray-solid):is(:disabled,[aria-disabled="true"]){opacity:.48}

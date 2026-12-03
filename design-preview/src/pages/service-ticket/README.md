@@ -1,8 +1,43 @@
 # Service Ticket 页面说明
 
-更新：2026-11-13
+更新：2026-12-02
 
-状态：**P0 本地交互预览已实现**。`/service` 提供卡片列表，`/service/:ticketId` 可直接打开和刷新。筛选、搜索、新建、编辑、回复、提及、附件本地预览和状态切换均在当前会话内真实执行；仍未接入后端、登录权限、上传、持久化或通知服务。
+状态：**stub 本地交互与 test 数据读写接入均已实现**。`/service` 和
+`/service/:ticketId` 在 `stub` 下继续运行完整会话内交互；`dataSource=test` 时
+通过 `POST /workOrder/list`、`GET /workOrder/{id}` 与
+`GET /workOrder/reply/list/{id}` 读取真实工单、详情和树形回复，并接入
+新增/编辑/删除工单、关闭/重开、顶层评论、回复评论、回复楼内回复以及编辑/删除
+回复。live 模式按 `/permit/list/{userId}` 显示操作权限；电站、`@` 用户、`#` 公司
+和附件上传均使用对应测试接口，写入成功后重新读取详情或列表。
+
+写后刷新必须使用静默刷新：当前详情内容在请求期间保持可见，滚动位置不变；新数据
+返回后一次性替换，不得先显示整页加载骨架、清空正文或闪白。首次进入和新建完成后的
+首次详情加载仍可使用正常加载态。
+
+Plants Overview 的 `/plants/:id/tickets` 复用本页同一个
+`createServiceTicketPage()` 实例，并通过 `fixedPlantId` 固定当前电站。弹窗内
+不渲染列表页独立页头；列表卡点击后直接切到详情，详情面包屑返回列表。
+`/plants/:id/tickets?ticketId=...` 用于刷新与恢复具体工单，Overview 卡内单条
+工单也可直接打开该详情。嵌入模式默认状态为 `Ongoing`，但筛选、搜索、详情、
+回复和附件继续使用与 `/service` 相同的组件和接口。默认 `Ongoing` 不算用户
+筛选；当前电站没有任何工单时必须显示电站空态并隐藏 `Clear filters`。已有卡片
+或空态时，筛选 / 搜索使用静默刷新，不得短暂切成骨架卡后再显示新空态。嵌入列表
+工具栏最右保留 36px 玻璃加号，点击在新标签打开带 `plantId` 的 `/service/new`，
+并把当前电站预选到 Properties。加号 SVG 的可见笔画较小，因此图标盒使用 `26px`
+来匹配标题栏关闭 X 的 `14px` 视觉尺寸；按钮命中区仍为 `36px`。
+`New ticket` 必须从弹窗工具栏首帧就占据最终位置。live 权限尚未返回时按钮显示为
+禁用但保持最终 opacity 和尺寸；权限确认后原位启用，拒绝时才隐藏。不得先渲染缺少
+按钮的工具栏再异步插入，否则会产生用户可见的横向跳动。
+live 弹窗首次打开以 Overview bundle 中的 Service Ticket 摘要作为首帧数据，再静默
+刷新完整列表；零工单时直接显示空态，不得先出现骨架卡。Plants Overview 的
+Service tickets 摘要卡只展示 Ongoing 工单，Closed 不混入；没有 Ongoing 时固定
+单行显示 `No ongoing service tickets`。完整 Modal 的默认 Ongoing 筛选和 Closed
+卡片不受此摘要规则限制，Modal 的零工单空态仍为 `No service tickets yet`。
+
+列表骨架使用共享 `service-card` profile，不得回退到从卡片边框 `0,0` 开始的通用
+`text` profile。编号占位从 `18px / 18px` 开始，右侧状态、标题、摘要、通栏分隔线、
+24px 作者头像和更新时间分别对齐真实卡片对应位置；卡片本身仍保持 `184px` 高和
+`18px 18px 16px` 内距。
 
 ## 1. 目标
 
@@ -17,7 +52,8 @@ Service Ticket 是面向客户的售后服务工单模块，用来提交设备�
 - 作者、售后和有电站访问权限的用户可以在工单内回复。
 - 发帖和回复都可以添加图片和附件。
 - 回复楼中回复时，被回复的楼层作者会收到提示；工单作者也应收到该工单的新回复提示。
-- 当前未接后端、登录或权限。真实可见性、持久化、上传和通知必须等接口接入后实现，前端不能假装已经完成。
+- `stub` 不声明后端能力；`test` 声明上述读接口和线上对应的写接口。通知已读等
+  消息中心能力仍不属于本页面范围。
 
 ## 2. 推荐设计方向
 
@@ -437,6 +473,9 @@ P0 推荐纯文本：
 
 - 图片和普通文件都要有上传中、成功、失败、移除四种状态。
 - 图片在正文中显示预览；其他附件显示短文件名，界面不显示文件大小。
+- 图片附件点击后使用共享 `createImagePreview()` 在当前页面打开透明全屏预览，不新建标签；多图复用 Plant picture 的双层交叉淡入、Previous / Next、左右与上下方向键和空白关闭。键盘监听在预览存续期间由共享层全局接管，不能因为焦点仍停在缩略图上而失效。图片扩展名按 `PNG / JPG / JPEG / GIF / WEBP / AVIF / BMP / SVG` 识别。
+- PDF 与纯文本只读文件在新标签页打开，包括 `TXT / LOG / CSV / TSV / JSON / XML / YAML / YML / MD`；Office 文档、ZIP、安装包、HTML 和未知二进制直接下载。文件缺少 URL 时保持不可点击。
+- 附件分类优先使用明确 MIME，扩展名只作兜底；点击和 Enter / Space 使用同一分流，并分别提供 `Preview image / Open … in a new page / Download …` 的无障碍名称。下载锚点使用新标签页并携带 `download` 文件名，不能刷新或替换当前工单。
 - 所有上传都由后端返回 ID 和经过权限校验的 URL，前端不把本地预览 URL 当成已上传成功。
 - 文件数量、单文件大小和 MIME 白名单由后端策略返回，不在页面文档里猜测固定值。
 - 错误提示要具体到文件，例如类型不支持、超出大小或上传失败，不使用“操作失败”笼统提示。
@@ -464,16 +503,11 @@ P0 推荐纯文本：
 
 ### 11.2 与现有顶栏关系
 
-当前顶栏通知按钮的旧浮层已被用户要求移除，仍在等待重做。本页面不得恢复旧通知浮层，也不得在页面内另造第二套通知中心。
-
-因此通知需要拆成独立依赖：
-
-1. 后端事件与已读数据；
-2. 顶栏通知入口重做；
-3. 工单详情和回复锚点路由；
-4. 权限回收后的通知清理/脱敏。
-
-在通知中心重做前，页面最多可以显示真实的工单内 `Unread replies` 数据；没有真实数据时不显示假红点或假 toast。
+顶栏通知中心已按共享浮层完成测试接入：未读数、列表、已读和全部已读分别使用
+`GET /plant/messageCenter/unread`、`POST /plant/messageCenter/page`、
+`PUT /plant/messageCenter/read`。Service Ticket 只负责产生/展示工单业务内容，
+不得恢复旧通知浮层，也不得在页面内另造第二套通知中心。工单通知进入对应
+`/service/:ticketId`；回复锚点、失权后的摘要与深链脱敏仍是后端协同规则。
 
 ## 12. 视觉与共享资源映射
 
@@ -668,7 +702,13 @@ design-preview/src/pages/service-ticket/
 
 ```text
 design-preview/tests/verify-service-ticket.cjs
+design-preview/tests/verify-service-ticket-api.cjs
+design-preview/tests/verify-service-ticket-writes.cjs
 ```
+
+`verify-service-ticket-api.cjs` 只读取真实测试环境；`verify-service-ticket-writes.cjs`
+使用浏览器路由 mock 验证新增、编辑、删除、状态、评论、回复回复与回复编辑删除的
+完整 endpoint / payload / 写后刷新链路，不修改共享测试数据。
 
 ## 15. 实现阶段
 
@@ -693,7 +733,10 @@ design-preview/tests/verify-service-ticket.cjs
 
 - 权限、工单 CRUD、回复、上传和通知均以真实契约为准。
 - 增加 401/403、404、上传失败、网络重试、并发编辑和权限撤销状态。
-- 权限和持久化验收后才能从 Coming soon 状态正式转为真实页面。
+- 当前页面已从 Coming soon 转为测试环境真实页面：列表、详情、权限、电站 /
+  用户 / 公司候选、附件上传、工单 / 回复写入和通知已接入受控测试 API。
+- 正式 API、正式权限、真实设备操作和生产附件策略仍未授权；写操作自动化继续
+  使用 route mock，不在共享测试数据上执行破坏性回归。
 
 ## 16. 验收清单
 
@@ -748,5 +791,5 @@ design-preview/tests/verify-service-ticket.cjs
 6. **P0 文本为纯文本**：保留换行和链接，不支持 Markdown/富文本。若需要专业引用和代码块，应单独定义编辑器与安全规则。
 7. **Service 角色与关闭权限需业务确认**：谁属于售后、能否跨客户关闭或重开、是否允许编辑他人正文，必须由后端权限模型给出。
 8. **附件限制由后端策略返回**：需要产品确认允许类型、单文件上限、单帖数量和存储周期。
-9. **通知渠道**：当前先定义站内通知事件；是否需要邮件、桌面通知或每日摘要尚未确认。顶栏通知中心是独立前置任务。
+9. **通知渠道**：站内通知中心已接入测试环境；邮件、桌面通知或每日摘要是否增加仍待产品确认。
 

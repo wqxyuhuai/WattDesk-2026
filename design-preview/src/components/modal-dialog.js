@@ -1,8 +1,28 @@
 import {createTextElement as text} from "../foundations/dom.js";
-import {modalOverlayEnterDuration,modalOverlayExitDuration,reducedMotion} from "../foundations/motion.js";
+import {
+ modalOverlayEnterDuration,
+ modalOverlayExitDuration,
+ motionDuration,
+ motionEasing,
+ reducedMotion
+} from "../foundations/motion.js";
 import {createStandardButton} from "./controls.js";
+import {assetURL,createMaskedIcon,opaqueMaskURL} from "./icons.js";
 
 const activeDialogs=[];
+
+export function createDialogTitleIcon(source,{danger=false,className="",glyphClassName="plants-device-dialog-title-glyph"}={}){
+ const host=text("span",[
+  "plants-device-dialog-title-icon",
+  danger?"is-danger":"",
+  className
+ ].filter(Boolean).join(" "));
+ const glyph=typeof source==="string"
+  ?createMaskedIcon(source,glyphClassName)
+  :source;
+ if(glyph)host.append(glyph);
+ return host;
+}
 
 export function closeActiveDialog({immediate=true,restoreFocus=false}={}){
  for(const modal of [...activeDialogs].reverse()){
@@ -21,9 +41,12 @@ export function createModalDialog({
  closeIcon=null,
  closeOnBackdrop=true,
  closeOnEscape=true,
+  autoFocus=true,
  panelMaterial=true,
  content,
+  animateHeight=true,
  restoreFocus=true,
+ onBeforeClose=null,
  onClose=null
 }){
  const parentDialog=activeDialogs.at(-1);
@@ -54,14 +77,14 @@ export function createModalDialog({
   const headingCopy=text("div","plants-device-dialog-heading");
   headingCopy.append(titleNode);
   if(description)headingCopy.append(text("p","plants-device-dialog-description",description,"Footnote/Regular"));
-  if(titleIcon)titleRow.append(titleIcon);
+  titleRow.append(titleIcon||createDialogTitleIcon(opaqueMaskURL("plants/detail/info2.svg")));
   titleRow.append(headingCopy);
   if(showClose){
    closeButton=createStandardButton({
     label:"Close",
     iconOnly:true,
     className:"plants-device-dialog-close",
-    icon:closeIcon
+    icon:closeIcon||createMaskedIcon(assetURL("tab-close.svg"),"plants-device-action-icon")
    });
   }
   head.append(titleRow,...(closeButton?[closeButton]:[]));
@@ -75,6 +98,65 @@ export function createModalDialog({
  document.body.append(layer);
  if(panelMaterial)glass?.addSurface({host:dialog,radius:30});
  if(closeButton)glass?.addSurface({host:closeButton,radius:18});
+
+ let resizeObserver=null;
+ let heightAnimation=null;
+ let lastFrameHeight=0;
+ let heightMotionDestroyed=false;
+ if(animateHeight&&typeof ResizeObserver!=="undefined"){
+  resizeObserver=new ResizeObserver(entries=>{
+   if(heightMotionDestroyed||closed)return;
+   const entry=entries.at(-1);
+   const nextHeight=entry?.contentRect?.height??frame.offsetHeight;
+   if(!lastFrameHeight){
+    lastFrameHeight=nextHeight;
+    return;
+   }
+   if(Math.abs(nextHeight-lastFrameHeight)<.5)return;
+   const frameDelta=nextHeight-lastFrameHeight;
+   const continuing=Boolean(heightAnimation);
+   const targetHeight=continuing?nextHeight:dialog.offsetHeight;
+   const previousHeight=continuing
+    ?dialog.getBoundingClientRect().height
+    :Math.max(0,targetHeight-frameDelta);
+   lastFrameHeight=nextHeight;
+   if(reducedMotion()||layer.dataset.closing)return;
+   heightAnimation?.cancel();
+   heightAnimation=null;
+   dialog.style.height=`${targetHeight}px`;
+   dialog.style.overflow="hidden";
+   dialog.style.willChange="height";
+   dialog.dataset.heightAnimating="true";
+   const animation=dialog.animate(
+    [{height:`${previousHeight}px`},{height:`${targetHeight}px`}],
+    {
+     duration:motionDuration("--wd-motion-content-grow"),
+     easing:motionEasing("--wd-ease-content-grow")
+    }
+   );
+   heightAnimation=animation;
+   animation.finished.catch(()=>{}).finally(()=>{
+    if(heightAnimation!==animation||heightMotionDestroyed)return;
+    heightAnimation=null;
+    dialog.style.removeProperty("height");
+    dialog.style.removeProperty("overflow");
+    dialog.style.removeProperty("will-change");
+    dialog.removeAttribute("data-height-animating");
+   });
+  });
+  resizeObserver.observe(frame);
+  lastFrameHeight=frame.offsetHeight;
+ }
+ function destroyHeightMotion(){
+  heightMotionDestroyed=true;
+  resizeObserver?.disconnect();
+  heightAnimation?.cancel();
+  heightAnimation=null;
+  dialog.style.removeProperty("height");
+  dialog.style.removeProperty("overflow");
+  dialog.style.removeProperty("will-change");
+  dialog.removeAttribute("data-height-animating");
+ }
 
  let closed=false;
  let closing=false;
@@ -91,12 +173,15 @@ export function createModalDialog({
   if(index>=0)activeDialogs.splice(index,1);
   if(parentDialog?.dialog?.isConnected)parentDialog.dialog.inert=false;
   try{onClose?.();}catch{}
+  document.removeEventListener("keydown",handleDocumentEscape,true);
+  destroyHeightMotion();
   for(const host of surfaceHosts)glass?.removeSurface(host);
   layer.remove();
   if(restoreFocus&&previousFocus instanceof HTMLElement&&previousFocus.isConnected)previousFocus.focus({preventScroll:true});
  }
- function close({immediate=false,restoreFocus:shouldRestore=restoreFocus}={}){
+ function close({immediate=false,restoreFocus:shouldRestore=restoreFocus,force=false}={}){
   if(closed||(closing&&!immediate))return;
+  if(!force&&onBeforeClose?.()===false)return false;
   closing=true;
   layer.inert=true;
   if(immediate||reducedMotion()){
@@ -110,13 +195,21 @@ export function createModalDialog({
   setTimeout(release,modalOverlayExitDuration());
  }
  closeButton?.addEventListener("click",()=>close());
+ function hasVisiblePopover(){
+  return [...document.querySelectorAll("#overlays .popover")].some(node=>{
+   if(node.hidden||!node.getClientRects().length)return false;
+   const style=getComputedStyle(node);
+   return style.display!=="none"&&style.visibility!=="hidden"&&Number(style.opacity)!==0;
+  });
+ }
  layer.addEventListener("pointerdown",event=>{
-  if((event.target===layer||event.target===backdrop)&&closeOnBackdrop)close();
+  const dismissTarget=event.target.closest?.("[data-modal-dismiss]");
+  if((event.target===layer||event.target===backdrop||dismissTarget)&&closeOnBackdrop)close();
  });
  layer.addEventListener("keydown",event=>{
   if(event.key==="Escape"){
    if(!closeOnEscape)return;
-   if(document.querySelector("#overlays .popover"))return;
+   if(hasVisiblePopover())return;
    event.preventDefault();
    event.stopPropagation();
    close();
@@ -135,14 +228,29 @@ export function createModalDialog({
    first.focus();
   }
  });
+ function handleDocumentEscape(event){
+  if(event.key!=="Escape"||!closeOnEscape||closed||closing)return;
+  if(activeDialogs.at(-1)?.layer!==layer)return;
+  if(hasVisiblePopover())return;
+  event.preventDefault();
+  event.stopPropagation();
+  close();
+ }
+ document.addEventListener("keydown",handleDocumentEscape,true);
  if(!reducedMotion()){
   layer.dataset.entering="";
   setTimeout(()=>{
    if(layer.isConnected&&!layer.dataset.closing)layer.dataset.entered="";
   },modalOverlayEnterDuration());
  }
- const firstTarget=dialog.querySelector("[autofocus],input:not(:disabled),button:not(.plants-device-dialog-close)");
- requestAnimationFrame(()=>firstTarget?.focus({preventScroll:true}));
+ if(autoFocus){
+  requestAnimationFrame(()=>{
+   const firstTarget=[...dialog.querySelectorAll(
+    "[autofocus],input:not(:disabled),button:not(.plants-device-dialog-close)"
+   )].find(element=>element.getClientRects().length>0);
+   firstTarget?.focus({preventScroll:true});
+  });
+ }
  const controller={layer,dialog,close,registerSurface};
  activeDialogs.push(controller);
  return controller;

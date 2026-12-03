@@ -120,6 +120,12 @@ const devicesURL = `${origin}/plants/p25/devices?device=inverter&glass=figma`;
   await page.getByRole("button",{name:"IPS Check Record"}).click();
   const recordDialog=page.locator(".isw-ips-record-dialog");
   await recordDialog.waitFor();
+  assert.equal(await recordDialog.locator(".plants-device-dialog-title-icon").count(),1,"IPS Check Record exposes a title icon");
+  assert.match(
+   await recordDialog.locator(".plants-device-dialog-title-glyph").evaluate(node=>getComputedStyle(node).getPropertyValue("--icon-mask")),
+   /ct-detection\.svg/,
+   "IPS Check Record uses the semantic detection icon"
+  );
   await page.waitForTimeout(620);
   await page.screenshot({path:path.join(__dirname,"output","verify-ips-check-record.png")});
   const recordScrollStart=await page.evaluate(()=>{

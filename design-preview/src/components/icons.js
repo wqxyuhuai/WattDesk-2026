@@ -35,7 +35,7 @@ export const ICONS=Object.freeze({
  statistics:["statistics.svg","color"],disclosure:["disclosure.svg","color"],
  cell:["cell-balance.svg","color"],module:["module-balance.svg","color"],track:["device-track.svg","color"],
  organisation:["organisation.svg","color"],teams:["teams.svg","color"],user:["user.svg","color"],
- notifications:["asset-32.svg","mono"],add:["asset-27.svg","color"],language:["asset-28.svg","mono"],
+ notifications:["asset-32.svg","mono"],add:["asset-27.svg","color"],language:["icons/account/language.svg","mono"],
  moon:["asset-30.svg","mono"],sun:["sun.svg","mono"],settings:["settings.svg","mono"],support:["asset-34.svg","mono"]
 });
 export function createIcon(name,tone){

@@ -1,7 +1,7 @@
 import {createTextElement as text} from "../../foundations/dom.js";
 import {formatAbsoluteTime} from "../../foundations/time.js";
-import {assetURL,createMaskedIcon} from "../../components/icons.js";
-import {createModalDialog} from "../../components/modal-dialog.js";
+import {assetURL,createMaskedIcon,SETTINGS_ICON_FILES} from "../../components/icons.js";
+import {createDialogTitleIcon,createModalDialog} from "../../components/modal-dialog.js";
 import {createScrollFeedback} from "../../components/scroll-feedback.js";
 import {IPS_CHECK_ITEMS} from "./settings-options.js";
 
@@ -208,6 +208,7 @@ export function openIpsCheckRecord({model,glass}){
   glass,
   title:"IPS Check Record",
   className:"isw-ips-record-dialog",
+  titleIcon:createDialogTitleIcon(assetURL(SETTINGS_ICON_FILES.ctDetection)),
   closeIcon:createMaskedIcon(assetURL("tab-close.svg"),"plants-device-action-icon"),
   content:body,
   onClose:()=>{

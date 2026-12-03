@@ -28,6 +28,7 @@ export function menuRow(label,{
  const row=document.createElement("button");
  row.type="button";
  row.className="wd-menu-row";
+ row.title=label;
  row.setAttribute("aria-label",description?`${label}. ${description}`:label);
  applyTypeStyle(row,"14/14 medium");
  if(checked)row.setAttribute("aria-checked","true");

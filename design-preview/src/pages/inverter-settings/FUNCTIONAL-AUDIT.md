@@ -22,7 +22,7 @@ business contracts where they previously risked drifting:
 | Contract | Shared module | Result |
 |---|---|---|
 | Schedule sorting, validation and timeline segments | `schedule-editor.js` | Economic / ToU setup and settings share start-time ordering, range checks, overlap handling, 24h segments and the Economic Discharge confirmation predicate |
-| Battery topology and field definitions | `battery-editor.js` | Single, parallel and split banks share Brand / BMS / Protocol / current fields and validation; protocol is disabled when BMS is disabled |
+| Battery topology and field definitions | `battery-editor.js` | Single, parallel and split banks share Brand / BMS / current fields and validation; split banks add an independent Battery Enabled switch and the duplicated Protocol row is removed |
 | Grid profile state and filtering | `grid-profile-editor.js` | Setup and settings share selectable / roadmap / preview status and search filtering |
 | Time entry interaction | `components/time-range-control.js` | Both surfaces keep the same masked time wheel and validation-on-close interaction |
 
@@ -36,9 +36,9 @@ Functional gaps closed:
   export from `Solar and Battery` to a battery-blocking option while Economic
   Discharge exists opens the shared confirmation; Cancel, Escape and backdrop
   dismissal roll back, while Continue commits.
-- BMS Communication and Battery Protocol are present in setup and settings. Both
-  the protocol and Battery Brand use `128px`; disabling BMS keeps the protocol
-  value visible but non-interactive.
+- BMS Communication is present in setup and settings. Battery Protocol is removed
+  as a duplicate; split battery cards expose Battery Enabled, and disabling one
+  input collapses that card to the enable row without affecting the other bank.
 - Running Mode carries explicit wire values `[0, 1, 2, 3, 4, 6]`. Forecast Mode
   is not implemented, so Off-Grid remains `6` rather than inheriting `5`.
 - The completed setup state keeps the `3s` automatic close and also allows the
@@ -455,7 +455,7 @@ profile data, save behavior or local hardware-demo boundaries.
 | Medium | Hardware actions | Power, restart, reset, CT check and export remain local demonstrations rather than firmware commands. |
 | Medium | Hard-coded preview ranges | Some values are broad placeholders and are not evidence of firmware limits. They must not block legitimate production values. |
 | Medium | Grid code data conflicts | The source package itself lists unresolved firmware/certification issues for DE, SE, CZ, PL, BE and others. Current rendering faithfully preserves those supplied values. |
-| Medium | Battery Protocol catalog | The preview currently exposes only `Wattsonic`; production protocol values and disabled-BMS behavior must come from backend / BMS metadata. |
+| Medium | Battery enable points | The local preview stores split Battery Enabled state without a production write point; backend / BMS metadata must confirm the final enable contract. |
 | Medium | Running Mode enum | Current wire values preserve the Off-Grid gap at `6`; Forecast Mode remains unimplemented until its product behavior and point value are confirmed. |
 | Low | Source-plan drift | Separate ToU Manual and Dynamic pages and IPS Check are now implemented. Screen language still remains unexposed. |
 

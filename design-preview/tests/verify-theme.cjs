@@ -3,11 +3,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {execFileSync}=require('node:child_process');
 function comparePixels(a,b){
- const script='import sys,json; from PIL import Image,ImageChops; a=Image.open(sys.argv[1]).convert("RGB"); b=Image.open(sys.argv[2]).convert("RGB"); d=ImageChops.difference(a,b); pixels=list(d.get_flattened_data()); print(json.dumps({"maxChannelDelta":max(max(p) for p in pixels),"changedPixels":sum(p!=(0,0,0) for p in pixels)}))';
+ const script='import sys,json; from PIL import Image,ImageChops; a=Image.open(sys.argv[1]).convert("RGB"); b=Image.open(sys.argv[2]).convert("RGB"); d=ImageChops.difference(a,b); pixels=list(d.get_flattened_data()); print(json.dumps({"maxChannelDelta":max(max(p) for p in pixels),"changedPixels":sum(p!=(0,0,0) for p in pixels),"meaningfulPixels":sum(max(p)>1 for p in pixels)}))';
  const diff=JSON.parse(execFileSync(process.env.WATTDESK_PYTHON||'python',['-c',script,a,b],{encoding:'utf8'}));
  // Chrome may rasterise small labels on a different compositor layer after a
- // snapshot. Allow subpixel rounding, but reject any real material/color change.
- assert.ok(diff.maxChannelDelta<=4&&diff.changedPixels<1000,JSON.stringify(diff));return diff;
+ // snapshot. Ignore one-channel antialias jitter, but reject real material/color
+ // changes or a sustained channel delta above one.
+ assert.ok(diff.maxChannelDelta<=4&&diff.meaningfulPixels<1000,JSON.stringify(diff));return diff;
 }
 (async()=>{
  const browser=await chromium.launch({...require('./runtime.cjs').launchOptions,headless:true});

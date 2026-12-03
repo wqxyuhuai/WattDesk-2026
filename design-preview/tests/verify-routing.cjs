@@ -9,7 +9,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
+  page.on('response', response => {
+    if (response.status() >= 400) {
+      errors.push(`${response.status()} ${response.request().resourceType()} ${response.url()} while ${page.url()}`);
+    }
+  });
 
   const ready = async () => {
     await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
@@ -249,15 +253,32 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   // In-app Back/Forward now writes the same canonical URL as direct
   // navigation instead of leaving the address bar behind.
-  await page.locator('.target-nav[data-route="plants"]').click();
+  await page.locator('.workspace-tab').nth(1).click();
   await page.waitForTimeout(420);
-  assert.equal(pathname(), '/plants');
+  assert.equal(pathname(), '/home');
+  await page.locator('.target-nav[data-route="statistics"]').click();
+  await page.waitForTimeout(420);
+  assert.equal(pathname(), '/statistics');
   await page.locator('.target-back').click();
   await page.waitForTimeout(420);
   assert.equal(pathname(), '/home');
   await page.locator('.target-forward').click();
   await page.waitForTimeout(420);
+  assert.equal(pathname(), '/statistics');
+
+  // A new Home is only a temporary origin. Reopening Plants focuses its
+  // existing tab and removes that scratch Home instead of leaving two tabs.
+  await page.locator('.target-nav[data-route="home"]').click();
+  await page.waitForTimeout(420);
+  await page.locator('.target-nav[data-route="plants"]').click();
+  await page.waitForTimeout(420);
   assert.equal(pathname(), '/plants');
+  assert.equal(await page.locator('.workspace-tab:not(.is-closing)').count(), 1);
+  assert.equal(
+    (await page.locator('.workspace-tab.selected .workspace-tab-label').textContent()).trim(),
+    'Plants',
+    'reopening Plants activates the existing list tab'
+  );
 
   // A named plant owns /plants/:id. The detail surface is a labelled preview
   // placeholder, but the URL, title and refresh behaviour are real. Opening a
@@ -287,6 +308,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(await page.locator('.target-nav[data-route="plants"]').getAttribute('aria-current'), 'page');
   assert.equal(await page.locator('.workspace-tab').count(), tabsBeforePlant + 1, 'opening a plant row creates one tab');
   assert.equal((await page.locator('.workspace-tab.selected .workspace-tab-label').textContent()).trim(), 'Silvio Bräuer');
+  const plantDetailTabId = await page.locator('.workspace-tab.selected').getAttribute('data-tab-id');
   assert.equal(
     (await page.locator('.workspace-tab').first().locator('.workspace-tab-label').textContent()).trim(),
     'Plants',
@@ -295,9 +317,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   await page.locator('.workspace-tab').first().click();
   await page.waitForTimeout(420);
   assert.equal(pathname(), '/plants', 'the source list tab still owns /plants');
-  await page.locator('.workspace-tab').last().click();
+  await page.locator('.plants-row[data-id="p02"]').click();
   await page.waitForTimeout(420);
-  assert.equal(pathname(), '/plants/p02', 'switching back restores the plant detail tab');
+  assert.equal(await page.locator('.workspace-tab').count(), tabsBeforePlant + 1, 'reopening a plant focuses its existing tab');
+  assert.equal(await page.locator('.workspace-tab.selected').getAttribute('data-tab-id'), plantDetailTabId);
+  assert.equal(pathname(), '/plants/p02');
   await page.locator('.plants-detail-back').click();
   await page.waitForFunction(count => document.querySelectorAll('.workspace-tab').length === count, tabsBeforePlant);
   assert.equal(await page.locator('.workspace-tab').count(), tabsBeforePlant, 'Back to Plants closes the source detail tab');
@@ -314,15 +338,19 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   await page.goto(`${origin}/plants/p02/faults`, { waitUntil: 'domcontentloaded' });
   await ready();
+  await page.waitForFunction(() => document.querySelector('.fault-warning-modal .fault-warning-view.is-dialog'));
   assert.equal(pathname(), '/plants/p02/faults');
   assert.deepEqual(
     await page.locator('.plants-detail .wd-page-breadcrumb-item').evaluateAll(items => items.map(item => item.textContent.trim())),
-    ['Plants', 'Silvio Bräuer', 'Fault & warning'],
-    'plant child deep links use the full three-level breadcrumb'
+    ['Plants', 'Silvio Bräuer'],
+    'the Fault deep link restores its modal without replacing the Overview breadcrumb'
   );
-  assert.equal(await page.locator('.plant-overview-subpage').isVisible(), true);
+  assert.equal((await page.locator('.fault-warning-modal .plants-device-dialog-title').textContent()).trim(), 'Fault & warning');
+  assert.equal(await page.locator('.fault-warning-view.is-dialog').isVisible(), true);
+  assert.equal(await page.locator('.fault-warning-event').count() > 0, true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await ready();
+  await page.waitForFunction(() => document.querySelector('.fault-warning-modal .fault-warning-view.is-dialog'));
   assert.equal(pathname(), '/plants/p02/faults', 'refresh on a plant child page must stay there');
   await page.goBack();
   await ready();
@@ -386,13 +414,124 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(await page.title(), 'WattDesk · Ticket not found');
   assert.equal((await page.locator('.service-detail-missing-title').textContent()).trim(), 'Ticket not found');
 
+  await page.goto(`${origin}/cell-balance?device=inverter`, { waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/cell-balance');
+  assert.equal(await page.title(), 'WattDesk · Cell balance');
+  assert.equal(await page.locator('.cell-balance-view').isVisible(), true);
+  assert.equal(await page.locator('.workspace-empty').isVisible(), false);
+  assert.equal(await page.locator('.cell-balance-header').count(), 1);
+  assert.equal(await page.locator('.cell-balance-header').evaluate(header => header.getBoundingClientRect().height), 40);
+  assert.deepEqual(
+    await page.locator('.cell-balance-header .wd-page-breadcrumb-item').evaluateAll(items => items.map(item => item.textContent.trim())),
+    ['Cell balance'],
+    'Cell balance uses the shared one-level data page header'
+  );
+  assert.equal(await page.locator('.cell-balance-section--ongoing').isVisible(), true);
+  assert.equal(await page.locator('.cell-balance-task-list[data-section="ongoing"] .cell-balance-task-row').count() > 0, true);
+  assert.equal(await page.locator('.cell-balance-task-list[data-section="finished"]').isVisible(), true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/cell-balance', 'refresh on Cell balance stays on the page');
+  assert.equal(await page.locator('.cell-balance-view').isVisible(), true);
+
+  await page.goto(`${origin}/module-balance`, { waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/module-balance');
+  assert.equal(await page.title(), 'WattDesk · Module balance');
+  assert.equal(await page.locator('.module-balance-view').isVisible(), true);
+  assert.equal(await page.locator('.workspace-empty').isVisible(), false);
+  assert.equal(await page.locator('.module-balance-header').count(), 1);
+  assert.equal(
+    await page.locator('.module-balance-header').evaluate(header => header.getBoundingClientRect().height),
+    40
+  );
+  assert.deepEqual(
+    await page.locator('.module-balance-header .wd-page-breadcrumb-item').evaluateAll(
+      items => items.map(item => item.textContent.trim())
+    ),
+    ['Module balance'],
+    'Module balance uses the shared one-level data page header'
+  );
+  assert.equal(await page.locator('.module-balance-section--ongoing').isVisible(), true);
+  assert.equal(
+    await page.locator(
+      '.module-balance-task-list[data-section="ongoing"] .module-balance-task-row'
+    ).count() > 0,
+    true
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/module-balance', 'refresh on Module balance stays on the page');
+  assert.equal(await page.locator('.module-balance-view').isVisible(), true);
+
+  await page.goto(`${origin}/device-track`, { waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/device-track');
+  assert.equal(await page.title(), 'WattDesk · Device track');
+  assert.equal(await page.locator('.device-track-view').isVisible(), true);
+  assert.equal(await page.locator('.workspace-empty').isVisible(), false);
+  assert.equal(await page.locator('.device-track-header').count(), 1);
+  assert.equal(
+    await page.locator('.device-track-header').evaluate(header => header.getBoundingClientRect().height),
+    40
+  );
+  assert.deepEqual(
+    await page.locator('.device-track-header .wd-page-breadcrumb-item').evaluateAll(
+      items => items.map(item => item.textContent.trim())
+    ),
+    ['Device track'],
+    'Device track uses the shared one-level data page header'
+  );
+  assert.equal(await page.locator('.device-track-state--initial').count(), 0);
+  assert.equal(await page.locator('.device-track-search-status').count(), 0);
+  assert.equal(await page.locator('.device-track-description').count(), 0);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/device-track', 'refresh on Device track stays on the page');
+  assert.equal(await page.locator('.device-track-view').isVisible(), true);
+
+  await page.goto(`${origin}/organisation`, { waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/organisation');
+  assert.equal(await page.title(), 'WattDesk · Wattsonic Technology');
+  assert.equal(await page.locator('.organisation-view.is-own-company').isVisible(), true);
+  assert.equal(await page.locator('.workspace-empty').isVisible(), false);
+  assert.equal(await page.locator('.organisation-view.is-own-company .organisation-tree-panel').isVisible(), false);
+  await page.locator('.organisation-hero').waitFor({ state: 'visible' });
+  assert.deepEqual(
+    await page.locator('.organisation-view.is-own-company .organisation-header .wd-page-breadcrumb-item').evaluateAll(
+      items => items.map(item => item.textContent.trim())
+    ),
+    ['Wattsonic Technology'],
+    'Wattsonic Technology displays the current company workspace',
+  );
+
+  await page.goto(`${origin}/teams`, { waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/teams');
+  assert.equal(await page.title(), 'WattDesk · Your teams');
+  assert.equal(
+    await page.getByRole('button', { name: 'Teams', exact: true }).getAttribute('aria-expanded'),
+    'true',
+    'a restored route must expand its collapsed sidebar group',
+  );
+  assert.equal(await page.locator('.organisation-view:not(.is-own-company)').isVisible(), true);
+  assert.equal(await page.locator('.workspace-empty').isVisible(), false);
+  assert.deepEqual(
+    await page.locator('.organisation-view:not(.is-own-company) .organisation-header .wd-page-breadcrumb-item').evaluateAll(
+      items => items.map(item => item.textContent.trim())
+    ),
+    ['Your teams'],
+    'Your teams uses the shared data page header',
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready();
+  assert.equal(pathname(), '/teams', 'refresh on Your teams stays on the page');
+  assert.equal(await page.locator('.organisation-view:not(.is-own-company)').isVisible(), true);
+
   for (const [path, title] of [
     ['/statistics', 'Statistics'],
-    ['/cell-balance', 'Cell balance'],
-    ['/module-balance', 'Module balance'],
-    ['/device-track', 'Device track'],
-    ['/organisation', 'Wattsonic Technology'],
-    ['/teams', 'Your teams'],
     ['/users', 'End users']
   ]) {
     await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });

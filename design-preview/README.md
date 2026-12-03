@@ -1,12 +1,32 @@
 # 本地运行与检查
 
-当前真实页面为 Home、Plants、Service Ticket，电站详情有可刷新的 `/plants/:id` 占位页。需要 Node.js 22 或更新版本，运行网页没有第三方依赖，不需要 npm install。
+当前真实页面为 Home、认证、Plants 列表与电站 Overview / Devices / Site details、Inverter settings、Fault & warning、Service Ticket、Cell balance、Module balance、Device track 与通知中心。Plants 详情、测试 API、工作区标签和深链接均可直接刷新恢复。需要 Node.js 22 或更新版本，运行网页没有第三方依赖，不需要 npm install。
 
 ```powershell
 npm run dev
 ```
 
 打开 [Home](http://127.0.0.1:4173/home?glass=figma)。根路径 `/` 与 `/home.html` 会以 `308` 规范到 `/home`；Plants 为 `/plants`，电站详情为 `/plants/:id`。监听 127.0.0.1:4173，可用 WATTDESK_PREVIEW_PORT 改端口。正式材质只保留 figma。路由规则见 [站点路由](../docs/ROUTING.md)。
+
+当前 Windows 工作区另有一个固定 stub 预览：<http://127.0.0.1:4175/home?glass=figma>。
+它由计划任务 `WattDesk Preview Stub 4175` 管理，登录后自动启动，并由
+`dev/preview-4175.ps1` 在服务退出后每 2 秒自动重启。不要用一次性后台进程替代该
+任务；需要停用时运行 `Stop-ScheduledTask -TaskName 'WattDesk Preview Stub 4175'`。
+
+## 测试 API 数据
+
+继续使用 `preview-start.cmd` 启动的 `4173` 预览即可，不需要另开服务。打开
+<http://127.0.0.1:4173/dev/api-login.html?next=/plants>，该页会把浏览器数据源
+切到 WattDesk 测试 API，登录后进入真实 Plants 列表；测试凭据只从浏览器表单输入，
+Token 存在浏览器 `localStorage`，并镜像到同源 Cookie 作为刷新兜底；刷新和同一
+浏览器新标签无需再次登录。点击
+`Use sample data` 可恢复默认样例数据。Plants 最近一次成功列表会在整页刷新时
+先行恢复并在后台校验，避免先出现整页 Loading 或把已有列表清空。
+本地预览服务还提供仅 `127.0.0.1` 可访问的 `/dev/api-session`：浏览器没有 Token、
+Token 过期或刷新失败时，会用 `.env.local` 中已有的测试凭据自动恢复测试会话，
+无需在每次代码更新后重新登录。该入口不属于正式 API，也不会部署线上。
+
+`npm run dev:test` 仍保留为需要同源代理时的高级启动方式，但不是使用测试数据的前置条件。
 
 ## 页面批注
 
@@ -25,7 +45,7 @@ npm run dev
 npm run check         # 当前 JS 语法
 npm run sync          # 生成精简场景、双主题颜色和文字 styles
 npm run audit:assets  # 缺失/闲置运行资产
-npm test              # 首页、URL 路由、玻璃、主题、字体/圆角和组件行为
+npm test              # 全站分层回归：路由、工作区、共享组件、各业务页与响应式
 npm run test:visual   # 与整理前双主题 × 双尺寸截图比较
 ```
 

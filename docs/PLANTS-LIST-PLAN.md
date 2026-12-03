@@ -397,7 +397,7 @@ type Plant = {
 
 1. **状态合并为一列五态**：`Normal / Attention / Partially offline / Offline / Unbound`，彩色圆点 + 文字；不再拆 Connection 与 Running status 两列，也没有 `COM.` 列。
 2. **没有复选框、行尾菜单、批量条、返回顶部**：整行是唯一主操作，书签是唯一拦截点击的行内元素。
-3. **默认可见列**：电站 / SN / 设备 / 功率 / 状态 / 固件 / 更新；`Company` 默认隐藏，`Plant type` 已从列定义和 `Columns` 菜单移除。
+3. **默认可见列**：电站 / SN / 设备 / 功率 / 状态 / 固件 / 更新；`Company` 自 2026-12-01 起默认隐藏，仍可从 `Columns` 菜单临时显示。`Plant type` 已从列定义和 `Columns` 菜单移除。
 4. **列头只做排序**：没有“隐藏此列 / 筛选此列”的表头菜单，隐藏列只在 `Columns` 菜单里完成，避免两套入口。
 5. **筛选面板是唯一筛选入口**：（2026-10-28 已更新）Company / Device / Connection / Running status 四类 + 独立条件浮窗 + 三态公司树搜索；顶部没有 Offline / Attention 快捷开关。
 6. **搜索覆盖公司、安装商、分销商与 SN**：分销商为示例数据里按公司派生的元数据，不额外建表。

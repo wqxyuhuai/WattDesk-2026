@@ -1,0 +1,17 @@
+{
+  "asset": "home-assets/auth/register-art.png",
+  "figmaFile": "UTQpkiGtVquKh8ohi8kvfx",
+  "figmaFileName": "WattDesk_web_redesign_240409",
+  "page": "登录注册相关页面",
+  "sourceFrame": "register/private/2",
+  "source": "User-exported transparent Figma illustration supplied on 2026-11-26",
+  "sourceSize": {
+    "width": 1480,
+    "height": 1434
+  },
+  "runtime": {
+    "background": "coded layered gradient",
+    "logo": "shared auth topbar only",
+    "copy": "coded 22px / 30px with WattDesk type styles"
+  }
+}

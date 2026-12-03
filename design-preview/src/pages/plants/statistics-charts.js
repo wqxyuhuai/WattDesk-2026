@@ -1,20 +1,10 @@
 import {createTextElement as text} from "../../foundations/dom.js";
 import {motionDuration,motionEasing,reducedMotion} from "../../foundations/motion.js";
-
-const SVG_NS="http://www.w3.org/2000/svg";
-
-function svgNode(name,attributes={},parent){
- const node=document.createElementNS(SVG_NS,name);
- for(const [key,value] of Object.entries(attributes))node.setAttribute(key,String(value));
- if(parent)parent.append(node);
- return node;
-}
-
-function svgText(parent,attributes,value){
- const node=svgNode("text",attributes,parent);
- node.textContent=value;
- return node;
-}
+import {
+  createChartReadout,
+  createSvgNode as svgNode,
+  createSvgText as svgText,
+} from "../../components/chart-primitives.js";
 
 function animateSourceTicks(group,active){
  if(!group||reducedMotion())return;
@@ -33,12 +23,7 @@ function animateSourceTicks(group,active){
 function createFigure(kind,label){
  const figure=text("figure",`plant-overview-stat-chart is-${kind}`);
  figure.setAttribute("aria-label",label);
- const output=text("output","plant-overview-chart-readout");
- output.classList.add("wd-glass--surface","wd-glass-popup");
- const copy=text("span","plant-overview-chart-readout-copy");
- output.append(copy);
- output.setAttribute("aria-live","polite");
- output.setAttribute("aria-atomic","true");
+ const {output,copy}=createChartReadout();
  return {figure,output,copy};
 }
 
@@ -298,7 +283,15 @@ export function createHistoryChart(kind,title){
   const top=10;
   const base=84;
   const x=index=>left+(points.length===1?width/2:index/(points.length-1)*width);
-  const values=points.map(point=>point.value);
+  const directionalGrid=series.id==="grid"&&
+    Array.isArray(series.inputPoints)&&
+    Array.isArray(series.outputPoints);
+  const values=directionalGrid
+    ? [
+      ...series.inputPoints.map(point=>-Math.abs(point.value)),
+      ...series.outputPoints.map(point=>point.value),
+    ]
+    : points.map(point=>point.value);
   const includeZero=series.signed||values.some(value=>value<0);
   const rawMin=includeZero?Math.min(0,...values):Math.min(...values);
   const rawMax=includeZero?Math.max(0,...values):Math.max(...values);
@@ -320,6 +313,51 @@ export function createHistoryChart(kind,title){
    x1:left,y1:includeZero?zeroY:base,x2:left+width,y2:includeZero?zeroY:base,
    class:"plant-overview-history-baseline"
   },svg);
+
+  if(directionalGrid){
+   const step=points.length===1?width:width/(points.length-1);
+   const barWidth=Math.max(2,Math.min(10,step*.48));
+   points.forEach((point,index)=>{
+    const imported=Math.abs(series.inputPoints[index]?.value||0);
+    const exported=series.outputPoints[index]?.value||0;
+    const group=mark(svgNode("g",{},svg));
+    if(exported>0){
+     const topY=y(exported);
+     svgNode("rect",{
+      x:x(index)-barWidth/2,y:topY,width:barWidth,height:zeroY-topY,rx:1.5,
+      class:"plant-overview-history-grid-bar is-injection"
+     },group);
+    }
+    if(imported>0){
+     const bottomY=y(-imported);
+     svgNode("rect",{
+      x:x(index)-barWidth/2,y:zeroY,width:barWidth,height:bottomY-zeroY,rx:1.5,
+      class:"plant-overview-history-grid-bar is-purchase"
+     },group);
+    }
+    const hit=svgNode("rect",{
+     x:Math.max(0,x(index)-step/2),y:top,width:Math.max(5,step),
+     height:base-top+15,fill:"transparent"
+    },group);
+    bindHit(
+     hit,
+     {figure,output,copy},
+     point.fullLabel||point.label,
+     `Purchased: ${imported.toFixed(1)} kWh\nInjected: ${exported.toFixed(1)} kWh`,
+    );
+   });
+   const labelIndices=[...new Set([0,Math.floor((points.length-1)/2),points.length-1])];
+   labelIndices.forEach(index=>{
+    const anchor=index===0?"start":index===points.length-1?"end":"middle";
+    svgText(svg,{
+     x:index===0?left:index===points.length-1?left+width:x(index),
+     y:100,"text-anchor":anchor,class:"plant-overview-history-axis-label"
+    },points[index]?.label||"");
+   });
+   svgNode("title",{},svg).textContent=`${title}, ${series.rangeLabel}`;
+   svgHost.replaceChildren(svg);
+   return;
+  }
 
   if(kind==="month"||series.signed){
    points.forEach((point,index)=>{
@@ -392,7 +430,8 @@ export function createCombinedHistoryChart(kind){
   ["home","Home use"],
   ["solar","Solar energy"],
   ["storage","From iStorage"],
-  ["grid","Grid exchange"]
+   ["grid-purchase","Grid purchase"],
+   ["grid-injection","Grid injection"]
  ].map(([id,label])=>{
   const item=text("span",`plant-overview-history-legend-item is-${id}`);
   item.append(
@@ -416,7 +455,15 @@ export function createCombinedHistoryChart(kind){
   const top=10;
   const base=84;
   const x=index=>left+(points.length===1?width/2:index/(points.length-1)*width);
-  const values=allSeries.flatMap(series=>series.points.map(point=>point.value));
+  const values=allSeries.flatMap(series=>{
+   if(series.id==="grid"&&Array.isArray(series.inputPoints)&&Array.isArray(series.outputPoints)){
+    return [
+     ...series.inputPoints.map(point=>-Math.abs(point.value)),
+     ...series.outputPoints.map(point=>point.value),
+    ];
+   }
+   return series.points.map(point=>point.value);
+  });
   const rawMin=Math.min(0,...values);
   const rawMax=Math.max(0,...values);
   const padding=Math.max(.35,Math.abs(rawMax-rawMin)*.08);
@@ -451,6 +498,30 @@ export function createCombinedHistoryChart(kind){
      class:"plant-overview-history-floor-tick"
     },svg);
    });
+   if(series.id==="grid"&&Array.isArray(series.inputPoints)&&Array.isArray(series.outputPoints)){
+    const step=points.length===1?width:width/(points.length-1);
+    const barWidth=Math.max(1.4,Math.min(8,step*.42));
+    points.forEach((point,index)=>{
+     const imported=Math.abs(series.inputPoints[index]?.value||0);
+     const exported=series.outputPoints[index]?.value||0;
+     const group=mark(svgNode("g",{},svg));
+     if(exported>0){
+      const topY=y(exported);
+      svgNode("rect",{
+       x:x(index)-barWidth/2,y:topY,width:barWidth,height:zeroY-topY,rx:1.5,
+       class:"plant-overview-combined-grid-bar is-injection"
+      },group);
+     }
+     if(imported>0){
+      const bottomY=y(-imported);
+      svgNode("rect",{
+       x:x(index)-barWidth/2,y:zeroY,width:barWidth,height:bottomY-zeroY,rx:1.5,
+       class:"plant-overview-combined-grid-bar is-purchase"
+      },group);
+     }
+    });
+    return;
+   }
    svgNode("path",{
     d:historyPath(series.points,x,y),
     class:`plant-overview-combined-line is-${series.id} plant-overview-chart-mark`
@@ -462,6 +533,7 @@ export function createCombinedHistoryChart(kind){
    allSeries.forEach(series=>{
     const seriesPoint=series.points[index];
     if(!seriesPoint)return;
+    if(series.id==="grid")return;
     if((!dense&&(kind==="year"||index%3===0))||(dense&&index%7===0)||index===points.length-1){
      svgNode("circle",{
       cx:x(index),cy:y(seriesPoint.value),r:1.45,
@@ -474,12 +546,20 @@ export function createCombinedHistoryChart(kind){
     x:Math.max(0,x(index)-step/2),y:top,width:Math.max(dense?1.8:4,step),
     height:base-top+16,fill:"transparent"
    },group);
-   const details=allSeries.map(series=>{
+   const details=allSeries.flatMap(series=>{
     const seriesPoint=series.points[index];
+    if(series.id==="grid"){
+     const imported=Math.abs(series.inputPoints?.[index]?.value||0);
+     const exported=series.outputPoints?.[index]?.value||0;
+     return [
+      `Grid purchase: ${imported.toFixed(1)} kWh`,
+      `Grid injection: ${exported.toFixed(1)} kWh`,
+     ];
+    }
     const value=series.id==="grid"
      ?`${seriesPoint.value>=0?"+":""}${seriesPoint.value.toFixed(1)} kWh`
      :`${seriesPoint.value.toFixed(1)} kWh`;
-    return `${series.title}: ${value}`;
+    return [`${series.title}: ${value}`];
    });
    bindHit(hit,{figure,output,copy},point.fullLabel||point.label,details.join("\n"));
   });
@@ -508,8 +588,11 @@ export function createSavingsChart(data,{showValues=false}={}){
   {label:"Solar > home",value:data.savings*.27},
   {label:"Solar > grid",value:data.savings*.07}
  ];
- const max=Math.max(...rows.map(row=>row.value),.5);
- const maxIndex=rows.reduce((best,row,index)=>row.value>rows[best].value?index:best,0);
+ const maxValue=Math.max(...rows.map(row=>row.value));
+ const max=Math.max(maxValue,.5);
+ const maxIndex=maxValue>0
+  ? rows.reduce((best,row,index)=>row.value>rows[best].value?index:best,0)
+  : -1;
  rows.forEach((item,index)=>{
   const group=mark(text("div","plant-overview-chart-savings-row"));
   group.dataset.value=item.value.toFixed(2);
@@ -632,19 +715,51 @@ export function createSelfPoweredChart(data,{idPrefix="plant-self"}={}){
  const grainTransfer=svgNode("feComponentTransfer",{in:"mono",result:"grain"},grainFilter);
  svgNode("feFuncA",{type:"table",tableValues:"0 0.34"},grainTransfer);
  svgNode("feComposite",{in:"grain",in2:"SourceGraphic",operator:"in"},grainFilter);
- const sources=[
-  {id:"solar",label:"From solar",share:Math.round(data.selfPowered*.28),energy:data.homeToday*Math.round(data.selfPowered*.28)/100},
-  {id:"battery",label:"From battery",share:Math.round(data.selfPowered*.72),energy:data.homeToday*Math.round(data.selfPowered*.72)/100},
-  {id:"grid",label:"From grid",share:Math.max(0,100-Math.round(data.selfPowered*.28)-Math.round(data.selfPowered*.72)),energy:data.homeToday*(100-Math.round(data.selfPowered*.28)-Math.round(data.selfPowered*.72))/100}
- ].sort((a,b)=>b.share-a.share);
+ const directSources=[
+  {id:"solar",label:"From solar",energy:Number(data.solarToHomeToday)||0},
+  {id:"battery",label:"From battery",energy:Number(data.batteryToHomeToday)||0},
+  {id:"grid",label:"From grid",energy:Number(data.gridToHomeToday)||0}
+ ];
+ let sourceShares;
+ if(data.hasSourceBreakdown){
+  const totalEnergy=directSources.reduce((sum,source)=>sum+source.energy,0);
+  if(totalEnergy>0){
+   sourceShares=directSources.map(source=>({...source,share:Math.round(source.energy/totalEnergy*100)}));
+   const remainder=100-sourceShares.reduce((sum,source)=>sum+source.share,0);
+   if(remainder)sourceShares[sourceShares.reduce((largest,source,index,list)=>
+    source.energy>list[largest].energy?index:largest,0)].share+=remainder;
+  }else{
+   sourceShares=directSources.map(source=>({...source,share:0}));
+  }
+ }else if((Number(data.homeToday)||0)>0){
+  const selfPowered=Number(data.selfPowered)||0;
+  const solarShare=Math.round(selfPowered*.28);
+  const batteryShare=Math.round(selfPowered*.72);
+  const gridShare=Math.max(0,100-solarShare-batteryShare);
+  sourceShares=[
+   {id:"solar",label:"From solar",share:solarShare,energy:data.homeToday*solarShare/100},
+   {id:"battery",label:"From battery",share:batteryShare,energy:data.homeToday*batteryShare/100},
+   {id:"grid",label:"From grid",share:gridShare,energy:data.homeToday*gridShare/100}
+  ];
+ }else{
+  sourceShares=directSources.map(source=>({...source,share:0,energy:0}));
+ }
+ const sources=sourceShares.sort((a,b)=>b.share-a.share);
  const cx=135,cy=58;
  const innerRadius=14;
  const maxOuterRadius=56;
  const slotAngle=120;
  const gapSize=5;
  const gapAngle=radius=>Math.asin(Math.min(.49,gapSize/(2*radius)))*180/Math.PI;
+ const calloutPositions=[
+  {x:198,y:32},
+  {x:198,y:94},
+   {x:64,y:42}
+ ];
  sources.forEach((source,sourceIndex)=>{
   const group=mark(svgNode("g",{},svg));
+  group.dataset.source=source.id;
+  group.dataset.share=String(source.share);
   const slotStart=-90+sourceIndex*slotAngle;
   const slotEnd=slotStart+slotAngle;
   const outerRadius=innerRadius+(maxOuterRadius-innerRadius)*(source.share/100);
@@ -688,12 +803,7 @@ export function createSelfPoweredChart(data,{idPrefix="plant-self"}={}){
    "aria-hidden":"true"
   },group);
   const mid=(slotStart+slotEnd)/2;
-  const calloutPositions={
-   battery:{x:198,y:32},
-   solar:{x:198,y:94},
-   grid:{x:67,y:42}
-  };
-  const labelPoint=calloutPositions[source.id]||calloutPositions.battery;
+  const labelPoint=calloutPositions[sourceIndex]||calloutPositions[calloutPositions.length-1];
   const name=source.label.replace(/^From /,"").replace(/^./,letter=>letter.toUpperCase());
   const labelGroup=svgNode("g",{class:"plant-overview-chart-source-label is-outside"},group);
   const onRight=labelPoint.x>cx;
@@ -716,11 +826,17 @@ export function createCurrentStateChart(data){
  const figure=text("figure","plant-overview-stat-chart is-current plant-current-state");
  figure.setAttribute("aria-label","Current operating state and power");
  const list=text("div","plant-current-state-list");
+ const formatPower=(value,{showPlus=false}={})=>{
+  const numeric=Number(value)||0;
+  const normalized=Math.abs(numeric)<.05?0:numeric;
+  const sign=normalized<0?"−":normalized>0&&showPlus?"+":"";
+  return `${sign}${Math.abs(normalized).toFixed(1)}`;
+ };
  const rows=[
-  {id:"battery",name:"Battery",state:data.batteryRate>0.05?"Charging":data.batteryRate<-0.05?"Discharging":"Standby",valueText:`${data.batteryRate<0?"−":""}${Math.abs(data.batteryRate).toFixed(1)}`},
-  {id:"grid",name:"Grid",state:data.grid>0?"Importing":"Exporting",valueText:`${data.grid>0?"+":"−"}${Math.abs(data.grid).toFixed(1)}`},
-  {id:"home",name:"Home",state:"Using",valueText:data.home.toFixed(1)},
-  {id:"solar",name:"Solar",state:"Generating",valueText:data.solar.toFixed(1)}
+  {id:"battery",name:"Battery",state:data.batteryRate>0.05?"Charging":data.batteryRate<-0.05?"Discharging":"Standby",valueText:formatPower(data.batteryRate)},
+  {id:"grid",name:"Grid",state:data.grid>0?"Importing":"Exporting",valueText:formatPower(data.grid,{showPlus:true})},
+  {id:"home",name:"Home",state:"Using",valueText:formatPower(data.home)},
+  {id:"solar",name:"Solar",state:"Generating",valueText:formatPower(data.solar)}
  ];
  rows.forEach((item,index)=>{
   const row=mark(text("div","plant-current-state-row"));

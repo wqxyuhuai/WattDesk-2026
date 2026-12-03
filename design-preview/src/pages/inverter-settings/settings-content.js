@@ -1,5 +1,5 @@
 import {ECONOMIC_MODES,MODES,isEconomicDraft,timeToMinutes} from "./settings-model.js";
-import {formatAbsoluteDate} from "../../foundations/time.js";
+import {formatAbsoluteDate,formatAbsoluteTime} from "../../foundations/time.js";
 import {
  CAPABILITY_OPTIONS,
  CT_CURRENT_MODE_OPTIONS,
@@ -31,7 +31,7 @@ const iconMarkup=name=>`<i class="isw-icon" data-isw-icon="${name}" aria-hidden=
 const settingsSelect=(path,value,label,options,className="")=>`<span class="isw-select-slot" data-isw-settings-select="${path}" data-isw-settings-select-value="${encodeURIComponent(String(value))}" data-isw-settings-select-label="${label}" data-isw-settings-select-options="${encodeURIComponent(JSON.stringify(options))}"${className?` data-isw-settings-select-class="${className}"`:""}></span>`;
 const POINTS=SETTINGS_POINT_CONTRACTS;
 const ecoPowerRange=settingRange("eco.power","%");
-const sw=path=>`<span class="isw-switch-slot" data-isw-switch="${path}"></span>`;
+const sw=(path,label="")=>`<span class="isw-switch-slot" data-isw-switch="${path}"${label?` data-isw-log-label="${escapeAttribute(label)}"`:""}></span>`;
 const seg=(path,options,current)=>{
  const normalized=options.map(option=>typeof option==="string"?{label:option}:option);
  const encoded=encodeURIComponent(JSON.stringify(normalized));
@@ -205,18 +205,20 @@ function socRangeCard(entry,kind){
  </section>`;
 }
 
-function batteryConfigCard(entry,{parallelRow=false,parallelMasterUnknown=false}={}){
+function batteryConfigCard(entry,{parallelRow=false,parallelMasterUnknown=false,bankEnable=false}={}){
  const hideParallelConfig=parallelRow&&parallelMasterUnknown;
  const fields=Object.fromEntries(batteryConfigurationFields(entry).map(field=>[field.id,field]));
+ const bankDisabled=bankEnable&&!fields.active.value;
  return `<section class="isw-panel" data-isw-battery-config="${entry.key}">
   ${parallelRow?row("Parallel Battery Operation","Operate both connected batteries as one bank. Turn it off to configure each battery separately",sw("battery.parallel"),true):""}
   ${parallelRow&&parallelMasterUnknown?batteryParallelWarning():""}
   ${hideParallelConfig?"":`
-   ${row(fields.brand.label,fields.brand.hint,`<span class="isw-select-slot" data-isw-battery-brand="${fields.brand.path}" data-isw-battery-brand-value="${encodeURIComponent(fields.brand.value)}" data-isw-battery-brand-label="${entry.label} Battery Brand" data-isw-log-label="${entry.label} Battery Brand"></span>`,true)}
-    ${row(fields.enabled.label,fields.enabled.hint,sw(fields.enabled.path),true)}
-    ${row(fields.protocol.label,fields.protocol.hint,settingsSelect(fields.protocol.path,fields.protocol.value,`${entry.label} Battery Protocol`,fields.protocol.options,"isw-battery-protocol-trigger"),true)}
-   ${row(fields.chargeMax.label,fields.chargeMax.hint,batteryCurrent(fields.chargeMax.path,fields.chargeMax.value,`${entry.label} Max. Charge Current`),true)}
-   ${row(fields.dischargeMax.label,fields.dischargeMax.hint,batteryCurrent(fields.dischargeMax.path,fields.dischargeMax.value,`${entry.label} Max. Discharge Current`),true)}`}
+   ${bankEnable?row(fields.active.label,fields.active.hint,sw(fields.active.path,`${entry.label} Battery Enabled`),true):""}
+   ${bankDisabled?"":`
+    ${row(fields.brand.label,fields.brand.hint,`<span class="isw-select-slot" data-isw-battery-brand="${fields.brand.path}" data-isw-battery-brand-value="${encodeURIComponent(fields.brand.value)}" data-isw-battery-brand-label="${entry.label} Battery Brand" data-isw-log-label="${entry.label} Battery Brand"></span>`,true)}
+    ${row(fields.enabled.label,fields.enabled.hint,sw(fields.enabled.path,`${entry.label} BMS Communication`),true)}
+    ${row(fields.chargeMax.label,fields.chargeMax.hint,batteryCurrent(fields.chargeMax.path,fields.chargeMax.value,`${entry.label} Max. Charge Current`),true)}
+    ${row(fields.dischargeMax.label,fields.dischargeMax.hint,batteryCurrent(fields.dischargeMax.path,fields.dischargeMax.value,`${entry.label} Max. Discharge Current`),true)}`}`}
  </section>`;
 }
 
@@ -231,7 +233,7 @@ function pageBattery(model){
  const configuration=showParallel&&battery.parallel
   ?batteryConfigCard(entries[0],{parallelRow:true,parallelMasterUnknown})
   :`${showParallel?`<section class="isw-panel" data-isw-battery-parallel><div class="isw-row"><div class="isw-row-copy"><div class="isw-row-label isw-row-label--secondary">Parallel Battery Operation</div><div class="isw-row-hint">Operate both connected batteries as one bank. Turn it off to configure each battery separately</div></div>${sw("battery.parallel")}</div></section>`:""}
-    ${entries.map(entry=>`${bankTitle(entry)}${batteryConfigCard(entry)}`).join("")}`;
+    ${entries.map(entry=>`${bankTitle(entry)}${batteryConfigCard(entry,{bankEnable:multiBank})}`).join("")}`;
  const heatingRows=multiBank
   ? entries.map(entry=>row(`Keep ${entry.label} Warm`,"Pre-heats the battery instead of blocking charge when the pack is cold",sw(`battery.${entry.key}.warm`),true)).join("")
   :row("Keep Battery Warm","Pre-heats the battery instead of blocking charge when the pack is cold",sw("battery.common.warm"),true);
@@ -431,21 +433,67 @@ function pageMppt(model){
 
 function pageCt(model){
  const ct=model.S.ct;
- const status=value=>value==="ok"?`<span class="isw-status isw-status--success"><i></i>Correct</span>`:value==="rev"?`<span class="isw-status isw-status--warning"><i></i>Reversed</span>`:`<span class="isw-status isw-status--idle"><i></i>Not checked</span>`;
+ const pageSize=5;
+ const totalPages=Math.max(1,Math.ceil(ct.history.length/pageSize));
+ const page=Math.max(0,Math.min(totalPages-1,Number(ct.page)||0));
+ const timeZone=model.S.tou?.config?.timezone;
+ const timeMarkup=(value,className="")=>{
+  if(!Number.isFinite(Number(value)))return '<span class="isw-ct-history-empty">—</span>';
+  const date=new Date(Number(value));
+  const label=formatAbsoluteTime(date,{timeZone});
+  return `<time${className?` class="${className}"`:""} datetime="${escapeAttribute(date.toISOString())}" title="${escapeAttribute(label)}">${label}</time>`;
+ };
+ const statusLabel={FINISHED:"Finished",TIMEOUT:"Timeout",PROTOCOL_ERROR:"Error",CHECKING:"Checking"};
+ const reasonsFor=entry=>Array.isArray(entry.reasons)?entry.reasons.filter(Boolean):entry.reason?[entry.reason]:[];
+ const isFailureEntry=entry=>entry.status!=="FINISHED"||entry.derating==="Yes"||reasonsFor(entry).length>0;
+ const statusTone=entry=>entry.status==="PROTOCOL_ERROR"?"danger":entry.status==="TIMEOUT"?"warning":entry.status==="CHECKING"?"signal":entry.derating==="Yes"?"warning":"success";
+ const historyRows=ct.history.slice(page*pageSize,page*pageSize+pageSize);
+ const latestSuccess=ct.history.find(entry=>entry.status==="FINISHED"&&entry.derating!=="Yes"&&!reasonsFor(entry).length);
+ const latestFailure=ct.history.find(isFailureEntry);
+ const resultCard=(entry,success)=>{
+  const reasons=reasonsFor(entry);
+  const derating=entry?.derating==="Yes";
+  const title=success?"Self-check Success":derating?"Derating Operation":"Self-check Failed";
+  const kind=success?"success":derating?"derating":"failure";
+  return `<section class="isw-ct-result isw-ct-result--${success?"success":derating?"warning":"danger"}" data-isw-ct-result="${kind}"${entry?` data-isw-ct-result-id="${escapeAttribute(entry.id)}"`:""} role="status">
+   <div class="isw-ct-result-main">
+    <i class="isw-icon isw-ct-result-icon" data-isw-icon="ctResult" aria-hidden="true"></i>
+    <strong class="isw-ct-result-title">${title}</strong>
+   </div>
+   ${success
+    ?`<div class="isw-ct-result-time-wrap"><span>Finished</span>${timeMarkup(entry?.finishAt,"isw-ct-result-time")}</div>`
+    :`<div class="isw-ct-result-tags" aria-label="Self-check errors">${reasons.map(reason=>`<span class="isw-ct-result-tag">${escapeAttribute(reason)}</span>`).join("")}</div>`}
+  </section>`;
+ };
+ const resultMarkup=latestSuccess||latestFailure?`<h3 class="isw-group-title">Self-check status</h3>
+ <section class="isw-ct-results" aria-label="Self-check result states">
+  ${latestSuccess?resultCard(latestSuccess,true):""}
+  ${latestFailure?resultCard(latestFailure,false):""}
+ </section>`:"";
  return `<h2 class="isw-page-title">CT Detection</h2>
  <h3 class="isw-group-title">CT Self-check</h3>
  <section class="isw-panel">
   ${row("Current Mode","Selects whether grid current is measured from the meter or the CT clamps",seg("ctCurrentMode",CT_CURRENT_MODE_OPTIONS,model.S.ctCurrentMode),true)}
- ${row("Direction check","Checks each phase clamp for a reversed installation",actionButton(ct.running?"Checking...":"Run check","ctRun","primary",ct.running))}
+  ${row("Direction check","Checks each phase clamp for a reversed installation",actionButton(ct.running?"Checking...":"Run check","ctRun","primary",ct.running))}
  </section>
- <h3 class="isw-group-title">Result</h3>
- <section class="isw-table isw-table--readonly-data">
-  ${tableRow("1fr auto",`<span class="isw-table-symbol">L1</span>${status(ct.l1)}`)}
-  ${tableRow("1fr auto",`<span class="isw-table-symbol">L2</span>${status(ct.l2)}`)}
-  ${tableRow("1fr auto",`<span class="isw-table-symbol">L3</span>${status(ct.l3)}`)}
-  ${tableRow("1fr auto",`<span class="isw-table-symbol">Last check</span><span data-isw-time-minutes="${ct.lastMinutesAgo}"></span>`)}
- </section>
- ${ct.l3==="rev"?note("L3 reads a reversed direction. Flip the clamp on L3, or swap its two signal leads, then run the check again. Readings on that phase stay unreliable until the check passes."):note("Run the check again after any change to the clamps or to their wiring.")}`;
+ ${resultMarkup}
+ <h3 class="isw-group-title">Self-check history</h3>
+ <section class="isw-table isw-ct-history-table" role="table" aria-label="Self-check history">
+  ${tableHead("104px 104px 84px 64px 68px minmax(120px,1fr)","<span role=\"columnheader\">Start Time</span><span role=\"columnheader\">Finish Time</span><span role=\"columnheader\">Status</span><span role=\"columnheader\">Running</span><span role=\"columnheader\">Derating</span><span role=\"columnheader\">Reason</span>","isw-ct-history-head").replace('class="isw-table-head isw-ct-history-head"','class="isw-table-head isw-ct-history-head" role="row"')}
+  ${historyRows.length?historyRows.map(entry=>`<div class="isw-table-row isw-ct-history-row isw-ct-history-row--${statusTone(entry)}" role="row" data-isw-ct-history-row>
+   <span role="cell" class="isw-ct-history-time" data-label="Start Time">${timeMarkup(entry.startAt)}</span>
+   <span role="cell" class="isw-ct-history-time" data-label="Finish Time">${timeMarkup(entry.finishAt)}</span>
+   <span role="cell" data-label="Status"><span class="isw-ct-history-status isw-ct-history-status--${statusTone(entry)}">${statusLabel[entry.status]||String(entry.status||"—")}</span></span>
+   <span role="cell" class="isw-ct-history-plain" data-label="Running">${escapeAttribute(entry.running||"—")}</span>
+   <span role="cell" class="isw-ct-history-plain" data-label="Derating">${escapeAttribute(entry.derating||"—")}</span>
+   <span role="cell" class="isw-ct-history-reason" data-label="Reason">${reasonsFor(entry).length?reasonsFor(entry).map(reason=>`<span class="isw-ct-history-reason-tag" title="${escapeAttribute(reason)}">${escapeAttribute(reason)}</span>`).join(""):"—"}</span>
+  </div>`).join(""):`<div class="isw-table-row isw-ct-history-empty-row" role="row"><span role="cell">No records</span></div>`}
+  <footer class="isw-ct-history-footer">
+   <span class="isw-ct-history-page">${page+1} / ${totalPages}</span>
+   ${actionButton("Previous","ctPrev","neutral",page===0)}
+   ${actionButton("Next","ctNext","neutral",page>=totalPages-1)}
+  </footer>
+ </section>`;
 }
 
 function pageOperations(model){

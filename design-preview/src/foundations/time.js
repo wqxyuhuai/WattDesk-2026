@@ -3,6 +3,7 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 export const RELATIVE_TIME_WINDOW = 7 * DAY;
+const formatterCache=new Map();
 
 function asDate(value){
   const date=value instanceof Date?new Date(value.getTime()):new Date(value);
@@ -14,23 +15,79 @@ function plural(value,unit){
   return `${value} ${unit}${value===1?"":"s"} ago`;
 }
 
-export function formatAbsoluteTime(value){
+function dateParts(value,timeZone){
   const date=asDate(value);
-  const pad=part=>String(part).padStart(2,"0");
-  return `${date.getFullYear()}/${pad(date.getMonth()+1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const cacheKey=String(timeZone||"");
+  let formatter=formatterCache.get(cacheKey);
+  if(!formatter){
+  const options={
+    year:"numeric",month:"2-digit",day:"2-digit",
+    hour:"2-digit",minute:"2-digit",second:"2-digit",
+    hourCycle:"h23"
+  };
+  if(timeZone)options.timeZone=timeZone;
+  try{
+    formatter=new Intl.DateTimeFormat("en-GB",options);
+  }catch{
+    delete options.timeZone;
+    formatter=new Intl.DateTimeFormat("en-GB",options);
+  }
+   formatterCache.set(cacheKey,formatter);
+  }
+  return Object.fromEntries(
+    formatter.formatToParts(date)
+      .filter(part=>part.type!=="literal")
+      .map(part=>[part.type,part.value])
+  );
 }
 
-export function formatAbsoluteDate(value){
+export function formatAbsoluteTime(value,{timeZone}={}){
   const date=asDate(value);
+  const parts=dateParts(date,timeZone);
   const pad=part=>String(part).padStart(2,"0");
-  return `${date.getFullYear()}/${pad(date.getMonth()+1)}/${pad(date.getDate())}`;
+  return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
-export function formatClockTime(value,{seconds=true}={}){
+export function formatAbsoluteDate(value,{timeZone}={}){
   const date=asDate(value);
-  const pad=part=>String(part).padStart(2,"0");
-  const clock=`${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return seconds?`${clock}:${pad(date.getSeconds())}`:clock;
+  const parts=dateParts(date,timeZone);
+  return `${parts.year}/${parts.month}/${parts.day}`;
+}
+
+export function formatClockTime(value,{seconds=true,timeZone}={}){
+  const date=asDate(value);
+  const parts=dateParts(date,timeZone);
+  const clock=`${parts.hour}:${parts.minute}`;
+  return seconds?`${clock}:${parts.second}`:clock;
+}
+
+export function formatYearMonth(value,{timeZone}={}){
+  const parts=dateParts(value,timeZone);
+  return `${parts.year}-${parts.month}`;
+}
+
+export function zonedStartOfDay(value,{timeZone}={}){
+  const match=String(value||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!match)return null;
+  const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+  const desired=Date.UTC(year,month-1,day);
+  if(!timeZone)return new Date(year,month-1,day).getTime();
+  let timestamp=desired;
+  for(let index=0;index<4;index+=1){
+    const parts=dateParts(new Date(timestamp),timeZone);
+    const actual=Date.UTC(
+      Number(parts.year),
+      Number(parts.month)-1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second)
+    );
+    const correction=desired-actual;
+    timestamp+=correction;
+    if(correction===0)break;
+  }
+  return timestamp;
 }
 
 export function dateFromAgeMinutes(minutes,{now=Date.now()}={}){
@@ -40,7 +97,8 @@ export function dateFromAgeMinutes(minutes,{now=Date.now()}={}){
 
 export function formatTimestamp(value,{
   now=Date.now(),
-  absoluteAfter=RELATIVE_TIME_WINDOW
+  absoluteAfter=RELATIVE_TIME_WINDOW,
+  timeZone
 }={}){
   const date=asDate(value);
   const elapsed=Math.max(0,Number(now)-date.getTime());
@@ -49,9 +107,9 @@ export function formatTimestamp(value,{
   if(elapsed<HOUR)return plural(Math.floor(elapsed/MINUTE),"minute");
   if(elapsed<DAY)return plural(Math.floor(elapsed/HOUR),"hour");
   if(elapsed<absoluteAfter)return plural(Math.floor(elapsed/DAY),"day");
-  return formatAbsoluteTime(date);
+  return formatAbsoluteTime(date,{timeZone});
 }
 
-export function formatAgeMinutes(minutes,{now=Date.now(),absoluteAfter=RELATIVE_TIME_WINDOW}={}){
-  return formatTimestamp(dateFromAgeMinutes(minutes,{now}),{now,absoluteAfter});
+export function formatAgeMinutes(minutes,{now=Date.now(),absoluteAfter=RELATIVE_TIME_WINDOW,timeZone}={}){
+  return formatTimestamp(dateFromAgeMinutes(minutes,{now}),{now,absoluteAfter,timeZone});
 }

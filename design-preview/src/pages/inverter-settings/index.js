@@ -22,7 +22,6 @@ import {createSettingsModel,ECONOMIC_MODES,isEconomicDraft,modeIndexFromLabel,MO
 import {GRID_PAGES,MPPT_PARALLEL_HINT,NAV_GROUPS,PAGES,backupOutputSafetyNotice,formatSigned,mpptGroupLabel} from "./settings-content.js";
 import {
  BATTERY_BRAND_OPTIONS,
- BATTERY_PROTOCOL_OPTIONS,
  CAPABILITY_OPTIONS,
  CT_CURRENT_MODE_OPTIONS,
  DI_PORT_OPTIONS,
@@ -57,6 +56,7 @@ const ICONS=Object.freeze({
  offgrid:settingIconURL("offGridMode"),
  cap:settingIconURL("peakLoadShiftingMode"),
  info:assetURL("plants/detail/info2.svg"),
+ ctResult:settingIconURL("ctDetection"),
  warning:opaqueMaskURL("light/imgBoldEssentionalUiDanger.svg"),
  chevron:opaqueMaskURL("asset-14.svg"),
  plus:assetURL("plants/plus.svg"),
@@ -544,7 +544,7 @@ function createWindow({device,model,onCancel,onSave,glass,toast,registerPanel,to
  const titleLayer=text("div","isw-title-layer");
  titleLayer.hidden=true;
  const titleRule=text("div","isw-title-rule");
- const actions=text("footer","isw-actions");
+ const actions=text("footer","isw-actions wd-dialog-actions");
  actions.hidden=true;
  actions.inert=true;
  actions.setAttribute("aria-hidden","true");
@@ -1060,7 +1060,7 @@ function crossfadeView(page,outgoingPage,outgoingTitle,layoutSnapshot,subTransit
     continue;
    }
    const row=slot.closest(".isw-row");
-   const label=row?.querySelector(".isw-row-label")?.textContent?.trim()||path;
+   const label=slot.dataset.iswLogLabel?.trim()||row?.querySelector(".isw-row-label")?.textContent?.trim()||path;
    if(path==="features.backupOutput"&&row){
     const guardBackupOutput=event=>{
      if(!model.S.ops.running)return;
@@ -2198,14 +2198,41 @@ function hydrateEconomy(page){
    return;
   }
   if(action==="ctRun"){
+   if(model.S.ct.running)return;
+   const startedAt=Date.now();
    model.S.ct.running=1;
    refresh();
    schedule(()=>{
+    const derating=(Number(model.S.ct.sequence)||0)%2===0;
+    const finishAt=Date.now();
+    const reasons=derating?["L3 Reversed","CT Loss A"]:[];
+    model.S.ct.sequence=(Number(model.S.ct.sequence)||0)+1;
+    model.S.ct.history.unshift({
+     id:`ct-${finishAt.toString(36)}`,
+     startAt:startedAt,
+     finishAt,
+     status:"FINISHED",
+     running:"Normal",
+     derating:derating?"Yes":"No",
+     reasons,
+     source:"DESK"
+    });
+    model.S.ct.history=model.S.ct.history.slice(0,50);
+    model.S.ct.page=0;
     model.S.ct.running=0;
-    model.S.ct.l3="ok";
-    model.S.ct.lastMinutesAgo=0;
     refresh();
    },1400);
+   return;
+  }
+  if(action==="ctPrev"||action==="ctNext"){
+   const pageSize=5;
+   const totalPages=Math.max(1,Math.ceil(model.S.ct.history.length/pageSize));
+   const current=Math.max(0,Math.min(totalPages-1,Number(model.S.ct.page)||0));
+   const next=action==="ctPrev"?Math.max(0,current-1):Math.min(totalPages-1,current+1);
+   if(next===current)return;
+   model.S.ct.page=next;
+   pendingFocus={type:"ctPage",value:action==="ctPrev"?"Previous":"Next"};
+   refresh();
    return;
   }
   if(action==="ipsStart"){
@@ -2272,6 +2299,7 @@ function hydrateEconomy(page){
   if(focus.type==="ecoMode")target=content.querySelector(`[data-isw-eco-mode-trigger="${CSS.escape(focus.id)}"]`);
   if(focus.type==="ecoAdd")target=content.querySelector("[data-isw-eco-add]");
   if(focus.type==="interval")target=content.querySelector(`[data-isw-interval-path="${CSS.escape(focus.path||"mppt.interval")}"]`);
+  if(focus.type==="ctPage")target=[...content.querySelectorAll('[data-isw-action="ctPrev"],[data-isw-action="ctNext"]')].find(button=>button.textContent.trim()===focus.value);
   if(focus.type==="reacMode")target=content.querySelector("[data-isw-reac-mode-trigger]");
   if(focus.type==="ridePriority")target=content.querySelector(`[data-isw-ride-priority-trigger="${CSS.escape(focus.value)}"]`);
   if(focus.type==="batteryBrand")target=content.querySelector(`[data-isw-battery-brand="${CSS.escape(focus.value)}"]`);
@@ -2821,9 +2849,6 @@ function syncGate({animate=false,preserveCardRect=null}={}){
   if(path==="limits.exportPermission"){
    return EXPORT_PERMISSION_OPTIONS.find(option=>option.value===value)?.label??String(value);
   }
-  if(path.endsWith(".protocol")){
-   return BATTERY_PROTOCOL_OPTIONS.includes(value)?value:String(value);
-  }
   if(path==="capability")return CAPABILITY_OPTIONS[Number(value)]??String(value);
   if(path==="di")return DI_PORT_OPTIONS[Number(value)]??String(value);
   if(path==="net.iface")return NETWORK_INTERFACE_OPTIONS[Number(value)]??String(value);
@@ -2994,7 +3019,10 @@ function syncGate({animate=false,preserveCardRect=null}={}){
   });
  });
  cancel.addEventListener("click",revertChanges);
- close.addEventListener("click",closeWindow);
+ close.addEventListener("click",()=>{
+  if(document.documentElement.dataset.standaloneSettings==="true")return;
+  closeWindow();
+ });
  save.addEventListener("click",()=>{
   try{
    const invalidField=content.querySelector(".isw-number.is-invalid input,.isw-mini-number.is-invalid input,.isw-eco-percent-field.is-invalid input,.isw-eco-time-range-field.is-invalid input");
@@ -3165,6 +3193,7 @@ export function openInverterSettings({
   batteryPathCount:device.batteryPathCount,
   supportsBatteryParallel:device.supportsBatteryParallel,
   batteryMasterBattery:device.batteryMasterBattery,
+  batteryParallel:device.batteryParallel,
   mpptInventoryPoints:device.mpptInventoryPoints,
   mpptGroupPoints:device.mpptGroupPoints,
   siteDetails,

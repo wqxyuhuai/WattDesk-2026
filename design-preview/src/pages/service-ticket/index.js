@@ -10,9 +10,11 @@ import {assetURL,createMaskedIcon,opaqueMaskURL} from "../../components/icons.js
 import {createAvatar} from "../../components/avatar.js";
 import {createStandardButton} from "../../components/controls.js";
 import {createConfirmDialog} from "../../components/confirm-dialog.js";
+import {createImagePreview} from "../../components/image-preview.js";
 import {createSearchField} from "../../components/search-surface.js";
 import {createScrollFeedback} from "../../components/scroll-feedback.js";
 import {createPageHeader,createPageHeaderAction} from "../../components/page-header.js";
+import {createSkeleton} from "../../components/skeleton.js";
 import {createTimeLabel} from "../../components/time-label.js";
 import {mountPixelCard} from "../../components/pixel-card.js";
 import {mountFlipCardInteraction} from "../../components/flip-card.js";
@@ -47,11 +49,26 @@ const STATUS_FILTERS=Object.freeze([
   {id:"ongoing",label:"Ongoing"},
   {id:"closed",label:"Closed"}
 ]);
+const TICKET_PERMISSIONS=Object.freeze([
+  "Add_service_ticket",
+  "Edit_service_ticket",
+  "Delete_service_ticket",
+  "Comment_service_ticket",
+  "Reply_service_ticket",
+  "Edit_comment",
+  "Delete_comment",
+  "Edit_service_ticket_status"
+]);
 
 let nextLocalTicket=1;
 
 const cloneTickets=()=>JSON.parse(JSON.stringify(SERVICE_TICKETS));
-const plantName=id=>plantById(id)?.name||"?";
+const plantName=value=>{
+  if(value&&typeof value==="object"){
+    return value.plantName||plantById(value.plantId)?.name||"?";
+  }
+  return plantById(value)?.name||"?";
+};
 
 function maskedPlus(){
   return createMaskedIcon(assetURL("plants/plus.svg"),"service-icon service-icon--14 wd-control-icon");
@@ -82,7 +99,7 @@ function maskedPlantDisclosure(){
 }
 
 function userAvatar(user,size=30){
-  const avatar=createAvatar(user.initials,{size,className:"service-avatar"});
+  const avatar=createAvatar(user.initials,{size,className:"service-avatar",src:user.avatar});
   avatar.setAttribute("aria-label",user.name);
   avatar.title=user.name;
   return avatar;
@@ -94,11 +111,12 @@ function excerpt(value,length=180){
 }
 
 function commentCount(ticket){
-  return ticket.comments?.length||0;
+  return Number(ticket.replyCount)>0?Number(ticket.replyCount):ticket.comments?.length||0;
 }
 
 function mentionedBy(ticket,userId){
-  return Boolean(ticket.mentionedUserIds?.includes(userId)) ||
+  return Boolean(ticket.mentionedMe) ||
+    Boolean(ticket.mentionedUserIds?.includes(userId)) ||
     Boolean(ticket.comments?.some(comment=>comment.mentionedUserIds?.includes(userId)));
 }
 
@@ -149,12 +167,88 @@ function paragraphBlock(value,className="service-body-text"){
   return body;
 }
 
-function attachmentView(attachment,{compact=false}={}){
+const PREVIEWABLE_IMAGE_EXTENSIONS=Object.freeze(new Set([
+  "avif","bmp","gif","jpeg","jpg","png","svg","webp"
+]));
+const BROWSER_VIEWABLE_EXTENSIONS=Object.freeze(new Set([
+  "csv","json","log","md","pdf","text","tsv","txt","xml","yaml","yml"
+]));
+const BROWSER_VIEWABLE_TYPES=Object.freeze(new Set([
+  "application/json",
+  "application/pdf",
+  "application/xml",
+  "text/csv",
+  "text/markdown",
+  "text/plain",
+  "text/tab-separated-values",
+  "text/xml"
+]));
+
+function attachmentExtension(attachment){
+  const match=String(attachment?.name||"").trim().toLowerCase().match(/\.([a-z0-9]+)$/);
+  return match?.[1]||"";
+}
+
+function attachmentMime(attachment){
+  const explicit=String(
+    attachment?.mimeType||attachment?.contentType||attachment?.mime||""
+  ).toLowerCase();
+  if(explicit)return explicit;
+  return String(attachment?.rawFile?.type||"").toLowerCase();
+}
+
+export function isImageAttachment(attachment){
+  return attachment?.kind==="image"||
+    attachmentMime(attachment).startsWith("image/")||
+    PREVIEWABLE_IMAGE_EXTENSIONS.has(attachmentExtension(attachment));
+}
+
+export function attachmentActionFor(attachment){
+  if(!attachment?.url)return "unavailable";
+  if(isImageAttachment(attachment))return "preview";
+  const mime=attachmentMime(attachment);
+  if(BROWSER_VIEWABLE_TYPES.has(mime)||BROWSER_VIEWABLE_EXTENSIONS.has(attachmentExtension(attachment))){
+    return "open";
+  }
+  return "download";
+}
+
+function attachmentImage(attachment,index){
+  return {
+    id:String(attachment?.id||index),
+    url:String(attachment?.url||attachment?.previewUrl||""),
+    name:String(attachment?.name||`Image ${index+1}`),
+    alt:String(attachment?.name||`Image ${index+1}`)
+  };
+}
+
+function downloadAttachment(attachment,onNotify){
+  const anchor=document.createElement("a");
+  anchor.href=attachment.url;
+  anchor.download=attachment.name||"attachment";
+  anchor.target="_blank";
+  anchor.rel="noopener noreferrer";
+  anchor.hidden=true;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  onNotify?.(`Downloading ${attachment.name||"attachment"}`);
+}
+
+function attachmentView(attachment,{
+  compact=false,
+  glass=null,
+  imageItems=[],
+  imageIndex=-1,
+  onNotify=null
+}={}){
   const item=text("div",`service-attachment ${compact?"service-attachment--compact":""}`.trim());
-  if(attachment.previewUrl&&attachment.kind==="image"){
+  const isImage=isImageAttachment(attachment);
+  const imageSource=attachment.previewUrl||attachment.url;
+  if(isImage&&imageSource){
     const image=document.createElement("img");
     image.className="service-attachment-image";
-    image.src=attachment.previewUrl;
+    image.src=imageSource;
     image.alt=attachment.name||"Attachment preview";
     item.append(image);
   }else{
@@ -165,13 +259,58 @@ function attachmentView(attachment,{compact=false}={}){
     );
     item.append(file);
   }
+  const action=attachmentActionFor(attachment);
+  if(action==="unavailable")return item;
+  item.tabIndex=0;
+  item.classList.add(`is-${action}`);
+  item.dataset.attachmentAction=action;
+  item.setAttribute("role","button");
+  item.setAttribute(
+    "aria-label",
+    action==="preview"
+      ? `Preview image ${attachment.name||""}`.trim()
+      : action==="open"
+        ? `Open ${attachment.name||"attachment"} in a new page`
+        : `Download ${attachment.name||"attachment"}`
+  );
+  if(action==="preview")item.setAttribute("aria-haspopup","dialog");
+  const activate=()=>{
+    if(action==="preview"){
+      createImagePreview({
+        glass,
+        title:"Attachment preview",
+        images:imageItems.length?imageItems:[attachmentImage(attachment,0)],
+        startIndex:Math.max(0,imageIndex),
+        previousLabel:"Previous image",
+        nextLabel:"Next image"
+      });
+      return;
+    }
+    if(action==="open"){
+      window.open(attachment.url,"_blank","noopener,noreferrer");
+      return;
+    }
+    downloadAttachment(attachment,onNotify);
+  };
+  item.addEventListener("click",activate);
+  item.addEventListener("keydown",event=>{
+    if(event.key!=="Enter"&&event.key!==" ")return;
+    event.preventDefault();
+    activate();
+  });
   return item;
 }
 
-function attachmentList(attachments,{compact=false}={}){
+function attachmentList(attachments,{compact=false,glass=null,onNotify=null}={}){
   if(!attachments?.length)return null;
   const list=text("div",`service-attachment-list ${compact?"service-attachment-list--compact":""}`.trim());
-  for(const attachment of attachments)list.append(attachmentView(attachment,{compact}));
+  const imageItems=attachments
+    .filter(attachment=>attachmentActionFor(attachment)==="preview")
+    .map(attachmentImage);
+  for(const attachment of attachments){
+    const imageIndex=imageItems.findIndex(image=>image.id===String(attachment.id));
+    list.append(attachmentView(attachment,{compact,glass,imageItems,imageIndex,onNotify}));
+  }
   return list;
 }
 
@@ -182,6 +321,7 @@ function makeAttachment(file,index){
     kind:file.type.startsWith("image/")?"image":"file",
     name:file.name,
     size:file.size,
+    rawFile:file,
     previewUrl,
     localFile:true
   };
@@ -194,6 +334,13 @@ export function createServiceTicketPage({
   close,
   toggle,
   toast,
+  repository,
+  fixedPlantId = "",
+  timeZone = "",
+  embedded = false,
+  initialStatus = "all",
+  initialPage = null,
+  onTicketTitleChange,
   onOpenTicket,
   onOpenNewTicket,
   onNewTicketPublished,
@@ -201,16 +348,38 @@ export function createServiceTicketPage({
   onBackToList
 }){
   const tickets=cloneTickets();
+  const liveMode=Boolean(repository?.source&&repository.source!=="stub");
   const objectUrls=new Set();
   const dynamicSurfaces=new Set();
   const cardEffectCleanups=new Set();
   const replyScrollFeedbacks=new Set();
+  let listSkeletonControllers=[];
+  let detailSkeletonController=null;
   let detailAlignmentObserver=null;
   let activeConfirmation=null;
+  let liveLoadTimer=0;
+  let listRequestId=0;
+  let listRenderId=0;
+  let detailRequestId=0;
+  let ticketPlantsPromise=null;
+  const mentionCache=new Map();
   const state={
     query:"",
     scope:"all",
-    status:"all",
+    status:STATUS_FILTERS.some(option=>option.id===initialStatus)?initialStatus:"all",
+    fixedPlantId:String(fixedPlantId||""),
+    currentUser:CURRENT_USER,
+    currentUserLoaded:false,
+    permissions:new Set(liveMode?[]:TICKET_PERMISSIONS),
+    permissionsLoaded:!liveMode,
+    ticketPlants:liveMode?[]:PLANTS,
+    listStatus:liveMode?"idle":"ready",
+    listError:null,
+    detailStatus:"idle",
+    detailError:null,
+    detailTicketId:null,
+    newTicketPlantId:"",
+    newTicketPlantName:"",
     newTicketDraft:null,
     editingTicket:false,
     ticketEdit:null,
@@ -221,6 +390,435 @@ export function createServiceTicketPage({
     commentEdit:null,
     replySort:"asc"
   };
+  let initialListRefreshPending=Boolean(liveMode&&initialPage);
+  if(liveMode&&initialPage){
+    tickets.splice(
+      0,
+      tickets.length,
+      ...(Array.isArray(initialPage.items)?initialPage.items:[])
+    );
+    state.listStatus="ready";
+  }
+
+  function can(permission){
+    return !liveMode||state.permissions.has(permission);
+  }
+
+  function draftHasContent(draft){
+    return Boolean(
+      draft&&(
+        String(draft.title||"").trim()||
+        String(draft.body||"").trim()||
+        draft.plantId||
+        draft.attachments?.length
+      )
+    );
+  }
+
+  function releaseDraftAttachments(draft){
+    for(const attachment of draft?.attachments||[])revokeObjectUrl(attachment.previewUrl);
+  }
+
+  function hasUnsavedChanges(){
+    return Boolean(
+      state.editingTicket||
+      state.editingCommentId||
+      draftHasContent(state.newTicketDraft)||
+      draftHasContent(state.replyDraft)||
+      draftHasContent(state.commentDraft)
+    );
+  }
+
+  function discardChanges(){
+    releaseDraftAttachments(state.ticketEdit);
+    releaseDraftAttachments(state.newTicketDraft);
+    releaseDraftAttachments(state.replyDraft);
+    releaseDraftAttachments(state.commentDraft);
+    state.editingTicket=false;
+    state.ticketEdit=null;
+    state.newTicketDraft=null;
+    state.replyTargetId=null;
+    state.replyDraft=null;
+    state.commentDraft=null;
+    state.editingCommentId=null;
+    state.commentEdit=null;
+  }
+
+  function currentUser(){
+    return state.currentUser||CURRENT_USER;
+  }
+
+  function initialsForName(name){
+    return String(name||"")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0,2)
+      .map(part=>part.charAt(0).toUpperCase())
+      .join("")||"?";
+  }
+
+  function decodeTicketText(value){
+    const source=String(value||"");
+    if(!source)return "";
+    let decoded=source
+      .replace(/<br\s*\/?>/gi,"\n")
+      .replace(/<\/p>/gi,"\n\n");
+    for(let pass=0;pass<3&&/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/i.test(decoded);pass++){
+      const template=document.createElement("template");
+      template.innerHTML=decoded;
+      decoded=template.content.textContent||"";
+    }
+    return decoded.replace(/\n{3,}/g,"\n\n").trimEnd();
+  }
+
+  function normaliseUser(user,fallbackId=""){
+    const id=String(user?.id||fallbackId||"");
+    const name=user?.name||userById(id).name;
+    return {
+      id,
+      name,
+      initials:user?.initials||initialsForName(name),
+      avatar:user?.avatar||"",
+      role:user?.role||"service"
+    };
+  }
+
+  function ticketUser(ticket,source=null){
+    if(source?.author)return normaliseUser(source.author,source.author.id);
+    return normaliseUser(ticket?.author,ticket?.authorId||"");
+  }
+
+  function ticketTime(ticket,field){
+    const timestamp=field==="created"?ticket.createdAt:ticket.updatedAt;
+    if(timestamp)return createTimeLabel(timestamp,{
+      timeZone,
+      className:field==="created"?"service-meta-value":"service-card-time",
+      typeStyle:field==="created"?"Footnote/Regular":"Caption1/Regular"
+    });
+    return createTimeLabel(
+      field==="created"?ticket.createdMinutes:ticket.updatedMinutes,
+      {
+        ageMinutes:true,
+        timeZone,
+        className:field==="created"?"service-meta-value":"service-card-time",
+        typeStyle:field==="created"?"Footnote/Regular":"Caption1/Regular"
+      }
+    );
+  }
+
+  function commentTime(comment){
+    if(comment.createdAt)return createTimeLabel(comment.createdAt,{
+      timeZone,
+      className:"service-comment-time",
+      typeStyle:"Caption1/Regular"
+    });
+    return createTimeLabel(comment.createdMinutes,{
+      ageMinutes:true,
+      timeZone,
+      className:"service-comment-time",
+      typeStyle:"Caption1/Regular"
+    });
+  }
+
+  function sortTime(ticket){
+    if(ticket.updatedAt)return new Date(ticket.updatedAt).getTime()||0;
+    return Date.now()-Number(ticket.updatedMinutes||0)*60_000;
+  }
+
+  function commentSortTime(comment){
+    if(comment.createdAt)return new Date(comment.createdAt).getTime()||0;
+    return Date.now()-Number(comment.createdMinutes||0)*60_000;
+  }
+
+  function pageTicketFromApi(dto){
+    const author=normaliseUser(dto.author,dto.author?.id||"");
+    return {
+      ...dto,
+      title:decodeTicketText(dto.title),
+      body:decodeTicketText(dto.body),
+      authorId:author.id,
+      author,
+      createdMinutes:0,
+      updatedMinutes:0,
+      comments:dto.comments||[]
+    };
+  }
+
+  function pageCommentFromApi(dto){
+    const author=normaliseUser(dto.author,dto.author?.id||"");
+    return {
+      id:dto.id,
+      authorId:author.id,
+      author,
+      parentId:dto.parentId||null,
+      replyToId:dto.replyToId||dto.parentId||null,
+      body:decodeTicketText(dto.body),
+      createdMinutes:0,
+      createdAt:dto.createdAt||null,
+      updatedAt:dto.updatedAt||null,
+      mentionedUserIds:dto.mentionedUserIds||[],
+      attachments:dto.attachments||[],
+      mentions:dto.mentions||[],
+      removed:dto.removed
+    };
+  }
+
+  function mentionSet(items=[]){
+    return new Set(items
+      .filter(item=>item&&item.id&&[2,3].includes(Number(item.type)))
+      .map(item=>({
+        id:String(item.id),
+        type:Number(item.type),
+        name:String(item.name||"")
+      })));
+  }
+
+  function mentionsFromRecord(record={}){
+    if(Array.isArray(record.mentions)&&record.mentions.length){
+      return mentionSet(record.mentions);
+    }
+    return mentionSet((record.mentionedUserIds||[]).map(id=>({
+      id,
+      type:2,
+      name:userById(id).name
+    })));
+  }
+
+  function mentionUserIds(mentions){
+    return [...mentions]
+      .filter(item=>item?.type===2)
+      .map(item=>item.id);
+  }
+
+  function hasMention(mentions,mention){
+    return [...mentions].some(item=>item.id===mention.id&&item.type===mention.type);
+  }
+
+  function setButtonBusy(button,busy,label=""){
+    if(!button)return;
+    button.disabled=Boolean(busy);
+    button.setAttribute("aria-busy",String(Boolean(busy)));
+    const labelNode=button.querySelector(":scope>.wd-control-label");
+    if(!labelNode)return;
+    if(busy){
+      if(!button.dataset.idleLabel)button.dataset.idleLabel=labelNode.textContent;
+      labelNode.textContent=label||"Working…";
+    }else if(button.dataset.idleLabel){
+      labelNode.textContent=button.dataset.idleLabel;
+    }
+  }
+
+  function requireMutation(result,message){
+    if(!result)throw new Error(message||"The operation did not complete.");
+    return result;
+  }
+
+  async function ensureTicketPlants(){
+    if(!liveMode||state.ticketPlants.length)return state.ticketPlants;
+    if(!ticketPlantsPromise){
+      ticketPlantsPromise=repository.listServiceTicketPlants()
+        .then(rows=>{
+          state.ticketPlants=rows;
+          return rows;
+        })
+        .catch(error=>{
+          ticketPlantsPromise=null;
+          throw error;
+        });
+    }
+    return ticketPlantsPromise;
+  }
+
+  async function mentionOptions(plantId,type){
+    const key=`${plantId}:${type}`;
+    if(mentionCache.has(key))return mentionCache.get(key);
+    if(!liveMode){
+      if(type===3)return [];
+      const users=usersWithPlantAccess(plantId)
+        .filter(user=>user.id!==currentUser().id)
+        .map(user=>({id:user.id,type:2,name:user.name}));
+      return users;
+    }
+    const rows=type===3
+      ? await repository.listServiceTicketMentionCompanies(plantId)
+      : await repository.listServiceTicketMentionUsers(plantId);
+    const options=(rows||[]).map(item=>({...item,type}));
+    mentionCache.set(key,options);
+    return options;
+  }
+
+  async function prepareAssociations(edit,plantId,plantNameValue="",{includePlant=true}={}){
+    const plant=liveMode
+      ? state.ticketPlants.find(item=>item.id===plantId)
+      : plantById(plantId);
+    const fallbackPlant=plantId===state.newTicketPlantId
+      ?{name:state.newTicketPlantName}
+      :null;
+    const attachments=(edit.attachments||[]).slice();
+    const pending=attachments.filter(item=>item.rawFile&&!item.url);
+    if(liveMode&&pending.length){
+      const urls=await repository.uploadServiceTicketFiles(
+        pending.map(item=>item.rawFile),
+      );
+      pending.forEach((item,index)=>{
+        item.url=urls[index]||"";
+      });
+    }
+    const plantAssociation={
+      associationId:String(plantId||""),
+      associationType:0,
+      originalContent:plant?.name||plant?.plantName||plantNameValue||fallbackPlant?.name||""
+    };
+    const attachmentAssociations=attachments
+      .filter(item=>item.url)
+      .map((item,index)=>({
+        associationId:String(index),
+        associationType:item.kind==="image"?5:6,
+        originalContent:item.url,
+        ...(item.kind==="file"?{fileName:item.name||"Attachment"}:{})
+      }));
+    const knownMentions=[...mentionCache.values()].flat();
+    const mentionAssociations=[...(edit.mentions||[])].map(item=>{
+      const known=knownMentions.find(option=>
+        option.id===item.id&&option.type===item.type
+      );
+      return {
+        associationId:String(item.id),
+        associationType:item.type,
+        originalContent:item.name||known?.name||""
+      };
+    });
+    return [
+      ...(includePlant?[plantAssociation]:[]),
+      ...attachmentAssociations,
+      ...mentionAssociations
+    ];
+  }
+
+  async function ensureCurrentUser(){
+    if(!liveMode||state.currentUserLoaded){
+      return state.currentUser;
+    }
+    try{
+      const user=await repository.getCurrentUser();
+      if(user?.userId){
+        state.currentUser={
+          id:String(user.userId),
+          name:user.name||user.email||"Current user",
+          initials:initialsForName(user.name||user.email),
+          avatar:user.avatar||"",
+          role:"service"
+        };
+        try{
+          const permissions=await repository.getServiceTicketPermissions(user.userId);
+          state.permissions=new Set(permissions);
+        }catch{
+          // Write actions remain unavailable when the permission set is unknown.
+        }
+      }
+    }catch{
+      // Ticket records still carry the creator metadata needed for display.
+    }finally{
+      state.currentUserLoaded=true;
+      state.permissionsLoaded=true;
+    }
+    return state.currentUser;
+  }
+
+  function destroyListSkeletons(){
+    for(const controller of listSkeletonControllers)controller.destroy();
+    listSkeletonControllers=[];
+  }
+
+  function destroyDetailSkeleton(){
+    detailSkeletonController?.destroy();
+    detailSkeletonController=null;
+  }
+
+  async function loadList({silent=false}={}){
+    if(!liveMode)return;
+    const requestId=++listRequestId;
+    const keepCurrent=Boolean(silent&&state.listStatus!=="idle");
+    if(!keepCurrent)state.listStatus="loading";
+    state.listError=null;
+    if(!keepCurrent)renderList();
+    try{
+      await ensureCurrentUser();
+      const page=await repository.listServiceTicketPage({
+        current:1,
+        size:500,
+        keyword:state.query.trim(),
+        plantId:state.fixedPlantId,
+        status:state.status==="ongoing"?0:state.status==="closed"?1:null,
+        mentionedMe:state.scope==="mentioned",
+        createdByMe:state.scope==="created"
+      });
+      if(requestId!==listRequestId)return;
+      tickets.splice(0,tickets.length,...(page?.items||[]).map(pageTicketFromApi));
+      state.listStatus="ready";
+    }catch(error){
+      if(requestId!==listRequestId)return;
+      state.listStatus="error";
+      state.listError=error?.message||"The service ticket data could not be loaded.";
+    }
+    renderList();
+  }
+
+  function scheduleListLoad(){
+    // Invalidate any in-flight response immediately. A filter/search change must
+    // not briefly render results for the previous query while the debounce waits.
+    listRequestId+=1;
+    clearTimeout(liveLoadTimer);
+    liveLoadTimer=setTimeout(()=>loadList({silent:state.listStatus!=="idle"}),240);
+  }
+
+  async function loadTicket(ticketId,{silent=false}={}){
+    if(!liveMode)return;
+    const keepCurrent=silent&&Boolean(ticketFor(ticketId));
+    const requestId=++detailRequestId;
+    state.detailTicketId=ticketId;
+    state.detailError=null;
+    if(!keepCurrent){
+      state.detailStatus="loading";
+      renderDetail(ticketId);
+    }
+    try{
+      const [,detail,replies]=await Promise.all([
+        ensureCurrentUser(),
+        repository.getServiceTicket(ticketId),
+        repository.listServiceTicketReplies(ticketId,{orderByTimeAsc:true}).catch(()=>[])
+      ]);
+      if(requestId!==detailRequestId)return;
+      if(!detail?.id)throw new Error("The test API returned no ticket information.");
+      const ticket=pageTicketFromApi({
+        ...detail,
+        comments:(replies||[]).map(pageCommentFromApi)
+      });
+      if(
+        state.fixedPlantId&&
+        ticket.plantId&&
+        ticket.plantId!==state.fixedPlantId
+      ){
+        throw new Error("This service ticket does not belong to the selected plant.");
+      }
+      const index=tickets.findIndex(item=>item.id===ticket.id);
+      if(index>=0)tickets[index]=ticket;
+      else tickets.unshift(ticket);
+      state.detailStatus="ready";
+      onTicketTitleChange?.();
+    }catch(error){
+      if(requestId!==detailRequestId)return;
+      if(keepCurrent){
+        toast(error?.message||"The service ticket could not be refreshed.");
+        return;
+      }
+      state.detailStatus="error";
+      state.detailError=error?.message||"The service ticket could not be loaded.";
+      onTicketTitleChange?.();
+    }
+    renderDetail(ticketId,{keepScroll:keepCurrent});
+  }
 
   function trackObjectUrl(url){
     if(url)objectUrls.add(url);
@@ -287,6 +885,7 @@ export function createServiceTicketPage({
   const element=text("section","service-view");
   element.id="service-view";
   element.hidden=true;
+  element.classList.toggle("service-view--embedded",embedded);
   element.setAttribute("aria-label","Service tickets");
 
   const listView=text("div","service-inner");
@@ -300,7 +899,9 @@ export function createServiceTicketPage({
     icon:maskedPlus(),
     className:"service-new-ticket"
   });
-  headerActions.append(newButton);
+  if(!embedded)headerActions.append(newButton);
+  header.hidden=embedded;
+  newButton.hidden=embedded;
 
   const toolbar=text("div","service-toolbar");
   const scopeBar=text("div","service-scope wd-scope-control");
@@ -317,7 +918,8 @@ export function createServiceTicketPage({
     node.addEventListener("click",()=>{
       state.scope=option.id;
       updateScopeButtons();
-      renderList();
+      if(liveMode)scheduleListLoad();
+      else renderList();
     });
     scopeButtons.set(option.id,node);
     scopeBar.append(node);
@@ -334,13 +936,32 @@ export function createServiceTicketPage({
   });
   searchField.input.addEventListener("input",()=>{
     state.query=searchField.input.value;
-    renderList();
+    if(liveMode)scheduleListLoad();
+    else renderList();
   });
+  const embeddedNewButton=embedded
+    ?standardButton("New ticket","neutral","service-modal-new-ticket wd-button--disc")
+    :null;
+  if(embeddedNewButton){
+    for(const label of embeddedNewButton.querySelectorAll(":scope>.wd-control-label"))label.remove();
+    embeddedNewButton.prepend(maskedPlus());
+    embeddedNewButton.addEventListener("click",()=>{
+      close(true);
+      onOpenNewTicket?.({plantId:state.fixedPlantId});
+    });
+  }
   const statusTrigger=standardButton("All status","neutral","service-status-filter");
   statusTrigger.setAttribute("aria-haspopup","menu");
   const toolbarDivider=text("span","service-toolbar-divider");
   toolbarDivider.setAttribute("aria-hidden","true");
-  toolbar.append(statusTrigger,toolbarDivider,scopeBar,toolbarSpacer,searchField.field);
+  toolbar.append(
+    statusTrigger,
+    toolbarDivider,
+    scopeBar,
+    toolbarSpacer,
+    searchField.field,
+    ...(embeddedNewButton?[embeddedNewButton]:[])
+  );
 
   const board=text("div","service-board");
   const boardViewport=text("div","service-board-viewport");
@@ -352,6 +973,7 @@ export function createServiceTicketPage({
     host:board,
     viewport:boardViewport,
     content:boardContent,
+    railGutter:4,
     preserveBottomOnShrink:true,
     bottomInset:10
   });
@@ -363,7 +985,7 @@ export function createServiceTicketPage({
   const emptyAction=standardButton("Clear filters","neutral","service-empty-action");
   empty.append(emptyTitle,emptyBody,emptyAction);
 
-  listView.append(header,toolbar,board,empty);
+  listView.append(...(embedded?[]:[header]),toolbar,board,empty);
 
   const detail=text("section","service-detail");
   detail.hidden=true;
@@ -411,7 +1033,8 @@ export function createServiceTicketPage({
         state.status=option.id;
         close(true);
         updateStatusTrigger();
-        renderList();
+        if(liveMode)scheduleListLoad();
+        else renderList();
       });
       list.append(row);
     }
@@ -423,23 +1046,25 @@ export function createServiceTicketPage({
 
   function visibleTickets(){
     const query=state.query.trim().toLocaleLowerCase();
-    return tickets.filter(ticket=>{
-      if(state.scope==="mentioned"&&!mentionedBy(ticket,CURRENT_USER.id))return false;
-      if(state.scope==="created"&&ticket.authorId!==CURRENT_USER.id)return false;
+    const rows=liveMode?tickets.slice():tickets.filter(ticket=>{
+      if(state.fixedPlantId&&ticket.plantId!==state.fixedPlantId)return false;
+      if(state.scope==="mentioned"&&!mentionedBy(ticket,currentUser().id))return false;
+      if(state.scope==="created"&&ticket.authorId!==currentUser().id)return false;
       if(state.status!=="all"&&ticket.status!==state.status)return false;
       if(!query)return true;
       return [
         ticket.number,
         ticket.title,
         ticket.body,
-        plantName(ticket.plantId),
-        userById(ticket.authorId).name
+        plantName(ticket),
+        ticketUser(ticket).name
       ].join(" ").toLocaleLowerCase().includes(query);
-    }).sort((left,right)=>left.updatedMinutes-right.updatedMinutes);
+    });
+    return rows.sort((left,right)=>sortTime(right)-sortTime(left));
   }
 
   function createCard(ticket){
-    const author=userById(ticket.authorId);
+    const author=ticketUser(ticket);
     const card=text("article","service-card");
     card.dataset.ticketId=ticket.id;
     card.dataset.status=ticket.status;
@@ -461,7 +1086,7 @@ export function createServiceTicketPage({
     const identity=text("div","service-card-author");
     identity.append(userAvatar(author,24),text("span","service-card-author-name",author.name,"Caption1/Regular"));
     const activity=text("div","service-card-activity");
-    activity.append(createTimeLabel(ticket.updatedMinutes,{ageMinutes:true,className:"service-card-time",typeStyle:"Caption1/Regular"}));
+    activity.append(ticketTime(ticket,"updated"));
     footer.append(identity,activity);
     card.append(top,title,summary,divider,footer);
     cardEffectCleanups.add(mountPixelCard(card,{
@@ -532,17 +1157,23 @@ export function createServiceTicketPage({
       const attachments=root._attachments||[];
       filesWrap.replaceChildren();
       for(const attachment of attachments){
-        const item=attachmentView(attachment,{compact:true});
+        const imageItems=attachments
+          .filter(candidate=>attachmentActionFor(candidate)==="preview")
+          .map(attachmentImage);
+        const imageIndex=imageItems.findIndex(image=>image.id===String(attachment.id));
+        const item=attachmentView(attachment,{compact:true,glass,imageItems,imageIndex,onNotify:toast});
         const remove=text("button","service-attachment-remove wd-control-state","Remove","Caption1/Regular");
         remove.type="button";
         remove.setAttribute("aria-label",`Remove ${attachment.name}`);
-        remove.addEventListener("click",()=>{
+        remove.addEventListener("click",event=>{
+          event.stopPropagation();
           revokeObjectUrl(attachment.previewUrl);
           const next=attachments.filter(item=>item.id!==attachment.id);
           root._attachments=next;
           onChange(next);
           renderFiles();
         });
+        remove.addEventListener("keydown",event=>event.stopPropagation());
         item.append(remove);
         filesWrap.append(item);
       }
@@ -711,42 +1342,76 @@ export function createServiceTicketPage({
     return input;
   }
 
-  function removeTrailingAt(editor){
+  function removeTrailingMentionToken(editor){
     if(!editor.isContentEditable){
-      if(editor.value.endsWith("@"))editor.setRangeText("",editor.value.length-1,editor.value.length,"end");
+      if(/[@#]$/.test(editor.value)){
+        editor.setRangeText("",editor.value.length-1,editor.value.length,"end");
+      }
       return;
     }
     const walker=document.createTreeWalker(editor,NodeFilter.SHOW_TEXT);
     let node=walker.nextNode(),last=null;
     while(node){last=node;node=walker.nextNode();}
-    if(last?.nodeValue.endsWith("@"))last.nodeValue=last.nodeValue.slice(0,-1);
+    if(last?.nodeValue&&/[@#]$/.test(last.nodeValue)){
+      last.nodeValue=last.nodeValue.slice(0,-1);
+    }
   }
 
-  function mentionPicker(anchor,plantId,onPick){
-    const candidates=usersWithPlantAccess(plantId).filter(user=>user.id!==CURRENT_USER.id);
+  function mentionPicker(anchor,plantId,type,onPick){
     const panel=document.createElement("div");
     panel.className="popover popover--menu service-mention-menu";
     const list=menuList();
-    if(candidates.length){
-      for(const user of candidates){
-        const row=menuRow(user.name);
+    const scrollHost=text("div","service-mention-scroll");
+    scrollHost.append(list);
+    const scrollFeedback=createScrollFeedback({
+      host:scrollHost,
+      viewport:scrollHost,
+      content:list,
+      elastic:false,
+      bottomInset:4
+    });
+    const label=type===3?"Mention a company":"Mention someone";
+    list.append(menuNote("Loading…"));
+    mountMenu(panel,{label,children:[menuHeading(label),scrollHost]});
+    registerPanel(panel,anchor,{label,radius:30,width:260,align:"start"});
+    const previousClose=panel._onClose;
+    panel._onClose=()=>{
+      scrollFeedback.destroy();
+      previousClose?.();
+    };
+    mentionOptions(plantId,type).then(options=>{
+      if(!panel.isConnected)return;
+      list.replaceChildren();
+      const candidates=type===2
+        ? options.filter(item=>item.id!==currentUser().id)
+        : options;
+      if(!candidates.length){
+        list.append(menuNote(type===3?"No companies are available.":"No other users can access this plant."));
+        scrollFeedback.sync();
+        return;
+      }
+      for(const item of candidates){
+        const row=menuRow(item.name);
         row.addEventListener("click",()=>{
           close(true);
-          onPick(user);
+          onPick(item);
         });
         list.append(row);
       }
-    }else{
-      list.append(menuNote("No other users can access this plant."));
-    }
-    mountMenu(panel,{label:"Mention someone",children:[menuHeading("Mention someone"),list]});
-    registerPanel(panel,anchor,{label:"Mention someone",radius:30,width:240,align:"start"});
+      scrollFeedback.sync();
+    }).catch(error=>{
+      if(panel.isConnected)list.replaceChildren(
+        menuNote(error?.message||"Mentions could not be loaded."),
+      );
+      scrollFeedback.sync();
+    });
   }
 
-  function insertMention(textarea,user,mentions){
-    mentions.add(user.id);
+  function insertMention(textarea,mention,mentions){
+    if(!hasMention(mentions,mention))mentions.add(mention);
     const prefix=textarea.value&&!/\s$/.test(textarea.value)?" ":"";
-    const value=`${prefix}@${user.name} `;
+    const token=mention.type===3?"#":"@";
+    const value=`${prefix}${token}${mention.name} `;
     if(textarea.isContentEditable){
       textarea.focus();
       const selection=window.getSelection();
@@ -772,13 +1437,76 @@ export function createServiceTicketPage({
     textarea.focus();
   }
 
+  function updateTicketCreationAvailability(){
+    const pending=liveMode&&!state.permissionsLoaded;
+    const allowed=!liveMode||can("Add_service_ticket");
+    const settleButton=button=>{
+      if(!button)return;
+      button.hidden=!pending&&!allowed;
+      button.disabled=pending||!allowed;
+      button.dataset.permissionState=pending
+        ?"checking"
+        :allowed?"allowed":"denied";
+      button.setAttribute("aria-busy",String(pending));
+      button.title=pending
+        ?"Checking ticket permissions"
+        :allowed?"New ticket":"You do not have permission to create a service ticket";
+    };
+    newButton.hidden=embedded||(!pending&&!allowed);
+    newButton.disabled=pending||!allowed;
+    newButton.dataset.permissionState=pending
+      ?"checking"
+      :allowed?"allowed":"denied";
+    newButton.setAttribute("aria-busy",String(pending));
+    newButton.title=pending
+      ?"Checking ticket permissions"
+      :allowed?"New ticket":"You do not have permission to create a service ticket";
+    settleButton(embeddedNewButton);
+  }
+
   function renderList(){
+    const renderId=++listRenderId;
     sweepDynamicSurfaces();
     disposeCardEffects();
+    destroyListSkeletons();
     updateScopeButtons();
     updateStatusTrigger();
-    newButton.hidden=false;
+    updateTicketCreationAvailability();
     const previousScroll=boardViewport.scrollTop;
+    if(liveMode&&state.listStatus==="loading"){
+      boardContent.replaceChildren();
+      const grid=text("div","service-card-grid service-card-grid--loading");
+      for(let index=0;index<6;index++){
+        const placeholder=text("div","service-card service-card--loading");
+        placeholder.setAttribute("aria-hidden","true");
+        grid.append(placeholder);
+      }
+      boardContent.append(grid);
+      board.hidden=false;
+      empty.hidden=true;
+      requestAnimationFrame(()=>{
+        if(renderId!==listRenderId)return;
+        listSkeletonControllers=[...grid.children].map(host=>createSkeleton({
+          host,
+          profile:"service-card",
+          delay:0,
+          order:0
+        }));
+        boardViewport.scrollTop=previousScroll;
+        boardFeedback.sync();
+      });
+      return;
+    }
+    if(liveMode&&state.listStatus==="error"){
+      board.hidden=true;
+      empty.hidden=false;
+      emptyTitle.textContent="Service tickets could not be loaded";
+      emptyBody.textContent=state.listError||"Check the test connection and try again.";
+      emptyAction.hidden=false;
+      const label=emptyAction.querySelector(".wd-control-label");
+      if(label)label.textContent="Retry";
+      return;
+    }
     const rows=visibleTickets();
     boardContent.replaceChildren();
     let total=rows.length;
@@ -787,15 +1515,27 @@ export function createServiceTicketPage({
     if(grid.childElementCount)boardContent.append(grid);
 
     const isEmpty=total===0;
-    const hasFilter=Boolean(state.query)||state.scope!=="all"||state.status!=="all";
+    const defaultPlantStatus=Boolean(
+      state.fixedPlantId&&
+      initialStatus!=="all"&&
+      state.status===initialStatus
+    );
+    const hasFilter=
+      Boolean(state.query)||
+      state.scope!=="all"||
+      (state.status!=="all"&&!defaultPlantStatus);
     board.hidden=isEmpty;
     empty.hidden=!isEmpty;
     if(isEmpty){
       emptyTitle.textContent=hasFilter?"No tickets match this view":"No service tickets yet";
       emptyBody.textContent=hasFilter
         ?"Try another ticket number, plant, status or scope."
-        :"Create a ticket to start a conversation with the service team.";
+        :state.fixedPlantId
+          ?"No service tickets are linked to this plant."
+          :"Create a ticket to start a conversation with the service team.";
       emptyAction.hidden=!hasFilter;
+      const label=emptyAction.querySelector(".wd-control-label");
+      if(label)label.textContent="Clear filters";
     }
     requestAnimationFrame(()=>{
       boardViewport.scrollTop=previousScroll;
@@ -805,11 +1545,16 @@ export function createServiceTicketPage({
   }
 
   emptyAction.addEventListener("click",()=>{
+    if(liveMode&&state.listStatus==="error"){
+      loadList();
+      return;
+    }
     state.query="";
     state.scope="all";
     state.status="all";
     searchField.input.value="";
-    renderList();
+    if(liveMode)loadList({silent:true});
+    else renderList();
   });
 
   newButton.addEventListener("click",()=>{
@@ -820,7 +1565,7 @@ export function createServiceTicketPage({
   function postAuthorLabel(ticket,authorId){
     const labels=[];
     if(authorId===ticket.authorId)labels.push("POSTER");
-    if(authorId===CURRENT_USER.id)labels.push("YOU");
+    if(authorId===currentUser().id)labels.push("YOU");
     return labels;
   }
 
@@ -930,8 +1675,14 @@ export function createServiceTicketPage({
 
     function renderOptions(){
       const query=field.input.value.trim().toLocaleLowerCase();
-      const matches=PLANTS.filter(plant=>
-        !query||[plant.name||"?",plant.sn||""].join(" ").toLocaleLowerCase().includes(query)
+      if(liveMode&&!state.ticketPlants.length){
+        body.replaceChildren(text("p","plants-filter-empty","Loading plants…","Footnote/Regular"));
+        return;
+      }
+      const plants=liveMode?state.ticketPlants:PLANTS;
+      const matches=plants.filter(plant=>
+        !query||[plant.name||"?",plant.sn||plant.serialNumber||""]
+          .join(" ").toLocaleLowerCase().includes(query)
       );
       body.replaceChildren(...matches.map(plant=>{
         const row=text("div","plants-filter-company-row service-plant-option");
@@ -978,6 +1729,18 @@ export function createServiceTicketPage({
       }
     };
     renderOptions();
+    if(liveMode&&!state.ticketPlants.length){
+      ensureTicketPlants()
+        .then(renderOptions)
+        .catch(error=>{
+          body.replaceChildren(text(
+            "p",
+            "plants-filter-empty",
+            error?.message||"Plants could not be loaded.",
+            "Footnote/Regular"
+          ));
+        });
+    }
     registerPanel(panel,anchor,{
       label:"Select a plant",
       radius:24,
@@ -1003,14 +1766,28 @@ export function createServiceTicketPage({
     const plantValue=text("span","service-meta-value service-property-plant-value",undefined,"Footnote/Regular");
     plantTrigger.append(plantValue,maskedPlantDisclosure());
     const syncPlant=()=>{
-      const plant=plantById(draft.plantId);
-      const label=plant?.name||"Select a plant";
+      plantTrigger.classList.remove("is-invalid");
+      plantTrigger.setAttribute("aria-invalid","false");
+      const plant=liveMode
+        ? state.ticketPlants.find(item=>item.id===draft.plantId)
+        : plantById(draft.plantId);
+      const fallback=!plant&&draft.plantId===state.newTicketPlantId
+        ?{name:state.newTicketPlantName}
+        :null;
+      const label=plant?.name||fallback?.name||"Select a plant";
       plantValue.textContent=label;
       plantValue.classList.toggle("is-placeholder",!plant);
       plantTrigger.title=plant?`${plant.name}${plant.sn?` · ${plant.sn}`:""}`: "Select a plant";
       plantTrigger.setAttribute("aria-label",plant?`Related plant: ${plant.name}`:"Select a related plant");
     };
     syncPlant();
+    if(liveMode&&draft.plantId&&!state.ticketPlants.length){
+      ensureTicketPlants()
+        .then(()=>{
+          if(plantTrigger.isConnected)syncPlant();
+        })
+        .catch(()=>{});
+    }
     plantTrigger.addEventListener("click",()=>toggle(plantTrigger,()=>openPlantPicker(plantTrigger,draft,syncPlant)));
     const plantItem=text("div","service-meta-item service-meta-item--plant");
     plantItem.append(
@@ -1021,13 +1798,13 @@ export function createServiceTicketPage({
 
     const authorValue=text("span","service-meta-author");
     authorValue.append(
-      userAvatar(CURRENT_USER,22),
-      text("span","service-meta-value",CURRENT_USER.name,"Footnote/Regular")
+      userAvatar(currentUser(),22),
+      text("span","service-meta-value",currentUser().name,"Footnote/Regular")
     );
     aside.append(
       metadataItem("Author",authorValue,"service-meta-item--author"),
-      metadataItem("Created",createTimeLabel(0,{ageMinutes:true,className:"service-meta-value",typeStyle:"Footnote/Regular"})),
-      metadataItem("Last activity",createTimeLabel(0,{ageMinutes:true,className:"service-meta-value",typeStyle:"Footnote/Regular"})),
+      metadataItem("Created",createTimeLabel(0,{ageMinutes:true,timeZone,className:"service-meta-value",typeStyle:"Footnote/Regular"})),
+      metadataItem("Last activity",createTimeLabel(0,{ageMinutes:true,timeZone,className:"service-meta-value",typeStyle:"Footnote/Regular"})),
       metadataItem("Replies","0")
     );
     return {aside,plantTrigger,syncPlant};
@@ -1059,7 +1836,12 @@ export function createServiceTicketPage({
         titleInput.setSelectionRange(normalized.length,normalized.length);
       }
       edit.title=titleInput.value;
+      titleInput.classList.remove("is-invalid");
+      titleInput.setAttribute("aria-invalid","false");
       resizeTitle(true);
+      setTimeout(()=>{
+        if(titleInput.isConnected)resizeTitle(true);
+      },32);
     });
 
     const body=document.createElement("textarea");
@@ -1072,15 +1854,18 @@ export function createServiceTicketPage({
     const resizeBody=(animate=false)=>{
       const previousHeight=body.getBoundingClientRect().height;
       body.style.height="auto";
-      animateContentHeight(body,body.scrollHeight,{from:previousHeight,animate});
+      animateContentHeight(body,Math.max(25,body.scrollHeight),{from:previousHeight,animate});
     };
     body.addEventListener("input",()=>{
       edit.body=body.value;
+      body.classList.remove("is-invalid");
+      body.setAttribute("aria-invalid","false");
       resizeBody(true);
-      if(body.value.endsWith("@")){
-        mentionPicker(body,isNew?edit.plantId:ticket.plantId,user=>{
-          if(body.value.endsWith("@"))body.setRangeText("",body.value.length-1,body.value.length,"end");
-          insertMention(body,user,edit.mentions);
+      if(/[@#]$/.test(body.value)){
+        const type=body.value.endsWith("#")?3:2;
+        mentionPicker(body,isNew?edit.plantId:ticket.plantId,type,mention=>{
+          removeTrailingMentionToken(body);
+          insertMention(body,mention,edit.mentions);
         });
       }
     });
@@ -1094,7 +1879,16 @@ export function createServiceTicketPage({
       if(commit){
         edit.title=titleInput.value;
         edit.body=body.value;
-        if(!edit.title.trim()||!edit.body.trim()||(isNew&&!edit.plantId)){
+        const invalidTitle=!edit.title.trim();
+        const invalidBody=!edit.body.trim();
+        const invalidPlant=isNew&&!edit.plantId;
+        titleInput.classList.toggle("is-invalid",invalidTitle);
+        titleInput.setAttribute("aria-invalid",String(invalidTitle));
+        body.classList.toggle("is-invalid",invalidBody);
+        body.setAttribute("aria-invalid",String(invalidBody));
+        plantPicker?.plantTrigger?.classList.toggle("is-invalid",invalidPlant);
+        plantPicker?.plantTrigger?.setAttribute("aria-invalid",String(invalidPlant));
+        if(invalidTitle||invalidBody||invalidPlant){
           toast(isNew?"Add a title, description and related plant before publishing":"Title and description are required");
           if(!edit.title.trim())titleInput.focus();
           else if(!edit.body.trim())body.focus();
@@ -1111,7 +1905,67 @@ export function createServiceTicketPage({
         onCancelNewTicket?.();
         return;
       }
+      if(liveMode&&commit){
+        setButtonBusy(save,true,isNew?"Publishing…":"Saving…");
+        try{
+          const associations=await prepareAssociations(
+            edit,
+            edit.plantId||ticket?.plantId,
+            ticket?.plantName||""
+          );
+          if(isNew){
+            const result=requireMutation(await repository.createServiceTicket({
+              title:edit.title.trim(),
+              content:edit.body.trim(),
+              associationList:associations
+            }),"Ticket could not be published.");
+            let created=null;
+            const resultId=result?.workOrderId||result?.id||(
+              typeof result==="string"||typeof result==="number"?String(result):""
+            );
+            if(resultId&&!/^(true|false|1|0)$/i.test(resultId)){
+              created=pageTicketFromApi(await repository.getServiceTicket(resultId));
+            }else{
+              const page=await repository.listServiceTicketPage({
+                current:1,
+                size:20,
+                keyword:edit.title.trim()
+              });
+              created=(page?.items||[]).find(item=>item.title===edit.title.trim())||null;
+            }
+            state.ticketEdit=null;
+            state.newTicketDraft=null;
+            if(created){
+              const index=tickets.findIndex(item=>item.id===created.id);
+              if(index>=0)tickets[index]=created;
+              else tickets.unshift(created);
+              toast("Ticket published");
+              onNewTicketPublished?.(created);
+              await loadTicket(created.id);
+            }else{
+              toast("Ticket published");
+              onBackToList?.();
+              state.listStatus="idle";
+              void loadList();
+            }
+            return;
+          }
+          requireMutation(await repository.updateServiceTicket({
+            workOrderId:ticket.id,
+            title:edit.title.trim(),
+            content:edit.body.trim(),
+            associationList:associations
+          }),"Ticket could not be saved.");
+        }catch(error){
+          exiting=false;
+          wrap.inert=false;
+          setButtonBusy(save,false);
+          toast(error?.message||"The ticket could not be saved.");
+          return;
+        }
+      }
       if(isNew&&commit){
+        if(liveMode)return;
         const created={
           id:`st-local-${Date.now()}-${nextLocalTicket++}`,
           number:`NO.${String(Date.now()).slice(-8)}`,
@@ -1119,10 +1973,10 @@ export function createServiceTicketPage({
           body:edit.body.trim(),
           status:"ongoing",
           plantId:edit.plantId,
-          authorId:CURRENT_USER.id,
+          authorId:currentUser().id,
           createdMinutes:0,
           updatedMinutes:0,
-          mentionedUserIds:[...edit.mentions],
+          mentionedUserIds:mentionUserIds(edit.mentions),
           attachments:edit.attachments,
           comments:[]
         };
@@ -1135,16 +1989,28 @@ export function createServiceTicketPage({
         return;
       }
       await animateTicketEditExit(wrap,edit.threadOffset);
+      if(commit&&liveMode){
+        ticket.title=edit.title.trim();
+        ticket.body=edit.body.trim();
+        ticket.attachments=edit.attachments;
+        ticket.mentions=[...edit.mentions];
+        state.editingTicket=false;
+        state.ticketEdit=null;
+        renderDetail(ticket.id,{keepScroll:true});
+        toast("Ticket updated");
+        await loadTicket(ticket.id,{silent:true});
+        return;
+      }
       if(commit){
         ticket.title=edit.title.trim();
         ticket.body=edit.body.trim();
         ticket.attachments=edit.attachments;
-        ticket.mentionedUserIds=[...edit.mentions];
+        ticket.mentionedUserIds=mentionUserIds(edit.mentions);
         ticket.updatedMinutes=0;
       }
       state.editingTicket=false;
       state.ticketEdit=null;
-      if(commit)toast("Ticket updated in this local preview");
+      if(commit)toast("Ticket updated");
       renderDetail(ticket.id,{keepScroll:true});
     }
     cancel.addEventListener("click",()=>finishEditing(false));
@@ -1152,52 +2018,121 @@ export function createServiceTicketPage({
     actions.append(attachments.triggerButton,cancel,save);
     wrap.append(titleInput,body);
     wrap.append(attachments,actions);
+    resizeTitle();
+    resizeBody();
+    setTimeout(()=>{
+      if(!titleInput.isConnected)return;
+      resizeTitle(true);
+      resizeBody(true);
+    },32);
     requestAnimationFrame(()=>{
-      resizeTitle();
-      resizeBody();
       if(isNew)titleInput.focus({preventScroll:true});
     });
     return wrap;
+  }
+
+  function changeTicketStatus(ticket,nextStatus){
+    const closing=nextStatus==="closed";
+    openConfirmation({
+      title:closing?"Mark ticket as closed?":"Reopen ticket?",
+      description:closing
+        ?"Closed tickets stop accepting new replies until they are reopened."
+        :"Reopening allows new replies on this ticket.",
+      confirmLabel:closing?"Mark as closed":"Reopen ticket",
+      danger:false,
+      onConfirm:async()=>{
+        try{
+          if(liveMode){
+            requireMutation(
+              await repository.setServiceTicketStatus(ticket.id,closing?1:0),
+              `Ticket could not be ${closing?"closed":"reopened"}.`
+            );
+            toast(`Ticket ${closing?"closed":"reopened"}`);
+            await loadTicket(ticket.id,{silent:true});
+            return;
+          }
+          ticket.status=nextStatus;
+          ticket.updatedMinutes=0;
+          if(ticket.status==="closed"){
+            state.replyTargetId=null;
+            state.replyDraft=null;
+            state.commentDraft=null;
+          }
+          state.editingCommentId=null;
+          state.commentEdit=null;
+          toast(`Ticket ${closing?"closed":"reopened"}`);
+          renderDetail(ticket.id,{keepScroll:true});
+        }catch(error){
+          toast(error?.message||`Ticket could not be ${closing?"closed":"reopened"}.`);
+        }
+      }
+    });
   }
 
   function renderMoreMenu(anchor,ticket){
     const panel=document.createElement("div");
     panel.className="popover popover--menu service-more-menu";
     const list=menuList();
-    const edit=menuRow("Edit ticket");
-    edit.addEventListener("click",()=>{
-      close(true);
-      const threadOffset=contentOffset(detailContent.querySelector(".service-thread"));
-      state.editingTicket=true;
-      state.ticketEdit={
-        title:ticket.title,
-        body:ticket.body,
-        attachments:ticket.attachments.slice(),
-        mentions:new Set(ticket.mentionedUserIds||[]),
-        threadOffset
-      };
-      renderDetail(ticket.id,{keepScroll:true,afterRender:()=>{
-        const titleInput=detailContent.querySelector(".service-detail-title-input");
-        titleInput?.focus({preventScroll:true});
-        titleInput?.setSelectionRange(titleInput.value.length,titleInput.value.length);
-        animateTicketEditEnter(threadOffset);
-      }});
-    });
-    list.append(edit);
-    if(ticket.authorId===CURRENT_USER.id&&!state.editingTicket){
+    if(can("Edit_service_ticket_status")){
+      const status=menuRow(ticket.status==="ongoing"?"Mark as closed":"Reopen ticket");
+      status.addEventListener("click",()=>{
+        close(true);
+        changeTicketStatus(ticket,ticket.status==="ongoing"?"closed":"ongoing");
+      });
+      list.append(status);
+    }
+    const own=ticket.authorId===currentUser().id;
+    if(own&&can("Edit_service_ticket")&&!state.editingTicket){
+      const edit=menuRow("Edit ticket");
+      edit.addEventListener("click",()=>{
+        close(true);
+        const threadOffset=contentOffset(detailContent.querySelector(".service-thread"));
+        state.editingTicket=true;
+        state.ticketEdit={
+          title:ticket.title,
+          body:ticket.body,
+          attachments:ticket.attachments.slice(),
+          mentions:mentionsFromRecord(ticket),
+          threadOffset
+        };
+        renderDetail(ticket.id,{keepScroll:true,afterRender:()=>{
+          const titleInput=detailContent.querySelector(".service-detail-title-input");
+          titleInput?.focus({preventScroll:true});
+          titleInput?.setSelectionRange(titleInput.value.length,titleInput.value.length);
+          animateTicketEditEnter(threadOffset);
+        }});
+      });
+      list.append(edit);
+    }
+    if(own&&can("Delete_service_ticket")&&!state.editingTicket){
       const remove=menuRow("Delete ticket");
       remove.addEventListener("click",()=>{
         close(true);
         openConfirmation({
           title:"Delete ticket?",
-          description:"Delete this ticket from the local preview? This does not erase any external ticket history.",
+          description:"Delete this service ticket? This action cannot be undone.",
           confirmLabel:"Delete ticket",
           confirmClassName:"plants-device-danger-button",
           icon:createMaskedIcon(assetURL("plants/devices/actions/delete.svg"),"plants-device-action-icon"),
-          onConfirm:()=>{
+          onConfirm:async()=>{
+            if(liveMode){
+              try{
+                requireMutation(
+                  await repository.deleteServiceTicket(ticket.id),
+                  "Ticket could not be deleted."
+                );
+                toast("Ticket deleted");
+                state.listStatus="idle";
+                onBackToList?.();
+                void loadList();
+              }catch(error){
+                toast(error?.message||"Ticket could not be deleted.");
+              }
+              return;
+            }
             const index=tickets.findIndex(item=>item.id===ticket.id);
             if(index>=0)tickets.splice(index,1);
-            toast("Ticket deleted from this local preview");
+            toast("Ticket deleted");
             onBackToList?.();
           }
         });
@@ -1212,43 +2147,76 @@ export function createServiceTicketPage({
     const panel=document.createElement("div");
     panel.className="popover popover--menu service-comment-menu";
     const list=menuList();
-    const edit=menuRow("Edit");
-    edit.addEventListener("click",()=>{
-      close(true);
-      state.replyTargetId=null;
-      state.replyDraft=null;
-      state.editingCommentId=comment.id;
-      state.commentEdit={
-        body:comment.body,
-        attachments:comment.attachments.slice(),
-        mentions:new Set(comment.mentionedUserIds||[])
-      };
-      renderDetail(ticket.id,{keepScroll:true,afterRender:()=>{
-        detailContent.querySelector(`#${comment.id} .service-reply-input`)?.focus();
-      }});
-    });
-    const remove=menuRow("Delete");
-    remove.addEventListener("click",()=>{
-      close(true);
-      openConfirmation({
-        title:"Delete reply?",
-        description:"Delete this reply from the local preview? This action removes it from the current ticket session.",
-        confirmLabel:"Delete reply",
-        confirmClassName:"plants-device-danger-button",
-        icon:createMaskedIcon(assetURL("plants/devices/actions/delete.svg"),"plants-device-action-icon"),
-        onConfirm:()=>{
-          const index=ticket.comments.findIndex(item=>item.id===comment.id);
-          if(index>=0)ticket.comments.splice(index,1);
-          for(const item of ticket.comments){
-            if(item.replyToId===comment.id)item.replyToId=null;
-          }
-          ticket.updatedMinutes=0;
-          toast("Reply deleted from this local preview");
-          renderDetail(ticket.id,{keepScroll:true});
-        }
+    if(can("Reply_service_ticket")){
+      const reply=menuRow("Reply");
+      reply.addEventListener("click",()=>{
+        close(true);
+        const rootId=commentDepthRoot(comment,ticket);
+        state.replyTargetId=comment.id;
+        state.replyDraft={body:"",attachments:[],mentions:new Set()};
+        renderDetail(ticket.id,{keepScroll:true,afterRender:()=>{
+          detailContent.querySelector(
+            `[data-reply-thread="${rootId}"] .service-reply-input`,
+          )?.focus();
+        }});
       });
-    });
-    list.append(edit,remove);
+      list.append(reply);
+    }
+    if(can("Edit_comment")){
+      const edit=menuRow("Edit");
+      edit.addEventListener("click",()=>{
+        close(true);
+        state.replyTargetId=null;
+        state.replyDraft=null;
+        state.editingCommentId=comment.id;
+        state.commentEdit={
+          body:comment.body,
+          attachments:comment.attachments.slice(),
+          mentions:mentionsFromRecord(comment)
+        };
+        renderDetail(ticket.id,{keepScroll:true,afterRender:()=>{
+          detailContent.querySelector(`#${comment.id} .service-reply-input`)?.focus();
+        }});
+      });
+      list.append(edit);
+    }
+    if(can("Delete_comment")){
+      const remove=menuRow("Delete");
+      remove.addEventListener("click",()=>{
+        close(true);
+        openConfirmation({
+          title:"Delete reply?",
+          description:"Delete this reply from the ticket thread?",
+          confirmLabel:"Delete reply",
+          confirmClassName:"plants-device-danger-button",
+          icon:createMaskedIcon(assetURL("plants/devices/actions/delete.svg"),"plants-device-action-icon"),
+          onConfirm:async()=>{
+            if(liveMode){
+              try{
+                requireMutation(
+                  await repository.deleteServiceTicketReply(comment.id),
+                  "Reply could not be deleted."
+                );
+                toast("Reply deleted");
+                await loadTicket(ticket.id,{silent:true});
+              }catch(error){
+                toast(error?.message||"Reply could not be deleted.");
+              }
+              return;
+            }
+            const index=ticket.comments.findIndex(item=>item.id===comment.id);
+            if(index>=0)ticket.comments.splice(index,1);
+            for(const item of ticket.comments){
+              if(item.replyToId===comment.id)item.replyToId=null;
+            }
+            ticket.updatedMinutes=0;
+            toast("Reply deleted");
+            renderDetail(ticket.id,{keepScroll:true});
+          }
+        });
+      });
+      list.append(remove);
+    }
     mountMenu(panel,{label:"Reply actions",children:[list]});
     const previousClose=panel._onClose;
     panel._onClose=()=>{
@@ -1307,20 +2275,28 @@ export function createServiceTicketPage({
     const submit=standardButton(mode==="edit"?"Save reply":"Send reply","neutral","service-reply-action service-reply-send wd-button--disc");
     for(const item of submit.querySelectorAll(":scope>.wd-control-label"))item.remove();
     submit.prepend(maskedSend());
-    submit.addEventListener("click",()=>{
+    submit.addEventListener("click",async()=>{
+      if(submit.dataset.busy==="true")return;
       edit.body=body.value;
       if(!edit.body.trim()&&!edit.attachments.length){
         toast("Write a reply or add an attachment");
         body.focus();
         return;
       }
-      onSubmit(edit);
+      submit.dataset.busy="true";
+      setButtonBusy(submit,true,"Sending…");
+      try{
+        await onSubmit(edit);
+      }finally{
+        delete submit.dataset.busy;
+        if(submit.isConnected)setButtonBusy(submit,false);
+      }
     });
     actions.append(submit);
     const editorBar=text("div","service-reply-editor-bar");
     editorBar.append(actions);
     compose.append(inputHost,attachments,editorBar);
-    if(inline&&showAvatar)row.append(userAvatar(CURRENT_USER,28),compose);
+    if(inline&&showAvatar)row.append(userAvatar(currentUser(),28),compose);
     else row.append(compose);
     if(inline&&!showAvatar)row.classList.add("service-reply-editor--body-only");
 
@@ -1336,10 +2312,11 @@ export function createServiceTicketPage({
       body.dataset.empty=String(!edit.body.trim());
       resizeBody(true);
       syncActions();
-      if(body.value.endsWith("@")){
-        mentionPicker(body,ticket.plantId,user=>{
-          removeTrailingAt(body);
-          insertMention(body,user,edit.mentions);
+      if(/[@#]$/.test(body.value)){
+        const type=body.value.endsWith("#")?3:2;
+        mentionPicker(body,ticket.plantId,type,mention=>{
+          removeTrailingMentionToken(body);
+          insertMention(body,mention,edit.mentions);
         });
       }
     });
@@ -1364,8 +2341,8 @@ export function createServiceTicketPage({
       }
     });
     syncActions();
+    resizeBody();
     requestAnimationFrame(()=>{
-      resizeBody();
       if(inline)body.focus();
     });
     return row;
@@ -1373,8 +2350,8 @@ export function createServiceTicketPage({
 
   function renderComment(ticket,comment,{nested=false}={}){
     const editing=state.editingCommentId===comment.id&&state.commentEdit;
-    const author=userById(comment.authorId);
-    const own=comment.authorId===CURRENT_USER.id;
+    const author=comment.author||normaliseUser(null,comment.authorId);
+    const own=comment.authorId===currentUser().id;
     const node=text("article",`service-comment ${nested?"service-comment--nested":""} ${own?"service-comment--own":""}`.trim());
     node.id=comment.id;
     const head=text("header","service-comment-head");
@@ -1386,13 +2363,18 @@ export function createServiceTicketPage({
     if(comment.replyToId){
       const target=ticket.comments.find(item=>item.id===comment.replyToId);
       if(target){
-        const reply=text("a","service-reply-context",`Replying to ${userById(target.authorId).name}`,"Caption1/Regular");
+        const reply=text("a","service-reply-context",`Replying to ${(target.author||normaliseUser(null,target.authorId)).name}`,"Caption1/Regular");
         reply.href=`#${target.id}`;
         who.append(reply);
       }
     }
     let actions=null;
-    if(own&&!editing){
+    if(
+      !editing&&(
+        can("Reply_service_ticket")||
+        (own&&(can("Edit_comment")||can("Delete_comment")))
+      )
+    ){
       node.classList.add("wd-hover-reveal-host");
       actions=text("div","service-comment-actions wd-hover-reveal");
       const more=standardButton("Reply actions","neutral","service-comment-more wd-button--disc");
@@ -1402,9 +2384,9 @@ export function createServiceTicketPage({
       more.addEventListener("click",()=>toggle(more,()=>renderCommentMoreMenu(more,ticket,comment,actions)));
       actions.append(more);
     }
-    const commentTime=createTimeLabel(comment.createdMinutes,{ageMinutes:true,className:"service-comment-time",typeStyle:"Caption1/Regular"});
-    commentTime.textContent+=comment.edited?" · Edited":"";
-    head.append(who,commentTime);
+    const commentTimeNode=commentTime(comment);
+    commentTimeNode.textContent+=comment.edited?" · Edited":"";
+    head.append(who,commentTimeNode);
     if(actions)head.append(actions);
     node.append(head);
     if(editing){
@@ -1419,16 +2401,38 @@ export function createServiceTicketPage({
           state.commentEdit=null;
           renderDetail(ticket.id,{keepScroll:true});
         },
-        onSubmit:edit=>{
+        onSubmit:async edit=>{
           if(!edit.body.trim()&&!edit.attachments.length)return;
+          if(liveMode){
+            try{
+              const associationList=await prepareAssociations(
+                edit,
+                ticket.plantId,
+                ticket.plantName,
+                {includePlant:false}
+              );
+              requireMutation(await repository.updateServiceTicketReply({
+                workOrderReplyId:comment.id,
+                content:edit.body.trim(),
+                associationList
+              }),"Reply could not be updated.");
+              state.editingCommentId=null;
+              state.commentEdit=null;
+              toast("Reply updated");
+              await loadTicket(ticket.id,{silent:true});
+            }catch(error){
+              toast(error?.message||"Reply could not be updated.");
+            }
+            return;
+          }
           comment.body=edit.body.trim();
           comment.attachments=edit.attachments;
-          comment.mentionedUserIds=[...edit.mentions];
+          comment.mentionedUserIds=mentionUserIds(edit.mentions);
           comment.edited=true;
           state.editingCommentId=null;
           state.commentEdit=null;
           ticket.updatedMinutes=0;
-          toast("Reply updated in this local preview");
+          toast("Reply updated");
           renderDetail(ticket.id,{keepScroll:true});
         }
       });
@@ -1437,7 +2441,7 @@ export function createServiceTicketPage({
       return node;
     }
     node.append(paragraphBlock(comment.body,"service-comment-body"));
-    const files=attachmentList(comment.attachments);
+    const files=attachmentList(comment.attachments,{glass,onNotify:toast});
     if(files)node.append(files);
     return node;
   }
@@ -1461,20 +2465,22 @@ export function createServiceTicketPage({
 
     const comments=ticket.comments.slice();
     const roots=comments.filter(comment=>!comment.parentId)
-      .sort((a,b)=>state.replySort==="asc"?b.createdMinutes-a.createdMinutes:a.createdMinutes-b.createdMinutes);
+      .sort((a,b)=>state.replySort==="asc"
+        ?commentSortTime(a)-commentSortTime(b)
+        :commentSortTime(b)-commentSortTime(a));
     const list=text("div","service-thread-list");
     for(const root of roots){
       const card=text("article","service-thread-card wd-discussion-card");
       card.dataset.threadId=root.id;
       card.append(renderComment(ticket,root));
       const replies=comments.filter(comment=>comment.parentId===root.id)
-        .sort((a,b)=>b.createdMinutes-a.createdMinutes);
+        .sort((a,b)=>commentSortTime(a)-commentSortTime(b));
       if(replies.length){
         const children=text("div","service-thread-replies");
         for(const comment of replies)children.append(renderComment(ticket,comment,{nested:true}));
         card.append(children);
       }
-      if(ticket.status==="ongoing"){
+      if(ticket.status==="ongoing"&&can("Reply_service_ticket")){
         const target=state.replyTargetId?ticket.comments.find(comment=>comment.id===state.replyTargetId):null;
         const targetThread=target?commentDepthRoot(target,ticket):null;
         if(targetThread===root.id){
@@ -1491,7 +2497,7 @@ export function createServiceTicketPage({
             },
             onSubmit:edit=>{
               if(!edit.body.trim()&&!edit.attachments.length)return;
-              addReply(ticket,{
+              return addReply(ticket,{
                 body:edit.body.trim(),
                 attachments:edit.attachments,
                 mentions:edit.mentions,
@@ -1502,8 +2508,8 @@ export function createServiceTicketPage({
         }else{
           const prompt=text("button","service-thread-reply-prompt wd-control-state");
           prompt.type="button";
-          prompt.setAttribute("aria-label",`Reply to ${userById(root.authorId).name}`);
-          prompt.append(userAvatar(CURRENT_USER,28),text("span","service-thread-reply-prompt-label","Reply to this thread…","Subheadline/Regular"));
+          prompt.setAttribute("aria-label",`Reply to ${(root.author||normaliseUser(null,root.authorId)).name}`);
+          prompt.append(userAvatar(currentUser(),28),text("span","service-thread-reply-prompt-label","Reply to this thread…","Subheadline/Regular"));
           prompt.addEventListener("click",()=>{
             state.replyTargetId=root.id;
             state.replyDraft={body:"",attachments:[],mentions:new Set()};
@@ -1516,9 +2522,14 @@ export function createServiceTicketPage({
       }
       list.append(card);
     }
-    if(!roots.length)list.append(text("p","service-thread-empty","No replies yet. Start the conversation above.","Footnote/Regular"));
+    if(!roots.length)list.append(text(
+      "p",
+      "service-thread-empty",
+      liveMode?"No replies yet.":"No replies yet. Start the conversation above.",
+      "Footnote/Regular"
+    ));
     let globalComposer=null;
-    if(ticket.status==="ongoing"){
+    if(ticket.status==="ongoing"&&can("Comment_service_ticket")){
       if(!state.commentDraft)state.commentDraft={body:"",attachments:[],mentions:new Set()};
       globalComposer=renderReplyEditor(ticket,{
         mode:"create",
@@ -1530,7 +2541,7 @@ export function createServiceTicketPage({
         },
         onSubmit:edit=>{
           if(!edit.body.trim()&&!edit.attachments.length)return;
-          addReply(ticket,{
+          return addReply(ticket,{
             body:edit.body.trim(),
             attachments:edit.attachments,
             mentions:edit.mentions,
@@ -1553,18 +2564,45 @@ export function createServiceTicketPage({
     return section;
   }
 
-  function addReply(ticket,{body,attachments,mentions,targetId}){
+  async function addReply(ticket,{body,attachments,mentions,targetId}){
     const target=ticket.comments.find(comment=>comment.id===targetId)||null;
     const parentId=target?commentDepthRoot(target,ticket):null;
+    if(liveMode){
+      try{
+        const associationList=await prepareAssociations(
+          {attachments,mentions},
+          ticket.plantId,
+          ticket.plantName,
+          {includePlant:false}
+        );
+        const payload={workOrderId:ticket.id,content:body,associationList};
+        if(target){
+          payload.replyParentId=parentId;
+          payload.replyUserId=target.authorId;
+        }
+        requireMutation(
+          await repository.replyServiceTicket(payload),
+          "Reply could not be sent."
+        );
+        state.replyDraft=null;
+        state.replyTargetId=null;
+        state.commentDraft=null;
+        toast(target?"Reply added":"Comment added");
+        await loadTicket(ticket.id,{silent:true});
+      }catch(error){
+        toast(error?.message||"Reply could not be sent.");
+      }
+      return;
+    }
     const id=`c-local-${Date.now()}`;
     ticket.comments.push({
       id,
-      authorId:CURRENT_USER.id,
+      authorId:currentUser().id,
       parentId,
       replyToId:target?.id||null,
       body,
       createdMinutes:0,
-      mentionedUserIds:[...mentions],
+      mentionedUserIds:mentionUserIds(mentions),
       attachments
     });
     ticket.updatedMinutes=0;
@@ -1577,14 +2615,16 @@ export function createServiceTicketPage({
         document.getElementById(id)?.focus?.();
       });
     }});
-    toast("Reply added to the local preview");
+    toast("Reply added");
   }
 
   function renderDetailHeader(ticket,{newTicket=false}={}){
     const {element:header,actions}=createPageHeader({
       breadcrumb:[
         {label:"Service ticket",onClick:()=>onBackToList?.()},
-        {label:newTicket?"New ticket":ticket?.number||"Ticket not found"}
+        {label:newTicket
+          ?"New ticket"
+          :ticket?.number||(liveMode&&state.detailStatus==="loading"?"Loading ticket…":"Ticket not found")}
       ],
       className:"service-detail-header",
       headingClassName:"service-detail-heading"
@@ -1622,12 +2662,38 @@ export function createServiceTicketPage({
     renderDetailHeader(ticket,{newTicket});
     detailContent.replaceChildren();
     sweepDynamicSurfaces();
+    destroyDetailSkeleton();
+    if(liveMode&&state.detailTicketId===ticketId&&state.detailStatus==="loading"){
+      const loading=text("div","service-detail-loading");
+      loading.setAttribute("aria-label","Loading service ticket");
+      detailContent.append(loading);
+      detailFeedback.sync();
+      requestAnimationFrame(()=>{
+        detailSkeletonController=createSkeleton({host:loading,profile:"text",delay:0});
+      });
+      return;
+    }
+    if(liveMode&&state.detailTicketId===ticketId&&state.detailStatus==="error"){
+      const failed=text("div","service-detail-missing service-detail-error");
+      failed.append(
+        text("p","service-detail-kicker","Service ticket","Caption1/Emphasized"),
+        text("h1","service-detail-missing-title","Ticket could not be loaded","Title2/Emphasized"),
+        text("p","service-detail-missing-copy",state.detailError||"Check the test connection and try again.","Footnote/Regular")
+      );
+      const retry=standardButton("Retry","neutral","service-retry-button");
+      retry.addEventListener("click",()=>loadTicket(ticketId));
+      failed.append(retry);
+      detailContent.append(failed);
+      detailFeedback.sync();
+      requestAnimationFrame(()=>detailViewport.scrollTop=0);
+      return;
+    }
     if(newTicket){
       if(!state.newTicketDraft){
         state.newTicketDraft={
           title:"",
           body:"",
-          plantId:"",
+          plantId:state.newTicketPlantId,
           attachments:[],
           mentions:new Set(),
           threadOffset:0
@@ -1667,7 +2733,11 @@ export function createServiceTicketPage({
       const titleRow=text("div","service-detail-title-row");
       const title=text("h1","service-detail-title",ticket.title,"Title3/Emphasized");
       titleRow.append(title);
-      if(ticket.authorId===CURRENT_USER.id){
+      const own=ticket.authorId===currentUser().id;
+      if(
+        can("Edit_service_ticket_status")||
+        (own&&(can("Edit_service_ticket")||can("Delete_service_ticket")))
+      ){
         const more=standardButton("Ticket actions","neutral","service-more-button wd-button--disc");
         for(const label of more.querySelectorAll(":scope>.wd-control-label"))label.remove();
         more.prepend(maskedMore());
@@ -1678,7 +2748,7 @@ export function createServiceTicketPage({
       main.append(titleRow);
       const paper=text("article","service-ticket-paper");
       paper.append(paragraphBlock(ticket.body));
-      const files=attachmentList(ticket.attachments);
+      const files=attachmentList(ticket.attachments,{glass,onNotify:toast});
       if(files)paper.append(files);
       main.append(paper);
     }
@@ -1697,43 +2767,23 @@ export function createServiceTicketPage({
     const statusRow=text("div","service-property-row service-property-row--status");
     statusRow.append(text("span","service-property-label","Status","Caption1/Regular"),statusPill(ticket.status));
     aside.append(statusRow);
+    const author=ticketUser(ticket);
     const authorValue=text("span","service-meta-author");
     authorValue.append(
-      userAvatar(userById(ticket.authorId),22),
-      text("span","service-meta-value",userById(ticket.authorId).name,"Footnote/Regular")
+      userAvatar(author,22),
+      text("span","service-meta-value",author.name,"Footnote/Regular")
     );
     aside.append(
-      metadataItem("Plant",plantName(ticket.plantId)),
+      metadataItem("Plant",plantName(ticket)),
       metadataItem("Author",authorValue,"service-meta-item--author"),
-      metadataItem("Created",createTimeLabel(ticket.createdMinutes,{ageMinutes:true,className:"service-meta-value",typeStyle:"Footnote/Regular"})),
-      metadataItem("Last activity",createTimeLabel(ticket.updatedMinutes,{ageMinutes:true,className:"service-meta-value",typeStyle:"Footnote/Regular"})),
+      metadataItem("Created",ticketTime(ticket,"created")),
+      metadataItem("Last activity",ticketTime(ticket,"updated")),
       metadataItem("Replies",String(commentCount(ticket)))
     );
-    if((CURRENT_USER.role==="service"||ticket.authorId===CURRENT_USER.id)&&!state.editingTicket){
+    if(can("Edit_service_ticket_status")&&!state.editingTicket){
       const toggle=standardButton(ticket.status==="ongoing"?"Mark as closed":"Reopen ticket","neutral","service-status-toggle");
       toggle.addEventListener("click",()=>{
-        const closing=ticket.status==="ongoing";
-        openConfirmation({
-          title:closing?"Mark ticket as closed?":"Reopen ticket?",
-          description:closing
-            ?"Closed tickets stop accepting new replies in this local preview."
-            :"Reopening allows new replies and continues the local preview session.",
-          confirmLabel:closing?"Mark as closed":"Reopen ticket",
-          danger:false,
-          onConfirm:()=>{
-            ticket.status=closing?"closed":"ongoing";
-            ticket.updatedMinutes=0;
-            if(ticket.status==="closed"){
-              state.replyTargetId=null;
-              state.replyDraft=null;
-              state.commentDraft=null;
-            }
-            state.editingCommentId=null;
-            state.commentEdit=null;
-            toast(`Ticket ${ticket.status==="closed"?"closed":"reopened"} in this local preview`);
-            renderDetail(ticket.id,{keepScroll:true});
-          }
-        });
+        changeTicketStatus(ticket,ticket.status==="ongoing"?"closed":"ongoing");
       });
       aside.append(toggle);
     }
@@ -1751,6 +2801,23 @@ export function createServiceTicketPage({
     element.hidden=false;
     close(true);
     if(params?.newTicket){
+      state.newTicketPlantId=String(params.plantId||state.fixedPlantId||"").trim();
+      state.newTicketPlantName=String(params.plantName||"").trim();
+      if(liveMode&&!state.permissionsLoaded){
+        listView.hidden=false;
+        detail.hidden=true;
+        void ensureCurrentUser().then(()=>show(params));
+        return;
+      }
+      if(liveMode&&!can("Add_service_ticket")){
+        toast("You do not have permission to create a service ticket.");
+        listView.hidden=false;
+        detail.hidden=true;
+        if(state.listStatus==="idle"||state.listStatus==="error")void loadList();
+        else renderList();
+        onCancelNewTicket?.();
+        return;
+      }
       listView.hidden=true;
       detail.hidden=false;
       state.editingTicket=false;
@@ -1773,12 +2840,26 @@ export function createServiceTicketPage({
       state.replyTargetId=null;
       state.replyDraft=null;
       state.commentDraft=null;
-      renderDetail(ticketId);
+      if(liveMode){
+        state.detailTicketId=ticketId;
+        if(state.detailStatus==="ready"&&ticketFor(ticketId))renderDetail(ticketId);
+        else void loadTicket(ticketId);
+      }else{
+        renderDetail(ticketId);
+      }
       return;
     }
     detail.hidden=true;
     listView.hidden=false;
-    renderList();
+    if(liveMode&&(state.listStatus==="idle"||state.listStatus==="error")){
+      void loadList();
+    }else{
+      renderList();
+      if(initialListRefreshPending){
+        initialListRefreshPending=false;
+        void loadList({silent:true});
+      }
+    }
   }
 
   updateScopeButtons();
@@ -1792,6 +2873,8 @@ export function createServiceTicketPage({
   return {
     element,
     show,
+    hasUnsavedChanges,
+    discardChanges,
     snapshot(){
       return {
         listScrollTop:boardViewport.scrollTop,
@@ -1812,12 +2895,19 @@ export function createServiceTicketPage({
       close(true);
       activeConfirmation?.close({immediate:true,restoreFocus:false});
       activeConfirmation=null;
+      destroyListSkeletons();
+      destroyDetailSkeleton();
       detailAlignmentObserver?.disconnect();
       detailAlignmentObserver=null;
       element.hidden=true;
     },
     ticketTitle(id){
-      return ticketFor(id)?.title||"";
+      const ticket=ticketFor(id);
+      if(ticket?.title)return ticket.title;
+      if(liveMode&&state.detailTicketId===id&&state.detailStatus==="error"){
+        return "Ticket unavailable";
+      }
+      return "";
     }
   };
 }

@@ -1,7 +1,10 @@
 # Plants 详情页重构方案
 
 更新：2026-11-04
-状态：Living Field Overview 已进入实现并以本地样例数据完成首版；Devices 与 Site details 仍待后续规划。
+状态：2026-11-04 历史设计提案，已由当前 `AGENTS.md`、`DESIGN-SYSTEM.md`、
+`docs/PROJECT-STATUS.md` 与 [System log 功能契约](./SYSTEM-LOG.md) /
+[Fault & warning 功能契约](./FAULT-WARNING.md) 取代；本文只用于追溯，不作为当前
+实现或视觉规则依据。
 
 ## 1. 本轮范围
 
@@ -167,7 +170,9 @@
 
 - 右侧保留一条连续的 Operations rail，但必须明确分成 `Fault & Warning`、`System Log`、`Service Tickets` 三个部分，不可合并成一个含义模糊的 Signals 列表。
 - `Fault & Warning` 位于最高优先级，直接展示当前最重要或最近 2 条告警及错误码，不能只显示数量。
-- `System Log` 使用深色终端表面、等宽字体、时间 / 设备 / 事件分列，形成明确的工程师工具感。
+- `System Log` 当时提出深色终端表面；最终实现使用全站 SF Pro 通用字体、固定时间列
+  与独立右侧内容列，并禁止内部滚动。当前行为只以 [System log 功能契约](./SYSTEM-LOG.md)
+  为准。
 - `Service Tickets` 直接展示近期票号、标题和状态，保留进入完整列表的入口。
 - 点击任一部分的标题或 `View all` 后，从右侧展开共享 Glass Surface 的详情浮层，内部按原类型保留 `Fault & Warning / System events / Tickets` 分页。
 - 告警优先于普通上下线日志；同一故障的 start/stop 在一行内表达持续时间，减少重复记录。

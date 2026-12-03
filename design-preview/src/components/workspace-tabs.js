@@ -20,6 +20,7 @@ export function createWorkspaceTabs({
   panelId,
   onSelect = null,
   onBeforeSelect = null,
+  onBeforeClose = null,
   onClose = null,
   onMount = null,
   onUnmount = null,
@@ -34,6 +35,7 @@ export function createWorkspaceTabs({
   // defaults into every later interaction.
   let selectHandler = onSelect;
   let beforeSelectHandler = onBeforeSelect;
+  let beforeCloseHandler = onBeforeClose;
   let closeHandler = onClose;
   let mountHandler = onMount;
   let unmountHandler = onUnmount;
@@ -102,6 +104,7 @@ export function createWorkspaceTabs({
   }
 
   const titleOf = state => capTitle(state.title || "Home");
+  const fullTitleOf = state => String(state.fullTitle || state.title || "Home").trim() || "Home";
   const labelOf = tab => tab.querySelector(".workspace-tab-label");
   const overflowOf = tab => {
     const label = labelOf(tab);
@@ -152,7 +155,7 @@ export function createWorkspaceTabs({
       return;
     }
     tooltipTab = tab;
-    tooltipText.textContent = titleOf(tab._state);
+    tooltipText.textContent = fullTitleOf(tab._state);
     tooltip.hidden = false;
     positionTooltip();
     if (!tooltip.hidden) tab.setAttribute("aria-describedby", tooltip.id);
@@ -466,6 +469,7 @@ export function createWorkspaceTabs({
 
   function build(state) {
     const title = titleOf(state);
+    const fullTitle = fullTitleOf(state);
     const tab = document.createElement("div");
     tab.className = "wd-control-state target-tab workspace-tab";
     tab._state = {...state, title};
@@ -477,6 +481,7 @@ export function createWorkspaceTabs({
     tab.setAttribute("aria-keyshortcuts", "Control+Shift+ArrowLeft Control+Shift+ArrowRight");
     if (panelId) tab.setAttribute("aria-controls", panelId);
     if (state.kind === "home") tab.setAttribute("aria-label", "Home tab");
+    else tab.setAttribute("aria-label", `${fullTitle} tab`);
     tab.tabIndex = -1;
 
     const icon = state.iconFile ? createRouteIcon(state.iconFile) : createHomeIcon();
@@ -492,7 +497,7 @@ export function createWorkspaceTabs({
     close.type = "button";
     close.className = "workspace-tab-close";
     close.tabIndex = -1;
-    close.setAttribute("aria-label", `Close ${title} tab`);
+    close.setAttribute("aria-label", `Close ${fullTitle} tab`);
     const closeIcon = document.createElement("span");
     closeIcon.className = "workspace-tab-close-icon";
     close.append(closeIcon);
@@ -549,8 +554,7 @@ export function createWorkspaceTabs({
         event.preventDefault();
         const direction = event.key === "ArrowRight" ? 1 : -1;
         const next = tabs[(index + direction + tabs.length) % tabs.length];
-        activate(next);
-        next?.focus();
+        if (activate(next)) next?.focus();
       } else if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
         closeTab(tab);
@@ -628,13 +632,13 @@ export function createWorkspaceTabs({
     }
   }
 
-  function activate(tab, {restore = true} = {}) {
-    if (!tab) return;
+  function activate(tab, {restore = true, force = false} = {}) {
+    if (!tab) return false;
     if (tab._state.id === activeId) {
       selectHandler?.(tab._state, tab);
-      return;
+      return true;
     }
-    beforeSelectHandler?.(tab._state, tab);
+    if (!force && beforeSelectHandler?.(tab._state, tab) === false) return false;
     captureCurrent();
     activeId = tab._state.id;
     syncSelected(tab);
@@ -642,6 +646,7 @@ export function createWorkspaceTabs({
     selectHandler?.(tab._state, tab);
     hideTooltip();
     notifyStateChange();
+    return true;
   }
 
   const entranceProperties = ["flex-basis", "width", "padding-left", "padding-right", "opacity", "translate", "margin-left"];
@@ -725,12 +730,13 @@ export function createWorkspaceTabs({
     return true;
   }
 
-  function closeTab(tab, {notify = true} = {}) {
-    if (!tab || closing.has(tab)) return;
-    if (tabs.length <= 1) return;
+  function closeTab(tab, {notify = true, force = false} = {}) {
+    if (!tab || closing.has(tab)) return false;
+    if (tabs.length <= 1) return false;
+    if (!force && beforeCloseHandler?.(tab._state, tab) === false) return false;
     closing.add(tab);
     const index = tabs.indexOf(tab);
-    if (index < 0) return;
+    if (index < 0) return false;
     const wasActive = tab._state.id === activeId;
     const wasOverflowing = list.classList.contains("is-overflowing");
     if (wasActive) captureCurrent();
@@ -755,7 +761,7 @@ export function createWorkspaceTabs({
       if (wasActive) {
         activeId = null;
         if (next) {
-          activate(next);
+          activate(next, {force: true});
           if (focusWasInside) next.focus();
         } else {
           emptyHandler?.();
@@ -780,7 +786,7 @@ export function createWorkspaceTabs({
       // Keep the removed slot at the tail only while the pointer is inside.
       if (wasOverflowing) reserveFrozenSlot(tab);
       finish();
-      return;
+      return true;
     }
     tab.inert = true;
     // The readable minimum width must not clamp the closing slot, and the
@@ -796,6 +802,7 @@ export function createWorkspaceTabs({
       ],
       {duration: motionDuration("--wd-motion-tab-close"), easing: motionEasing("--wd-ease-hover-out"), fill: "forwards"}
     ).finished.then(finish).catch(finish);
+    return true;
   }
 
   function find(route){return tabs.find(tab=>tab._state.route===route)||null}
@@ -846,23 +853,23 @@ export function createWorkspaceTabs({
     tab._state = next;
     tab.dataset.kind = next.kind || "";
     tab.dataset.route = next.route || "";
-    tab.querySelector(".workspace-tab-close").setAttribute("aria-label", `Close ${next.title} tab`);
+    tab.querySelector(".workspace-tab-close").setAttribute("aria-label", `Close ${next.fullTitle || next.title} tab`);
     // A tab keeps one stable accessible name while its route surfaces swap.
     if (tab.dataset.kind === "home") tab.setAttribute("aria-label", "Home tab");
     else if (next.kind === "home") tab.removeAttribute("aria-label");
-    else tab.setAttribute("aria-label", `${next.title} tab`);
+    else tab.setAttribute("aria-label", `${next.fullTitle || next.title} tab`);
     if (contentChanged) swapTabContent(tab, next);
     scheduleLayout();
     notifyStateChange();
   }
 
-  function updateTitle(tab, title) {
+  function updateTitle(tab, title, {fullTitle = title} = {}) {
     if (!tab) return;
     const capped = capTitle(title);
     if (!capped) return;
-    tab._state = {...tab._state, title: capped};
+    tab._state = {...tab._state, title: capped, fullTitle};
     labelOf(tab).textContent = capped;
-    tab.querySelector(".workspace-tab-close").setAttribute("aria-label", `Close ${capped} tab`);
+    tab.querySelector(".workspace-tab-close").setAttribute("aria-label", `Close ${fullTitle || capped} tab`);
     updateOverflow(tab);
     refreshTooltip(tab);
     notifyStateChange();
@@ -886,8 +893,8 @@ export function createWorkspaceTabs({
     hydrate,
     find,
     update,
-    remove: tab => closeTab(tab),
-    closeActive: () => closeTab(tabs.find(tab => tab._state.id === activeId)),
+    remove: (tab, options = {}) => closeTab(tab, options),
+    closeActive: (options = {}) => closeTab(tabs.find(tab => tab._state.id === activeId), options),
     activate,
     move: (tab, index) => reorderTab(tab, index),
     updateTitle,
@@ -899,6 +906,7 @@ export function createWorkspaceTabs({
     get tabs() { return [...tabs]; },
     set onSelect(handler) { selectHandler = handler; },
     set onBeforeSelect(handler) { beforeSelectHandler = handler; },
+    set onBeforeClose(handler) { beforeCloseHandler = handler; },
     set onClose(handler) { closeHandler = handler; },
     set onMount(handler) { mountHandler = handler; },
     set onUnmount(handler) { unmountHandler = handler; },

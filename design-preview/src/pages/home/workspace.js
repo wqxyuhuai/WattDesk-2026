@@ -4,8 +4,10 @@
 // into the browser URL so refresh, copy-link and browser Back stay meaningful.
 import {createEmptyState} from "../../components/empty-state.js";
 import {createPageHeader} from "../../components/page-header.js";
+import {createConfirmDialog} from "../../components/confirm-dialog.js";
 import {
  ROUTE_CATALOG as routeCatalog,
+ displayTitle,
  documentTitle,
  pathForRoute,
  routeFromPath
@@ -18,12 +20,117 @@ const sameParams=(left={},right={})=>{
 };
 const sameLocation=(left,right)=>
  Boolean(left&&right&&left.route===right.route&&sameParams(left.params||{},right.params||{}));
+// A tab identity is the displayed page itself. The Plants list is intentionally
+// singleton even though its local filters are part of the URL; plant details
+// include their child section and selected product, so the same plant can be
+// open on genuinely different pages without collapsing those tabs together.
+function locationIdentity(route,params={}){
+ if(!route)return null;
+ if(route==="home")return "home";
+ if(route==="plants"){
+  if(!params?.plantId)return "plants:list";
+  return pathForRoute(route,params)||"plants";
+ }
+ if(route==="service"){
+  return pathForRoute(route,params)||"service";
+ }
+ return pathForRoute(route,params)||`route:${route}`;
+}
+function pageContextFor(state){
+ const {route,params={}}=state||{};
+ if(route==="service"&&params.ticketId)return `Ticket ${String(params.ticketId).slice(-6)}`;
+ if(route!=="plants"||!params.plantId)return "";
+ if(params.setupVariant)return `Setup ${params.setupVariant}`;
+ if(params.settings)return "Inverter settings";
+ if(params.tab==="site-v2"||params.tab==="site")return "Site details";
+ if(params.section==="devices")return "Devices";
+ if(params.section==="faults")return "Fault & warning";
+ if(params.section==="logs")return "System log";
+ if(params.section==="tickets")return "Service tickets";
+ return "Overview";
+}
+function productContext(params={}){
+ const device={inverter:"Inverter",bms:"BMS",heater:"Heater"}[params.device];
+ const subsystem=String(params.subsystem||"").replace(/\D/g,"").slice(-5);
+ if(device&&subsystem)return `${device} ${subsystem}`;
+ if(device)return device;
+ if(subsystem)return subsystem;
+ if(params.serial)return String(params.serial).slice(-6);
+ return "";
+}
+function composeTabTitle(base,context){
+ if(!context)return base;
+ const suffix=` · ${context}`;
+ const full=`${base}${suffix}`;
+ if([...full].length<=28)return full;
+ const room=Math.max(8,28-[...suffix].length-1);
+ return `${[...base].slice(0,room).join("")}…${suffix}`;
+}
+const tabState=tab=>tab?._state||tab||null;
+function findTabForLocation(tabs,location,preferredId=null){
+ const identity=locationIdentity(location?.route,location?.params||{});
+ if(!identity)return null;
+ const matches=tab=>{
+  const state=tabState(tab);
+  return state&&locationIdentity(state.route,state.params||{})===identity;
+ };
+ if(preferredId){
+  const preferred=tabs.find(tab=>tabState(tab)?.id===preferredId&&matches(tab));
+  if(preferred)return preferred;
+ }
+ return tabs.find(matches)||null;
+}
+function dedupeTabLocations(tabs,activeId=null){
+ const kept=[];
+ const seen=new Map();
+ const aliases=new Map();
+ for(const tab of tabs){
+  const identity=locationIdentity(tab.route,tab.params||{});
+  if(!identity){
+   kept.push(tab);
+   continue;
+  }
+  const existing=seen.get(identity);
+  if(!existing){
+   seen.set(identity,tab);
+   kept.push(tab);
+   continue;
+  }
+  // Keep the first slot so "open existing" lands on the tab the user already
+  // had, but retain the active duplicate's latest view state if that was the
+  // one being used immediately before refresh.
+  if(tab.id===activeId){
+   Object.assign(existing,{
+    title:tab.title,
+    baseTitle:tab.baseTitle,
+    fullTitle:tab.fullTitle,
+    kind:tab.kind,
+    route:tab.route,
+    params:{...(tab.params||{})},
+    iconFile:tab.iconFile??null,
+    snapshot:tab.snapshot??null
+   });
+  }
+  aliases.set(tab.id,existing.id);
+ }
+ let resolvedActiveId=activeId;
+ const visited=new Set();
+ while(aliases.has(resolvedActiveId)&&!visited.has(resolvedActiveId)){
+  visited.add(resolvedActiveId);
+  resolvedActiveId=aliases.get(resolvedActiveId);
+ }
+ return {
+  tabs:kept,
+  activeId:kept.some(tab=>tab.id===resolvedActiveId)?resolvedActiveId:null
+ };
+}
 const WORKSPACE_STORAGE_KEY="wattdesk.workspace.v1";
 const WORKSPACE_STORAGE_VERSION=1;
 
 export function createWorkspace({
  get,glass,toast,close,homeColumn,input,period,homeSnapshot,targetChrome,
- workspacePanel,searchClose,recentVisits,resolvePlantName,resolveServiceTicketTitle,layoutHome
+ workspacePanel,searchClose,recentVisits,resolvePlantName,resolveServiceTicketTitle,layoutHome,
+ onLocationChange=null
 }){
 const routeRows=[...targetChrome.sidebar.querySelectorAll(".target-nav[data-route]")];
 let activeRoute="home";
@@ -31,6 +138,7 @@ let activeParams={};
 let booting=true;
 let applyingLocation=false;
 let nextRouteTab=1;
+const scratchHomeTabs=new Set();
 const homeWorkspace=get("14578:6145");
 // Real page surfaces register themselves here; a route without a registered
 // view keeps the shared "Coming soon" fallback.
@@ -61,6 +169,7 @@ const newTabOrigins=new Map();
 const sidebarMemory=new Map();
 let skipNextRenderOnSelect=false;
 let persistTimer=0;
+let navigationConfirmation=null;
 
 function normalizeStoredParams(params){
  if(!params||typeof params!=="object"||Array.isArray(params))return {};
@@ -89,20 +198,39 @@ function restoredTabState(value,seenIds){
  const route=value.route;
  if(!routeCatalog[route])return null;
  const params=normalizeStoredParams(value.params);
+ const storedTitle=typeof value.title==="string"?value.title.trim():"";
  // Local "New ticket" drafts and session-created ticket IDs intentionally do
  // not survive a reload. The current URL can still recreate a blank new-ticket
  // route when it is the active location.
  if(route==="service"&&params.newTicket)return null;
- if(route==="plants"&&params.plantId&&!resolvePlantName?.(params.plantId))return null;
- if(route==="service"&&params.ticketId&&!resolveServiceTicketTitle?.(params.ticketId))return null;
+ if(
+  route==="plants"&&params.plantId&&
+  !resolvePlantName?.(params.plantId)&&
+  (!storedTitle||storedTitle==="Plant not found")
+ )return null;
+ if(
+  route==="service"&&params.ticketId&&
+  !resolveServiceTicketTitle?.(params.ticketId)&&
+  (!storedTitle||storedTitle==="Ticket not found")
+ )return null;
  const id=String(value.id||"");
  if(!/^(?:home|route)-\d+$/.test(id)||seenIds.has(id))return null;
  seenIds.add(id);
  const location={route,params};
  const definition=routeCatalog[route];
+ const baseTitle=titleForLocation(
+  location,
+  typeof value.baseTitle==="string"&&value.baseTitle.trim()
+   ?value.baseTitle.trim()
+   :storedTitle
+ );
  return {
   id,
-  title:titleForLocation(location),
+  title:baseTitle,
+  baseTitle,
+  fullTitle:typeof value.fullTitle==="string"&&value.fullTitle.trim()
+   ?value.fullTitle.trim()
+   :baseTitle,
   kind:route==="home"?"home":"route",
   route,
   params,
@@ -116,13 +244,14 @@ function loadStoredWorkspace(){
   const stored=JSON.parse(sessionStorage.getItem(WORKSPACE_STORAGE_KEY)||"null");
   if(!stored||stored.version!==WORKSPACE_STORAGE_VERSION||!Array.isArray(stored.tabs))return null;
   const seenIds=new Set();
-  const tabs=stored.tabs.map(value=>restoredTabState(value,seenIds)).filter(Boolean);
-  if(!tabs.length)return null;
+  const restored=stored.tabs.map(value=>restoredTabState(value,seenIds)).filter(Boolean);
+  const deduped=dedupeTabLocations(restored,stored.activeId);
+  if(!deduped.tabs.length)return null;
   if(Number.isInteger(stored.counters?.nextHome))nextHome=Math.max(nextHome,stored.counters.nextHome);
   if(Number.isInteger(stored.counters?.nextRouteTab))nextRouteTab=Math.max(nextRouteTab,stored.counters.nextRouteTab);
   return {
-   tabs,
-   activeId:tabs.some(tab=>tab.id===stored.activeId)?stored.activeId:null
+   tabs:deduped.tabs,
+   activeId:deduped.activeId
   };
  }
  catch{
@@ -142,9 +271,12 @@ function syncNextTabIds(tabs){
 
 function initialTabState(location,id){
  const definition=routeCatalog[location.route];
+ const title=definition?titleForLocation(location):"Page not found";
  return {
   id,
-  title:definition?titleForLocation(location):"Page not found",
+  title,
+  baseTitle:title,
+  fullTitle:title,
   kind:location.route==="home"?"home":"route",
   route:location.route,
   params:{...location.params},
@@ -170,6 +302,8 @@ function persistWorkspaceNow(){
   return [{
    id:state.id,
    title:state.title,
+   baseTitle:state.baseTitle,
+   fullTitle:state.fullTitle,
    kind:state.kind,
    route:state.route,
    params:{...(state.params||{})},
@@ -177,16 +311,15 @@ function persistWorkspaceNow(){
    snapshot:state.snapshot??null
   }];
  });
- if(!tabs.length)return;
- const activeId=tabs.some(tab=>tab.id===workspaceTabs.activeId)
-  ?workspaceTabs.activeId
-  :tabs[0].id;
+ const deduped=dedupeTabLocations(tabs,workspaceTabs.activeId);
+ if(!deduped.tabs.length)return;
+ const activeId=deduped.activeId||deduped.tabs[0].id;
  try{
   sessionStorage.setItem(WORKSPACE_STORAGE_KEY,JSON.stringify({
    version:WORKSPACE_STORAGE_VERSION,
    activeId,
    counters:{nextHome,nextRouteTab},
-   tabs
+   tabs:deduped.tabs
   }));
  }
  catch{
@@ -195,7 +328,7 @@ function persistWorkspaceNow(){
 }
 
 function schedulePersistWorkspace(){
- if(booting)return;
+ if(booting||document.documentElement.dataset.standaloneSettings==="true")return;
  clearTimeout(persistTimer);
  persistTimer=setTimeout(persistWorkspaceNow,120);
 }
@@ -285,15 +418,22 @@ function updatePageTitle(){
    :"";
  document.title=documentTitle(activeRoute,activeParams,resourceName);
 }
-function titleForLocation(location){
+function refreshActiveResourceTitle(){
+ if(!activeRoute)return;
+ const tab=workspaceTabs.active();
+ if(tab)updateTabLocation(tab,{route:activeRoute,params:activeParams});
+ updatePageTitle();
+}
+function titleForLocation(location,fallbackTitle=""){
  const definition=routeCatalog[location.route];
  if(location.route==="plants"&&location.params?.plantId){
-  return resolvePlantName?.(location.params.plantId)||"Plant not found";
+  return resolvePlantName?.(location.params.plantId)||fallbackTitle||"Plant not found";
  }
  if(location.route==="service"&&location.params?.newTicket)return "New ticket";
  if(location.route==="service"&&location.params?.ticketId){
-  return resolveServiceTicketTitle?.(location.params.ticketId)||"Ticket not found";
+  return resolveServiceTicketTitle?.(location.params.ticketId)||fallbackTitle||"Ticket not found";
  }
+ if(location.route==="auth")return displayTitle(location.route,location.params);
  return definition?.title||"Page";
 }
 function syncUrl(mode="push"){
@@ -303,7 +443,18 @@ function syncUrl(mode="push"){
  const next=new URL(path,location.origin);
  const currentParams=new URLSearchParams(location.search);
  for(const [key,value] of currentParams){
-  if(key==="connection"||key==="status"||key==="serial"||next.searchParams.has(key))continue;
+  if(
+   key==="connection"||
+   key==="status"||
+   key==="serial"||
+   key==="device"||
+   key==="subsystem"||
+   key==="taskId"||
+   key==="ticketId"||
+   key==="faultId"||
+   key==="logId"||
+   next.searchParams.has(key)
+  )continue;
   next.searchParams.append(key,value);
  }
  const url=next.pathname+next.search+location.hash;
@@ -321,18 +472,56 @@ function syncUrl(mode="push"){
  const method=mode==="replace"?"replaceState":"pushState";
  history[method](state,"",url);
 }
+function refreshTabTitles(){
+ const entries=workspaceTabs.tabs.map(tab=>{
+  const state=tab._state;
+  const location={route:state.route,params:state.params||{}};
+  return {
+   tab,
+   state,
+   location,
+   base:titleForLocation(location,state.baseTitle||state.title),
+   context:pageContextFor(state)
+  };
+ });
+ const baseCounts=new Map();
+ const contextCounts=new Map();
+ for(const entry of entries){
+  baseCounts.set(entry.base,(baseCounts.get(entry.base)||0)+1);
+  const key=`${entry.base}\u0000${entry.context}`;
+  contextCounts.set(key,(contextCounts.get(key)||0)+1);
+ }
+ for(const entry of entries){
+  let context="";
+  if((baseCounts.get(entry.base)||0)>1&&entry.context){
+   context=entry.context;
+   if((contextCounts.get(`${entry.base}\u0000${entry.context}`)||0)>1){
+    context+=` · ${productContext(entry.location.params)||"Default"}`;
+   }
+  }
+  const fullTitle=context?`${entry.base} · ${context}`:entry.base;
+  const title=context?composeTabTitle(entry.base,context):entry.base;
+  entry.tab._state.baseTitle=entry.base;
+  entry.tab._state.fullTitle=fullTitle;
+  if(entry.tab._state.title!==title)workspaceTabs.updateTitle(entry.tab,title,{fullTitle});
+ }
+}
 function updateTabLocation(tab,location){
  const definition=routeCatalog[location.route];
  if(!definition)return;
  const home=tab._state.snapshot?.home||defaultSnapshot;
+ const baseTitle=titleForLocation(location,tab._state.baseTitle||tab._state.title);
  workspaceTabs.update(tab,{
   route:location.route,
   params:{...location.params},
-  title:titleForLocation(location),
+  title:baseTitle,
+  baseTitle,
+  fullTitle:baseTitle,
   kind:location.route==="home"?"home":"route",
   iconFile:definition.icon,
   snapshot:{route:location.route,params:{...location.params},home,view:snapshotRoute(location.route)}
  });
+ refreshTabTitles();
 }
 
 function scheduleHomeLayout(){
@@ -355,7 +544,7 @@ function renderLocation(location,{restoreView=undefined}={}){
  activeParams=params;
  document.documentElement.dataset.standaloneSettings=
   route==="plants"&&params.settings&&params.standalone?"true":"false";
- if(changed&&definition)recentVisits.record(route,params);
+ if(changed&&definition&&route!=="auth")recentVisits.record(route,params);
 
  homeColumn.hidden=!isHome;
  if(previous!==route){
@@ -391,6 +580,8 @@ function renderLocation(location,{restoreView=undefined}={}){
   row.classList.toggle("active",selected);
   row.setAttribute("aria-current",selected?"page":"false");
  }
+ targetChrome.revealRoute?.(route);
+ onLocationChange?.({route,params:{...params}});
 }
 
 function commitLocation(location,{
@@ -409,6 +600,45 @@ function commitLocation(location,{
  return tab;
 }
 
+function activeHasUnsavedChanges(){
+ return Boolean(routeViews.get(activeRoute)?.hasUnsavedChanges?.());
+}
+
+function discardActiveChanges(){
+ routeViews.get(activeRoute)?.discardChanges?.();
+}
+
+function guardActiveChanges(action){
+ if(!activeHasUnsavedChanges()){
+  action?.();
+  return true;
+ }
+ close(true);
+ searchClose(true);
+ const current=workspaceTabs.active();
+ navigationConfirmation?.close({immediate:true,restoreFocus:false});
+ navigationConfirmation=createConfirmDialog({
+  glass,
+  title:"Discard unsaved changes?",
+  description:"You have unsaved changes in this tab. Discard them before switching or closing.",
+  confirmLabel:"Discard",
+  cancelLabel:"Stay",
+  danger:true,
+  restoreFocus:false,
+  onCancel:()=>{
+   current?.focus({preventScroll:true});
+  },
+  onConfirm:()=>{
+   discardActiveChanges();
+   action?.();
+  },
+  onClose:()=>{
+   navigationConfirmation=null;
+  }
+ });
+ return false;
+}
+
 function openRoute(route,{record=true,params={},historyMode="push",viewState=undefined}={}){
  const definition=routeCatalog[route],tab=workspaceTabs.active();
  if(!definition||!tab)return null;
@@ -417,8 +647,30 @@ function openRoute(route,{record=true,params={},historyMode="push",viewState=und
  close(true);
  searchClose(true);
  if(sameLocation({route:activeRoute,params:activeParams},{route,params}))return tab;
- workspaceTabs.captureCurrent();
- return commitLocation({route,params},{urlMode:record?historyMode:"replace",recordHistory:record,restoreView:viewState});
+ const location={route,params:{...params}};
+ const existing=findTabForLocation(workspaceTabs.tabs,location);
+ if(existing&&existing!==tab){
+  guardActiveChanges(()=>{
+   rememberSidebarLocation(tab);
+   workspaceTabs.activate(existing,{force:true});
+   if(
+    Object.keys(params).length&&
+    !sameLocation({route:existing._state.route,params:existing._state.params||{}},location)
+   ){
+    commitLocation(location,{urlMode:"replace",recordHistory:true,restoreView:viewState});
+   }
+   if(tab._state.route==="home"&&scratchHomeTabs.has(tab._state.id)){
+    workspaceTabs.remove(tab,{force:true});
+   }
+   toast("Already open — switched to the existing tab");
+  });
+  return existing;
+ }
+ guardActiveChanges(()=>{
+  workspaceTabs.captureCurrent();
+  commitLocation(location,{urlMode:record?historyMode:"replace",recordHistory:record,restoreView:viewState});
+ });
+ return tab;
 }
 
 function openSidebarRoute(route){
@@ -456,25 +708,53 @@ function openRouteInNewTab(route,{params={}}={}){
  if(!definition)return null;
  close(true);
  searchClose(true);
- recentVisits.record(route);
- const source=workspaceTabs.active();
- rememberSidebarLocation(source);
- workspaceTabs.captureCurrent();
+ recentVisits.record(route,params);
  const location={route,params:{...params}};
- const id=`route-${nextRouteTab++}`;
- const tab=workspaceTabs.add({
-  id,
-  title:titleForLocation(location),
-  kind:route==="home"?"home":"route",
-  route,
-  params:{...params},
-  iconFile:definition.icon,
-  snapshot:{route,params:{...params},home:{...defaultSnapshot,range:{...defaultSnapshot.range}}}
+ const existing=findTabForLocation(workspaceTabs.tabs,location);
+ if(existing){
+  guardActiveChanges(()=>{
+   const source=workspaceTabs.active();
+   workspaceTabs.activate(existing,{force:true});
+   if(!sameLocation(
+    {route:existing._state.route,params:existing._state.params||{}},
+    location
+   )){
+    commitLocation(location,{urlMode:"replace",recordHistory:true});
+   }
+   if(
+    source!==existing &&
+    source?._state.route==="home" &&
+    scratchHomeTabs.has(source._state.id)
+   )workspaceTabs.remove(source,{force:true});
+   refreshTabTitles();
+   toast("Already open — switched to the existing tab");
+  });
+  return existing;
+ }
+ let created=null;
+ guardActiveChanges(()=>{
+  const source=workspaceTabs.active();
+  rememberSidebarLocation(source);
+  workspaceTabs.captureCurrent();
+  const id=`route-${nextRouteTab++}`;
+  const baseTitle=titleForLocation(location);
+  created=workspaceTabs.add({
+   id,
+   title:baseTitle,
+   baseTitle,
+   fullTitle:baseTitle,
+   kind:route==="home"?"home":"route",
+   route,
+   params:{...params},
+   iconFile:definition.icon,
+   snapshot:{route,params:{...params},home:{...defaultSnapshot,range:{...defaultSnapshot.range}}}
+  });
+  if(source)newTabOrigins.set(created._state.id,source._state.id);
+  ensureHistory(created,location);
+  refreshTabTitles();
+  syncHistoryControls();
  });
- if(source)newTabOrigins.set(tab._state.id,source._state.id);
- ensureHistory(tab,location);
- syncHistoryControls();
- return tab;
+ return created;
 }
 
 function returnToPlantsList(){
@@ -487,10 +767,13 @@ function returnToPlantsList(){
   ?source
   :workspaceTabs.tabs.find(tab=>tab!==current&&isList(tab));
  if(target&&workspaceTabs.tabs.length>1){
-  close(true);
-  searchClose(true);
-  workspaceTabs.activate(target);
-  workspaceTabs.remove(current);
+  guardActiveChanges(()=>{
+   close(true);
+   searchClose(true);
+   workspaceTabs.activate(target,{force:true});
+   workspaceTabs.remove(current,{force:true});
+   refreshTabTitles();
+  });
   return target;
  }
  return openRoute("plants");
@@ -506,10 +789,13 @@ function returnToServiceList(){
   ?source
   :workspaceTabs.tabs.find(tab=>tab!==current&&isList(tab));
  if(target&&workspaceTabs.tabs.length>1){
-  close(true);
-  searchClose(true);
-  workspaceTabs.activate(target);
-  workspaceTabs.remove(current);
+  guardActiveChanges(()=>{
+   close(true);
+   searchClose(true);
+   workspaceTabs.activate(target,{force:true});
+   workspaceTabs.remove(current,{force:true});
+   refreshTabTitles();
+  });
   return target;
  }
  return openRoute("service");
@@ -522,10 +808,12 @@ function goHistory(delta){
  if(next<0||next>=state.entries.length)return;
  const location=state.entries[next];
  if(!routeCatalog[location.route])return;
- state.index=next;
- close(true);
- searchClose(true);
- commitLocation(location,{urlMode:"replace",recordHistory:false});
+ guardActiveChanges(()=>{
+  state.index=next;
+  close(true);
+  searchClose(true);
+  commitLocation(location,{urlMode:"replace",recordHistory:false});
+ });
 }
 
 // Sidebar rows and in-page controls both go through openRoute; the shell only
@@ -553,24 +841,44 @@ document.addEventListener("visibilitychange",()=>{
  if(document.visibilityState==="hidden")persistWorkspaceNow();
 });
 
-function addHomeTab(){
- // Identical tabs share one readable title; their identity stays in the tab id.
+function createHomeTab(){
  const id=`home-${++nextHome}`;
  const tab=workspaceTabs.add({
   id,
   title:"Home",
+  baseTitle:"Home",
+  fullTitle:"Home",
   kind:"home",
   route:"home",
   params:{},
   snapshot:{route:"home",params:{},home:{...defaultSnapshot,range:{...defaultSnapshot.range}}}
  });
+ scratchHomeTabs.add(id);
  ensureHistory(tab,{route:"home",params:{}});
+ refreshTabTitles();
  syncHistoryControls();
  return tab;
+}
+function addHomeTab({notify=true}={}){
+ const existing=findTabForLocation(workspaceTabs.tabs,{route:"home",params:{}});
+ if(existing){
+  guardActiveChanges(()=>{
+   workspaceTabs.activate(existing,{force:true});
+   if(notify)toast("Home tab is already open");
+  });
+  return existing;
+ }
+ let created=null;
+ guardActiveChanges(()=>{
+  created=createHomeTab();
+  if(notify)toast("New Home tab");
+ });
+ return created;
 }
 
 workspaceTabs.mountTab=tab=>glass.addSurface({host:tab,radius:18});
 workspaceTabs.onUnmount=tab=>{
+ scratchHomeTabs.delete(tab._state.id);
  routeHistory.delete(tab._state.id);
  sidebarMemory.delete(tab._state.id);
  newTabOrigins.delete(tab._state.id);
@@ -578,7 +886,18 @@ workspaceTabs.onUnmount=tab=>{
   if(originId===tab._state.id)newTabOrigins.delete(tabId);
  }
  glass.removeSurface(tab);
+ refreshTabTitles();
  syncHistoryControls();
+};
+workspaceTabs.onBeforeSelect=(state,tab)=>{
+ if(!activeHasUnsavedChanges())return true;
+ guardActiveChanges(()=>workspaceTabs.activate(tab,{force:true}));
+ return false;
+};
+workspaceTabs.onBeforeClose=(state,tab)=>{
+ if(tab!==workspaceTabs.active()||!activeHasUnsavedChanges())return true;
+ guardActiveChanges(()=>workspaceTabs.remove(tab,{force:true}));
+ return false;
 };
 workspaceTabs.onSelect=(state,tab)=>{
  close(true);
@@ -592,6 +911,7 @@ workspaceTabs.onSelect=(state,tab)=>{
  tab.setAttribute("aria-controls",workspacePanel.id);
  syncHistoryControls();
  if(!booting&&!applyingLocation)syncUrl("push");
+ refreshTabTitles();
  requestAnimationFrame(()=>workspaceTabs.layout());
 };
 
@@ -600,7 +920,7 @@ workspaceTabs.onSelect=(state,tab)=>{
 function registerRouteView(route,view){
  if(!view?.element)return()=>{};
  routeViews.set(route,view);
- homeWorkspace.append(view.element);
+ (view.mountTarget||homeWorkspace).append(view.element);
  const active=activeRoute===route;
  view.element.hidden=!active;
  if(active){
@@ -630,17 +950,36 @@ window.addEventListener("popstate",event=>{
 // serves the same shell for `/plants` and `/plants/:id`; this is the only
 // place that turns those paths into visible routes.
 const initialLocation=routeFromPath(locationPathname(),window.location.search);
-const storedWorkspace=loadStoredWorkspace();
+const storedWorkspace=document.documentElement.dataset.standaloneSettings==="true"
+ ?null
+ :loadStoredWorkspace();
 const restoredStates=storedWorkspace?.tabs??[];
 syncNextTabIds(restoredStates);
 let restoredActiveId=storedWorkspace?.activeId??null;
 if(initialLocation.route){
- const matchingTab=restoredStates.find(tab=>
+ const exactMatchingTab=restoredStates.find(tab=>
   sameLocation({route:tab.route,params:tab.params},initialLocation)&&
   (tab.id===storedWorkspace?.activeId||!restoredActiveId)
  )||restoredStates.find(tab=>sameLocation({route:tab.route,params:tab.params},initialLocation));
+ const matchingTab=exactMatchingTab||findTabForLocation(
+  restoredStates,
+  initialLocation,
+  storedWorkspace?.activeId
+ );
  if(matchingTab){
   restoredActiveId=matchingTab.id;
+  if(!sameLocation(
+   {route:matchingTab.route,params:matchingTab.params||{}},
+   initialLocation
+  )){
+   const definition=routeCatalog[initialLocation.route];
+   matchingTab.route=initialLocation.route;
+   matchingTab.params={...initialLocation.params};
+   matchingTab.kind=initialLocation.route==="home"?"home":"route";
+   matchingTab.title=titleForLocation(initialLocation,matchingTab.title);
+   matchingTab.iconFile=definition?.icon??null;
+   matchingTab.snapshot=restoredSnapshot(matchingTab.snapshot,initialLocation);
+  }
  }else{
   const id=restoredStates.length
    ?initialLocation.route==="home"?`home-${++nextHome}`:`route-${nextRouteTab++}`
@@ -678,16 +1017,16 @@ if(initialActiveLocation.route){
  renderLocation(initialLocation);
  updatePageTitle();
 }
+refreshTabTitles();
 booting=false;
 syncHistoryControls();
 schedulePersistWorkspace();
 
 targetChrome.onEmpty=()=>{
- addHomeTab();
+ addHomeTab({notify:false});
 };
 targetChrome.add.addEventListener("click",()=>{
  addHomeTab();
- toast("New Home tab");
 });
 // Sidebar rows switch content inside the active tab, never open a new tab.
 for(const row of routeRows){
@@ -700,6 +1039,7 @@ for(const row of routeRows){
 return {
  openRoute,
  replaceActiveParams,
+ refreshActiveResourceTitle,
  openRouteInNewTab,
  returnToPlantsList,
  returnToServiceList,

@@ -1,0 +1,19 @@
+{
+  "sourceComponent": "Source online/desk-v4/src/views/sys/login/Login.vue",
+  "downloadQr": {
+    "asset": "home-assets/auth/download-app-qr.svg",
+    "source": "Source online/desk-v4/src/assets/svg/download_scan.svg"
+  },
+  "regulatoryIcon": {
+    "asset": "home-assets/auth/beian-gov.png",
+    "source": "https://oss.wattsonic.com/logo01.png"
+  },
+  "links": {
+    "police": "https://beian.mps.gov.cn/#/query/webSearch?code=32021402002429",
+    "icp": "https://beian.miit.gov.cn/"
+  },
+  "copy": {
+    "copyright": "Copyright © 2026 Wattsonic. All rights reserved.",
+    "version": "Cloud Version 1.8.2"
+  }
+}

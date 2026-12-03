@@ -36,6 +36,9 @@ assert.match(redirects, /^\/index\.html \/home 308$/m);
 assert.doesNotMatch(redirects, /\s\/index\.html 200$/m, 'SPA routes must use Workers Assets fallback, not rewrite loops');
 assert.match(headers, /^\/plants\/\*$/m, 'nested plant child pages must revalidate like their shell');
 assert.match(headers, /^\/service\/\*$/m, 'service detail HTML must revalidate like its shell');
+for (const route of ['/login','/forgot-password','/register','/register/professional/profile']) {
+  assert.match(headers, new RegExp(`^${route.replaceAll('/', '\\/')}$`, 'm'), `${route} must be emitted as a refresh-safe app route`);
+}
 const defaultHtml = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
 assert.match(defaultHtml, /<meta name="mapbox-access-token" content="">/, 'a missing public token stays on the preview fallback');
 

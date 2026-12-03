@@ -45,6 +45,20 @@ const assert=require('node:assert/strict');
  const periodTrigger=page.getByRole('button',{name:'Select statistics period'});
  await periodTrigger.click();await page.waitForTimeout(360);
  assert.equal(await page.locator('.wd-date-picker').count(),1,'the period picker opens from its trigger');
+ const wideDatePlacement=await page.evaluate(()=>{
+  const panel=document.querySelector('.wd-date-picker').getBoundingClientRect();
+  const trigger=document.querySelector('[aria-label="Select statistics period"][aria-expanded="true"]').getBoundingClientRect();
+  return {
+   wider:panel.width>trigger.width,
+   right:panel.right,
+   expectedRight:Math.min(innerWidth-12,trigger.right+30)
+  };
+ });
+ assert.equal(wideDatePlacement.wider,true,'the date picker is wider than its trigger');
+ assert.ok(
+  Math.abs(wideDatePlacement.right-wideDatePlacement.expectedRight)<=2.1,
+  `the wide date picker aligns right and extends outward by its 30px radius: ${JSON.stringify(wideDatePlacement)}`
+ );
  await periodTrigger.click();await page.waitForTimeout(320);
  assert.equal(await page.locator('.wd-date-picker').count(),0,'the period picker closes from the same trigger');
  assert.equal(await periodTrigger.getAttribute('aria-expanded'),'false','the period trigger exposes its closed state');
@@ -77,7 +91,7 @@ const assert=require('node:assert/strict');
  // let the test assert on a title the component can never actually render.
  await page.locator('.workspace-tab').first().evaluate(tab=>{
   const title='Module balance long route title';
-  tab._state={...tab._state,title};
+  tab._state={...tab._state,title,fullTitle:title};
   const label=tab.querySelector('.workspace-tab-label');
   label.textContent=[...title].slice(0,28).join('');
  });
@@ -85,7 +99,7 @@ const assert=require('node:assert/strict');
  await page.locator('.workspace-tab').first().hover();await page.waitForTimeout(520);
  const tipBefore=await page.locator('.workspace-tab-tooltip').evaluate(el=>({hidden:el.hidden,left:el.getBoundingClientRect().left,text:el.textContent}));
  assert.equal(tipBefore.hidden,false,'Overflow tooltip must be visible');
- assert.equal(tipBefore.text,'Module balance long route ti');
+ assert.equal(tipBefore.text,'Module balance long route title');
  const strip=page.locator('.workspace-tab-list');
  const moved=await strip.evaluate(el=>{
   if(el.scrollWidth<=el.clientWidth)return 0;
@@ -216,7 +230,12 @@ const assert=require('node:assert/strict');
   await page.waitForTimeout(160);
   const after=await page.evaluate(()=>{
    const panel=document.querySelector('#home-active-popover'),anchor=panel?._anchor;
-   return {panel:panel?.getBoundingClientRect().toJSON(),anchor:anchor?.getBoundingClientRect().toJSON()};
+   return {
+    panel:panel?.getBoundingClientRect().toJSON(),
+    anchor:anchor?.getBoundingClientRect().toJSON(),
+    viewport:innerWidth,
+    radius:panel?parseFloat(getComputedStyle(panel).borderTopLeftRadius)||0:0
+   };
   });
   assert.ok(Math.abs(moved)>20,`${label} scroll container has no room to move`);
   assert.ok(after.panel,`${label} closed before leaving the viewport`);
@@ -228,7 +247,12 @@ const assert=require('node:assert/strict');
   const gap=8,above=Math.abs(after.panel.bottom-(after.anchor.top-gap)),below=Math.abs(after.panel.top-(after.anchor.bottom+gap));
   assert.ok(Math.min(above,below)<2,`${label} is not adjacent to its scrolled anchor`);
   const endAligned=Math.abs(after.panel.right-after.anchor.right),startAligned=Math.abs(after.panel.left-after.anchor.left);
-  assert.ok(Math.min(endAligned,startAligned)<2,`${label} lost its anchor edge alignment`);
+  const wideEndAligned=Math.abs(after.panel.right-Math.min(after.viewport-12,after.anchor.right+after.radius));
+  const wideStartAligned=Math.abs(after.panel.left-Math.max(12,after.anchor.left-after.radius));
+  const edgeAligned=after.panel.width>after.anchor.width
+   ? Math.min(wideEndAligned,wideStartAligned)<2.1
+   : Math.min(endAligned,startAligned)<2;
+  assert.ok(edgeAligned,`${label} lost its anchor edge alignment`);
   assert.ok(Math.abs(before.panel.top-after.panel.top)>20,`${label} panel stayed at its cached position`);
   await page.keyboard.press('Escape');await page.waitForTimeout(320);
   await scroller.evaluate(el=>el.scrollTop=0);

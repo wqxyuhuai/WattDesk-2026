@@ -34,6 +34,7 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
  );
  assert.equal(await page.locator('.plant-statistics-period-control.wd-glass').count(),1,'the period control uses shared glass');
  assert.equal((await page.locator('.plant-statistics-period-label').textContent()).trim(),'Today');
+ assert.equal(await page.locator('.plant-statistics-period-nav').last().isDisabled(),true,'Statistics cannot navigate into a future day');
  assert.equal(await page.locator('.plant-statistics-layout-control').count(),0,'Day does not mount the month/year layout toggle');
 
  await page.locator('.plant-statistics-period-nav').first().click();
@@ -54,6 +55,7 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
  await page.waitForTimeout(320);
  assert.equal(await page.locator('.plant-statistics-period-picker').isVisible(),true,'the picker opens again after toggling closed');
  assert.equal(await page.locator('.plant-statistics-period-panel-nav.wd-glass').count(),2,'the picker arrows use shared glass buttons');
+ assert.equal(await page.locator('.plant-statistics-period-panel-nav').last().isDisabled(),true,'the day picker cannot page into a future month');
  assert.deepEqual(
   await page.locator('.plant-statistics-period-picker').getByRole('tab').allTextContents(),
   ['Day','Month','Year','Total'],
@@ -67,6 +69,8 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
  await page.locator('.plant-statistics-period-picker').getByRole('tab',{name:'Month'}).click();
  assert.equal(await statistics.getAttribute('data-period-mode'),'day','changing granularity does not commit a period');
  assert.equal((await page.locator('.plant-statistics-period-range-label').textContent()).trim(),'2026');
+ assert.equal(await page.getByRole('button',{name:'Dec',exact:true}).isDisabled(),true,'the month picker disables future months');
+ assert.equal(await page.locator('.plant-statistics-period-panel-nav').last().isDisabled(),true,'the month picker cannot page into a future year');
  await page.getByRole('button',{name:'Nov',exact:true}).click();
  await page.waitForTimeout(50);
  const historyEntrance=await page.evaluate(()=>{
@@ -94,6 +98,14 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
   4,
   'Month renders four daily histories'
  );
+  assert.ok(
+    await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-grid-bar.is-purchase').count() > 0,
+    'separate Grid usage renders grid purchase bars',
+  );
+  assert.ok(
+    await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-grid-bar.is-injection').count() > 0,
+    'separate Grid usage renders grid injection bars',
+  );
  assert.equal(
   await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-line').evaluateAll(lines=>lines.every(line=>line.getAttribute('d').includes(' C'))),
   true,
@@ -121,8 +133,12 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"]').getAttribute('data-layout'),'combined');
  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-grid').isVisible(),false,'Combined hides the four separate histories');
  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .is-history-combined').isVisible(),true);
- assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-combined-line').count(),4);
- assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-legend-item').count(),4);
+  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-combined-line').count(),3);
+  assert.ok(
+    await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-combined-grid-bar').count() > 0,
+    'combined Grid usage keeps separate purchase and injection bars',
+  );
+  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-legend-item').count(),5);
  assert.equal(
   await page.locator('.plant-overview-statistics-view[data-period-view="month"] .plant-overview-history-legend-label').first().evaluate(label=>getComputedStyle(label).fontSize),
   '12px',
@@ -145,7 +161,7 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
   'combined date labels use the standard caption size'
  );
  await page.locator('.plant-overview-statistics-view[data-period-view="month"] .is-history-combined .plant-overview-stat-hit').first().hover({force:true});
- assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .is-history-combined .plant-overview-chart-readout-value').count(),4,'Combined hover reads all four series together');
+  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="month"] .is-history-combined .plant-overview-chart-readout-value').count(),5,'Combined hover reads all five series together');
  assert.equal(
   await page.locator('.plant-overview-statistics-view[data-period-view="month"] .is-history-combined .plant-overview-chart-readout-copy').evaluate(copy=>getComputedStyle(copy).gridTemplateColumns.split(' ').length),
   2,
@@ -211,7 +227,11 @@ const settle=page=>page.evaluate(()=>Promise.all(document.getAnimations().map(an
  );
  await page.locator('.plant-statistics-layout-control').getByRole('tab',{name:'Combined'}).click();
  await settle(page);
- assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="year"] .plant-overview-combined-line').count(),4);
+  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="year"] .plant-overview-combined-line').count(),3);
+  assert.ok(
+    await page.locator('.plant-overview-statistics-view[data-period-view="year"] .plant-overview-combined-grid-bar').count() > 0,
+    'Year Combined keeps directional Grid bars',
+  );
  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="year"] .is-history-combined').getAttribute('data-point-count'),'365','Year Combined uses a daily series for the full year');
  assert.equal(await page.locator('.plant-overview-statistics-view[data-period-view="year"] .is-history-combined .plant-overview-stat-hit').count(),365,'every day keeps its own hover and focus target');
 

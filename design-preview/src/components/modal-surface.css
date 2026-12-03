@@ -30,7 +30,7 @@
   background-color: var(--wd-modal-veil-color);
   backdrop-filter: blur(var(--wd-modal-veil-blur)) saturate(1.05);
   -webkit-backdrop-filter: blur(var(--wd-modal-veil-blur)) saturate(1.05);
-  will-change: backdrop-filter, background-color;
+  will-change: opacity;
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -56,6 +56,220 @@
 .wd-modal-panel-frame {
   position: relative;
   transform-origin: 50% 50%;
+}
+
+/* Shared dialog shell and title treatment. Page modules may add width or
+ * content variants, but every standard dialog inherits the same header rhythm
+ * and a visible semantic title icon. */
+.plants-device-modal{
+  z-index: 1200;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.plants-device-modal.wd-modal-fullscreen{
+  place-items: center;
+  padding: 24px 16px;
+}
+
+:where(.plants-device-modal) .plants-device-dialog{
+  width: min(640px, calc(100vw - 40px));
+  max-height: min(760px, calc(100vh - 40px));
+  translate: 0 -80px;
+}
+
+.plants-device-modal .plants-device-dialog.wd-modal-panel--narrow{
+  width: min(520px, calc(100vw - 40px));
+}
+
+.plants-device-dialog-frame{
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.plants-device-dialog-head{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 22px 22px 16px;
+}
+
+.plants-device-dialog-title-row{
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+:where(.plants-device-action-icon){
+  display: block;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--icon-mask) center/contain no-repeat;
+  -webkit-mask: var(--icon-mask) center/contain no-repeat;
+}
+
+.plants-device-dialog-title-icon{
+  display: grid;
+  flex: 0 0 40px;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  --wd-dialog-title-glyph-size: 22px;
+  border-radius: 12px;
+  color: var(--wd-label-secondary);
+  background: var(--wd-fill-quaternary);
+}
+
+.plants-device-dialog-title-icon.is-danger{
+  color: var(--wd-accent-red);
+  background: color-mix(in srgb, var(--wd-accent-red) 12%, transparent);
+}
+
+.plants-device-dialog-title-glyph{
+  display: block;
+  width: var(--wd-dialog-title-glyph-size, 22px);
+  height: var(--wd-dialog-title-glyph-size, 22px);
+  background: currentColor;
+  mask: var(--icon-mask) center/contain no-repeat;
+  -webkit-mask: var(--icon-mask) center/contain no-repeat;
+}
+
+.plants-device-dialog-heading{
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.plants-device-dialog-title{
+  margin: 0;
+  font-size: 18px;
+  font-weight: 590;
+  line-height: 24px;
+  letter-spacing: -.15px;
+}
+
+.plants-device-dialog-description{
+  margin: 0;
+  color: var(--wd-label-secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.plants-device-dialog-close{
+  flex: 0 0 36px;
+}
+
+.plants-device-dialog-close .plants-device-action-icon{
+  width: 14px;
+  height: 14px;
+}
+
+.plants-device-dialog-form{
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Cell and Module balance use the same plan-dialog frame; business content
+ * below the view switch remains page-owned. */
+.plants-device-modal .plants-device-dialog.wd-balance-dialog{
+  width:min(760px,calc(100vw - 40px));
+  height:min(680px,calc(100vh - 40px));
+  max-height:min(680px,calc(100vh - 40px));
+}
+.wd-balance-dialog .plants-device-dialog-frame{
+  height:100%;
+  min-height:0;
+}
+.wd-balance-dialog-content{
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  padding:0 22px;
+}
+
+.plants-device-modal .plants-device-dialog--confirm{
+  width: min(480px, calc(100vw - 40px));
+}
+
+.plants-device-confirm-dialog{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 34px 32px 28px;
+  text-align: center;
+}
+
+.plants-device-confirm-intro{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.plants-device-confirm-mark{
+  display: grid;
+  flex: 0 0 64px;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  color: var(--wd-label-primary);
+  background: var(--wd-fill-quaternary);
+}
+
+.plants-device-confirm-mark.is-danger{
+  color: var(--wd-accent-red);
+  background: color-mix(in srgb, var(--wd-accent-red) 12%, transparent);
+}
+
+.plants-device-confirm-mark .plants-device-action-icon{
+  display: block;
+  width: 28px;
+  height: 28px;
+  background: currentColor;
+  mask: var(--icon-mask) center/contain no-repeat;
+  -webkit-mask: var(--icon-mask) center/contain no-repeat;
+}
+
+.plants-device-confirm-title{
+  margin: 0;
+  color: var(--wd-label-primary);
+  font-size: 18px;
+  font-weight: 590;
+  line-height: 24px;
+}
+
+.plants-device-confirm-description{
+  margin: 0;
+  color: var(--wd-label-secondary);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.plants-device-confirm-actions{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.plants-device-confirm-actions.is-single-action>.wd-button{
+  width: 100%;
 }
 
 .wd-modal-fullscreen[data-entering] .wd-modal-backdrop {
@@ -87,13 +301,14 @@
 }
 
 @keyframes wd-modal-backdrop-in {
+  /* Chrome rebuilds an animated backdrop-filter layer while its blur radius
+   * changes, which can finish as a sudden darker composited frame. Establish
+   * the blur and tint once, then fade the completed layer as one film. */
   from {
-    --wd-modal-veil-blur: 0px;
-    background-color: transparent;
+    opacity: 0;
   }
   to {
-    --wd-modal-veil-blur: var(--wd-search-veil-blur-base, 28px);
-    background-color: var(--wd-modal-veil-color);
+    opacity: 1;
   }
 }
 
@@ -203,5 +418,21 @@
   .wd-modal-fullscreen[data-entering] :is(.wd-modal-backdrop, .wd-modal-panel, .wd-modal-panel-frame),
   .wd-modal-fullscreen[data-closing] :is(.wd-modal-backdrop, .wd-modal-panel, .wd-modal-panel-frame) {
     animation: none !important;
+  }
+}
+
+@media (max-width:760px){
+  .wd-balance-dialog-content{padding-inline:16px}
+}
+
+@media (max-height:940px){
+  .plants-device-modal .plants-device-dialog.wd-balance-dialog{translate:0}
+}
+
+@media (max-width:520px){
+  .plants-device-modal .plants-device-dialog.wd-balance-dialog{
+    width:calc(100vw - 24px);
+    height:calc(100vh - 24px);
+    max-height:calc(100vh - 24px);
   }
 }

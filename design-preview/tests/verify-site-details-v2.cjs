@@ -331,20 +331,49 @@ const settle=page=>page.evaluate(()=>Promise.all(
 
  assert.deepEqual(
   await page.locator(".site-v2-panel-title").allTextContents(),
-  ["Energy & tariff","Installer & support","Owner information","Plant picture","Visitor access"]
+  ["Energy & tariff","Owner information","Visitor access","Installer & support","Plant picture"],
+  "desktop DOM groups cards by their independent columns"
  );
  const panelLayout=await page.locator(".site-v2-panel").evaluateAll(panels=>Object.fromEntries(panels.map(panel=>{
   const box=panel.getBoundingClientRect();
   return [panel.querySelector(".site-v2-panel-title").textContent,{left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width,height:box.height}];
  })));
- const panelWidths=["Energy & tariff","Installer & support","Owner information","Plant picture"].map(label=>panelLayout[label].width);
- assert.ok(Math.max(...panelWidths)-Math.min(...panelWidths)<1,"all four panels share the same desktop column width");
- assert.ok(Math.abs(panelLayout["Energy & tariff"].height-panelLayout["Installer & support"].height)<1,"Energy & tariff and Installer & support keep the same row height");
+ const panelWidths=Object.values(panelLayout).map(panel=>panel.width);
+ assert.ok(Math.max(...panelWidths)-Math.min(...panelWidths)<1,"all desktop panels share the same column width");
+ const independentColumns=await page.locator(".site-v2-grid").evaluate(grid=>{
+  const columns=[...grid.querySelectorAll(":scope>.site-v2-grid-column")];
+  const panels=column=>[...column.querySelectorAll(":scope>.site-v2-panel")].map(panel=>{
+   const box=panel.getBoundingClientRect();
+   return{title:panel.querySelector(".site-v2-panel-title")?.textContent,top:box.top,bottom:box.bottom,left:box.left,right:box.right};
+  });
+  const left=panels(columns[0]),right=panels(columns[1]);
+  return{
+   columnCount:columns.length,
+   columnDisplays:columns.map(column=>getComputedStyle(column).display),
+   columnDirections:columns.map(column=>getComputedStyle(column).flexDirection),
+   columnGap:getComputedStyle(grid).columnGap,
+   leftGaps:left.slice(1).map((panel,index)=>panel.top-left[index].bottom),
+   rightGaps:right.slice(1).map((panel,index)=>panel.top-right[index].bottom),
+   horizontalGap:right[0].left-left[0].right,
+   leftTitles:left.map(panel=>panel.title),
+   rightTitles:right.map(panel=>panel.title)
+  };
+ });
+ assert.equal(independentColumns.columnCount,2,"the desktop card area uses two independent columns");
+ assert.deepEqual(independentColumns.columnDisplays,["flex","flex"],"each desktop column owns its vertical flow");
+ assert.deepEqual(independentColumns.columnDirections,["column","column"]);
+ assert.equal(independentColumns.columnGap,"16px");
+ assert.ok(independentColumns.leftGaps.every(gap=>Math.abs(gap-16)<1),"left-column cards keep a fixed 16px gap");
+ assert.ok(independentColumns.rightGaps.every(gap=>Math.abs(gap-16)<1),"right-column cards keep a fixed 16px gap");
+ assert.ok(Math.abs(independentColumns.horizontalGap-16)<1,"the two card columns keep a fixed 16px horizontal gap");
+ assert.deepEqual(independentColumns.leftTitles,["Energy & tariff","Owner information","Visitor access"]);
+ assert.deepEqual(independentColumns.rightTitles,["Installer & support","Plant picture"]);
+ assert.ok(Math.abs(panelLayout["Energy & tariff"].top-panelLayout["Installer & support"].top)<1,"both independent columns start on the same top line");
  assert.ok(panelLayout["Energy & tariff"].height<260,"the Energy & tariff card stays compact");
  assert.ok(panelLayout["Owner information"].height>panelLayout["Plant picture"].height,"the empty Plant picture card stays shorter than the three-account Owner card");
  assert.ok(Math.abs(panelLayout["Plant picture"].height-panelLayout["Visitor access"].height)<1,"the empty Plant picture card matches the compact Visitor access card height");
- assert.ok(panelLayout["Energy & tariff"].top<panelLayout["Owner information"].top,"Energy and Installer form the first row");
- assert.ok(panelLayout["Installer & support"].top<panelLayout["Plant picture"].top,"People and Picture form the second row");
+ assert.ok(panelLayout["Energy & tariff"].bottom<panelLayout["Owner information"].top,"Owner follows Energy inside the left column");
+ assert.ok(panelLayout["Installer & support"].bottom<panelLayout["Plant picture"].top,"Plant picture follows Installer inside the right column");
  assert.ok(panelLayout["Visitor access"].top>=panelLayout["Owner information"].bottom-1,"Visitor access sits below the Owner card");
  assert.ok(Math.abs(panelLayout["Visitor access"].left-panelLayout["Owner information"].left)<1,"Visitor access stays in the left column beneath Owner");
  assert.ok(Math.abs(panelLayout["Visitor access"].width-panelLayout["Owner information"].width)<1,"Visitor access uses the same narrow column width as Owner");
@@ -510,11 +539,13 @@ const settle=page=>page.evaluate(()=>Promise.all(
    labelIcons:[companyLabel.querySelectorAll(".site-v2-installer-group-icon").length,contactLabel.querySelectorAll(".site-v2-installer-group-icon").length],
    avatarCount:panel.querySelectorAll(".site-v2-installer-avatar").length,
    methodCount:methods.querySelectorAll(".site-v2-installer-method-copy").length,
+   methodsTranslate:getComputedStyle(methods).translate,
    methodSeparators:methods.querySelectorAll(".site-v2-installer-method-separator").length,
    methodButtons:[...methods.querySelectorAll(".site-v2-installer-method-copy")].map(button=>({tag:button.tagName,type:button.type,href:button.getAttribute("href")})),
    methodLabels:methods.querySelectorAll(".site-v2-installer-method-label").length,
    methodFormats:[...new Set(methodText.map(node=>`${getComputedStyle(node).fontSize}/${getComputedStyle(node).fontWeight}/${getComputedStyle(node).lineHeight}/${getComputedStyle(node).color}`))],
    alarmDivider:getComputedStyle(alarm).borderTopWidth,
+   alarmPaddingTop:getComputedStyle(alarm).paddingTop,
    alarmFullBleed:Math.abs(alarmBox.left-panelRect.left)<1&&Math.abs(alarmBox.right-panelRect.right)<1
   };
  });
@@ -535,6 +566,7 @@ const settle=page=>page.evaluate(()=>Promise.all(
  assert.equal(installerLayout.iconCenterOffsets.every(offset=>offset<1),true,"Installer group icons are centered against their full label/value groups");
  assert.equal(installerLayout.avatarCount,0,"Contact does not use an avatar");
  assert.equal(installerLayout.methodCount,2,"Email and Phone are rendered as two direct copy fields");
+ assert.equal(installerLayout.methodsTranslate,"0px -8px","the contact methods sit slightly higher without changing the card layout");
  assert.equal(installerLayout.methodSeparators,1,"Email and Phone are concatenated with one separator");
  assert.equal(installerLayout.methodButtons.every(button=>button.tag==="BUTTON"&&button.type==="button"&&button.href===null),true,"Contact values are copy buttons rather than navigation links");
  assert.equal(installerLayout.methodLabels,0,"Email and Phone do not repeat title labels");
@@ -542,6 +574,7 @@ const settle=page=>page.evaluate(()=>Promise.all(
  assert.match(installerLayout.methodFormats[0],/^13px\/400\/18px\//,"Email and Phone use 13px / 400 / 18px");
  assert.notEqual(installerLayout.methodFormats[0].split("/").at(-1),"rgb(255, 255, 255)","Contact method text is secondary rather than pure white");
  assert.equal(installerLayout.alarmDivider,"1px","Only the Alarm email setting keeps a separating rule");
+ assert.equal(installerLayout.alarmPaddingTop,"2px","Alarm email sits tightly below the contact content");
  assert.equal(installerLayout.alarmFullBleed,true,"The Alarm email divider spans the full card width");
  const ownerDividers=await page.locator(".site-v2-panel--people").evaluate(panel=>{
   const panelBox=panel.getBoundingClientRect();
@@ -712,25 +745,31 @@ const settle=page=>page.evaluate(()=>Promise.all(
    paddingRight:style.paddingRight,
    editorGlass:editor.classList.contains("wd-glass"),
    editorMaterials:editor.querySelectorAll(":scope>.wd-glass-material").length,
+   editorAdaptive:editor.classList.contains("wd-edit-field--adaptive"),
    editorBlur:editorStyle.backdropFilter,
    editorBackground:editorStyle.backgroundColor,
+   editorBorder:editorStyle.borderTopWidth,
+   editorRadius:editorStyle.borderTopLeftRadius,
    editorShadow:editorStyle.boxShadow,
    inputBackground:style.backgroundColor
   };
  });
- assert.ok(Math.abs(titleEditorGeometry.width-titleEditorGeometry.editorWidth)<1,"the transparent textarea fills its glass backing");
+ assert.ok(Math.abs(titleEditorGeometry.width-(titleEditorGeometry.editorWidth-2))<1,"the textarea fills the adaptive shell inside its 1px border");
  assert.ok(Math.abs(titleEditorGeometry.contentLeft-viewTitleLeft)<1,"title text stays at the same X coordinate in edit mode");
  assert.ok(Math.abs(titleEditorGeometry.contentTop-viewTitleTop)<1,"title text stays on the same baseline in edit mode");
  assert.ok(Math.abs(titleEditorGeometry.contentLeft-titleEditorGeometry.regionLeft)<1,"title text remains aligned to the view title's left edge");
- assert.ok(Math.abs(titleEditorGeometry.editorLeft-(titleEditorGeometry.regionLeft-14))<1,"the glass backing extends left to preserve the text position");
- assert.ok(Math.abs(titleEditorGeometry.editorWidth-(titleEditorGeometry.regionWidth+28))<1,"the glass backing adds matching side padding");
- assert.ok(Math.abs(titleEditorGeometry.editorHeight-titleEditorGeometry.inputHeight)<1,"the title editor adds no extra grey strip below the textarea");
+ assert.ok(Math.abs(titleEditorGeometry.editorLeft-(titleEditorGeometry.regionLeft-15))<1,"the adaptive title shell extends left by padding plus border");
+ assert.ok(Math.abs(titleEditorGeometry.editorWidth-(titleEditorGeometry.regionWidth+30))<1,"the adaptive title shell adds matching side padding and border");
+ assert.ok(Math.abs(titleEditorGeometry.editorHeight-44)<1,"the adaptive title shell keeps the 44px outer height");
  assert.ok(parseFloat(titleEditorGeometry.paddingLeft)>=14&&parseFloat(titleEditorGeometry.paddingRight)>=14,"title text keeps clear of both editor edges");
  assert.equal(titleEditorGeometry.editorGlass,false,"the title editor does not use the full glass material");
  assert.equal(titleEditorGeometry.editorMaterials,0,"the title editor has no glass highlight or rim layer");
+ assert.equal(titleEditorGeometry.editorAdaptive,true,"the title editor uses the shared adaptive field surface");
  assert.match(titleEditorGeometry.editorBlur,/blur\(14px\)/i,"the title editor background uses Gaussian blur");
  assert.notEqual(titleEditorGeometry.editorBackground,"rgba(0, 0, 0, 0)","the title editor carries the shallow grey field fill");
- assert.equal(titleEditorGeometry.editorShadow,"none","the title editor has no glow or shadow");
+ assert.equal(titleEditorGeometry.editorBorder,"1px","the title editor shares the Inverter settings field outline");
+ assert.equal(titleEditorGeometry.editorRadius,"22px","the 44px title editor uses a true semicircular end radius");
+ assert.notEqual(titleEditorGeometry.editorShadow,"none","the title editor shares the restrained settings field shadow");
  assert.equal(titleEditorGeometry.inputBackground,"rgba(0, 0, 0, 0)","the textarea itself stays transparent above the glass");
  await page.locator(".site-v2-hero-title-input").fill("Wärmeverbund Nord — Erweiterung West with a deliberately longer plant title");
  assert.equal(await page.locator(".site-v2-hero-title-input").inputValue(),"Wärmeverbund Nord — Erweiterung West with a deliberately longer plant title");
@@ -739,26 +778,52 @@ const settle=page=>page.evaluate(()=>Promise.all(
  await page.locator(".site-v2-hero-title-input").fill("Wärmeverbund Nord");
  assert.equal(await page.locator(".site-v2-map-copy.is-editing").count(),1,"the map location enters edit mode");
  assert.equal(await page.locator(".site-v2-map-select.wd-edit-field").count(),1,"Country is editable through the shared edit field style");
- assert.equal(await page.locator(".site-v2-map-input.wd-edit-field").count(),1,"Address is editable through the shared edit field style");
+ assert.equal(await page.locator(".site-v2-map-input-shell.isw-wifi-field.wd-edit-field").count(),1,"Address reuses the Inverter settings text-field shell");
+ assert.equal(await page.locator(".site-v2-map-input.wd-edit-field").count(),0,"the address input does not paint a second field surface");
  assert.equal(await page.locator(".site-v2-map-pin").isVisible(),false,"the location pin is hidden while editing");
- assert.equal((await page.locator(".site-v2-map-select").textContent()).trim(),"Germany");
+ assert.equal(await page.locator(".site-v2-map-select .wd-select-input").inputValue(),"Germany");
  assert.equal(await page.locator(".site-v2-map-input").inputValue(),demoAddress);
  assert.equal(await page.locator(".site-v2-panel--installer .site-v2-select").count(),2,"Installer and Contact become selectable in edit mode");
  assert.equal(await page.locator(".site-v2-panel--energy .site-v2-energy-input").count(),1,"Grid price becomes editable");
+ assert.equal(await page.locator(".site-v2-panel--energy .site-v2-energy-field.isw-number.wd-edit-field").count(),1,"Grid price and unit reuse the Inverter settings number field");
+ assert.equal(await page.locator(".site-v2-panel--energy .site-v2-energy-input.wd-edit-field").count(),0,"the grid-price input does not paint a second field surface");
  assert.equal(await page.locator(".site-v2-panel--energy .site-v2-energy-select").count(),3,"Currency, Price area and Timezone become editable");
  assert.equal(await page.locator(".site-v2-panel--energy .site-v2-energy-select.wd-edit-field").count(),3,"Energy selectors use the shared edit-field style");
- assert.equal(await page.locator(".wd-select-trigger.site-details-select-trigger").count(),6,"map, installer and energy selects use the shared select component");
- const selectMaterials=await page.locator(".site-details-select-trigger").evaluateAll(nodes=>nodes.map(node=>({
+ assert.equal(await page.locator(".wd-select-trigger.site-v2-select.wd-select--adaptive").count(),6,"map, installer and energy selects use the shared adaptive select component");
+ const selectMaterials=await page.locator(".site-v2-select").evaluateAll(nodes=>nodes.map(node=>({
+  adaptive:node.classList.contains("wd-select--adaptive"),
   glass:node.classList.contains("wd-glass"),
   materials:node.querySelectorAll(":scope>.wd-glass-material").length,
   blur:getComputedStyle(node).backdropFilter,
   background:getComputedStyle(node).backgroundColor,
-  shadow:getComputedStyle(node).boxShadow
+  border:getComputedStyle(node).borderTopWidth,
+  radius:getComputedStyle(node).borderTopLeftRadius,
+  shadow:getComputedStyle(node).boxShadow,
+  fontSize:getComputedStyle(node).fontSize,
+  fontWeight:getComputedStyle(node).fontWeight
  })));
+ assert.equal(selectMaterials.every(item=>item.adaptive),true,"every Site details select uses the Inverter settings adaptive variant");
  assert.equal(selectMaterials.every(item=>!item.glass&&item.materials===0),true,"select triggers avoid the full glass highlight material");
  assert.equal(selectMaterials.every(item=>/blur\(14px\)/i.test(item.blur)),true,"select triggers share the Gaussian-blurred grey field");
  assert.equal(selectMaterials.every(item=>item.background!=="rgba(0, 0, 0, 0)"),true,"select triggers retain a shallow grey fill");
- assert.equal(selectMaterials.every(item=>item.shadow==="none"),true,"select triggers add no glow or shadow");
+ assert.equal(selectMaterials.every(item=>item.border==="1px"),true,"select triggers share the adaptive one-pixel outline");
+ assert.equal(selectMaterials.every(item=>item.radius==="18px"),true,"select triggers share the adaptive pill radius");
+ assert.equal(selectMaterials.every(item=>item.shadow!=="none"),true,"select triggers share the adaptive contact shadow");
+ assert.equal(selectMaterials.every(item=>item.fontSize==="14px"&&item.fontWeight==="510"),true,"select triggers use the shared settings field typography");
+ const adaptiveFieldStyles=await page.locator(".site-v2-title-editor.wd-edit-field--adaptive,.site-v2-map-input-shell.isw-wifi-field.wd-edit-field,.site-v2-energy-field.isw-number.wd-edit-field").evaluateAll(nodes=>nodes.map(node=>({
+  className:node.className,
+  height:node.getBoundingClientRect().height,
+  border:getComputedStyle(node).borderTopWidth,
+  radius:getComputedStyle(node).borderTopLeftRadius,
+  shadow:getComputedStyle(node).boxShadow
+ })));
+ assert.equal(adaptiveFieldStyles.length,3,"title, address and grid price expose three adaptive field shells");
+ assert.equal(adaptiveFieldStyles.every(item=>item.border==="1px"),true,"all non-select edit surfaces share the 1px adaptive outline");
+ assert.equal(adaptiveFieldStyles.filter(item=>!item.className.includes("site-v2-title-editor")).every(item=>item.radius==="18px"),true,"address and grid-price fields use the Inverter settings capsule radius");
+ assert.equal(adaptiveFieldStyles.every(item=>item.shadow!=="none"),true,"all non-select edit surfaces share the adaptive contact shadow");
+ assert.ok(adaptiveFieldStyles.filter(item=>item.className.includes("site-v2-map-input-shell")||item.className.includes("site-v2-energy-field")).every(item=>Math.abs(item.height-36)<1),"address and grid-price composites use the 36px settings height");
+ const energyUnitStyle=await page.locator(".site-v2-energy-unit").evaluate(node=>({fontSize:getComputedStyle(node).fontSize,fontWeight:getComputedStyle(node).fontWeight,parentBorder:getComputedStyle(node.parentElement).borderTopWidth,parentRadius:getComputedStyle(node.parentElement).borderTopLeftRadius}));
+ assert.deepEqual([energyUnitStyle.fontSize,energyUnitStyle.fontWeight,energyUnitStyle.parentBorder,energyUnitStyle.parentRadius],["13px","510","1px","18px"],"the currency unit is rendered inside the adaptive grid-price field");
  const installerSelectGeometry=await page.locator(".site-v2-panel--installer").evaluate(panel=>{
   const companySelect=panel.querySelector(".site-v2-installer-company-row .site-v2-installer-select");
   const companyContent=companySelect.closest(".site-v2-info-group-content").getBoundingClientRect();
@@ -767,16 +832,15 @@ const settle=page=>page.evaluate(()=>Promise.all(
   return{
    companyEditLeft:Math.abs(companySelect.getBoundingClientRect().left-companyContent.left),
    contactEditLeft:Math.abs(contactSelect.getBoundingClientRect().left-contactContent.left),
-   companyAdaptive:companySelect.getBoundingClientRect().width<companyContent.width-1,
-   contactAdaptive:contactSelect.getBoundingClientRect().width<contactContent.width-1,
+   companyFills:Math.abs(companySelect.getBoundingClientRect().width-companyContent.width)<1,
+   contactFills:Math.abs(contactSelect.getBoundingClientRect().width-contactContent.width)<1,
    companyJustify:getComputedStyle(companySelect).justifyContent,
    contactJustify:getComputedStyle(contactSelect).justifyContent
   };
  });
  assert.ok(installerSelectGeometry.companyEditLeft<1&&installerSelectGeometry.contactEditLeft<1,"Company and Contact selects start at the left edge of their text groups");
- assert.equal(installerSelectGeometry.companyAdaptive&&installerSelectGeometry.contactAdaptive,true,"Installer selects use content-adaptive widths instead of filling the card");
-  const isFlowStart=value=>value==="flex-start"||value==="flow-start";
-  assert.equal(isFlowStart(installerSelectGeometry.companyJustify)&&isFlowStart(installerSelectGeometry.contactJustify),true,"Installer select labels remain left-aligned in edit mode");
+ assert.equal(installerSelectGeometry.companyFills&&installerSelectGeometry.contactFills,true,"Installer selects fill the right information column");
+ assert.equal(installerSelectGeometry.companyJustify==="space-between"&&installerSelectGeometry.contactJustify==="space-between",true,"Installer selects match the shared adaptive label/arrow layout");
  assert.equal(await page.locator(".site-v2-panel--energy .site-v2-info-row").evaluateAll(rows=>rows.every(row=>row.getBoundingClientRect().height===44)),true,"Energy rows keep the shorter height in edit mode");
  const editEnergyTextLayout=await page.locator(".site-v2-panel--energy").evaluate(panel=>({
   height:panel.getBoundingClientRect().height,
@@ -798,23 +862,33 @@ const settle=page=>page.evaluate(()=>Promise.all(
  const currencyTriggerBox=await page.locator('.site-v2-energy-select[aria-label="Currency"]').boundingBox();
  const currencyTriggerLayoutWidth=await page.locator('.site-v2-energy-select[aria-label="Currency"]').evaluate(node=>node.offsetWidth);
  const currencyPopoverBox=await page.locator(".site-details-select-popover").boundingBox();
- const currencyTriggerLayoutRight=currencyTriggerBox.x+(currencyTriggerBox.width+currencyTriggerLayoutWidth)/2;
- const currencyRightDelta=(currencyPopoverBox.x+currencyPopoverBox.width)-currencyTriggerLayoutRight;
  assert.ok(
-   Math.abs(currencyRightDelta-24)<=1,
-   `Site details select popovers use the shared right edge plus their 24px radius (${currencyRightDelta})`
+  Math.abs(currencyPopoverBox.width-currencyTriggerBox.width)<=1 &&
+   Math.abs(currencyPopoverBox.x-currencyTriggerBox.x)<=1,
+  'Site details select popovers match their trigger width and left edge'
  );
  await page.locator('.site-details-select-popover [data-value="SEK"]').click();
- assert.equal((await page.locator('.site-v2-energy-select[aria-label="Currency"]').textContent()).trim(),"SEK");
+ assert.equal(await page.locator('.site-v2-energy-select[aria-label="Currency"] .wd-select-input').inputValue(),"SEK");
  assert.equal((await page.locator(".site-v2-energy-unit").textContent()).trim(),"SEK","the grid-price unit follows the selected currency");
  await page.locator(".site-v2-map-select").click();
  assert.equal(await page.locator(".site-details-select-popover").isVisible(),true,"Country opens the shared Glass select popover");
  await page.locator('.site-details-select-popover [data-value="Austria"]').click();
+ await page.waitForTimeout(120);
  await page.locator(".site-v2-map-input").fill("Langer Stationsweg 128, 1010 Wien");
- assert.equal((await page.locator(".site-v2-map-select").textContent()).trim(),"Austria");
+ assert.match(await page.locator(".site-v2-map-select .wd-select-input").inputValue(),/^Austria/);
  assert.equal(await page.locator(".site-v2-map-input").inputValue(),"Langer Stationsweg 128, 1010 Wien");
  await page.locator(".site-v2-installer-body .site-v2-select").nth(1).click();
  assert.equal(await page.locator(".site-details-select-popover").isVisible(),true,"Contact opens the same shared Glass select popover");
+ await page.waitForTimeout(360);
+ const installerPopoverGeometry=await page.evaluate(()=>{
+  const trigger=document.querySelectorAll(".site-v2-installer-body .site-v2-select")[1];
+  const popover=document.querySelector(".site-details-select-popover");
+  const triggerRect=trigger.getBoundingClientRect(),popoverRect=popover.getBoundingClientRect();
+  return{width:popoverRect.width,left:popoverRect.left,triggerLeft:triggerRect.left,triggerWidth:triggerRect.width,topGap:popoverRect.top-triggerRect.bottom};
+ });
+ assert.ok(Math.abs(installerPopoverGeometry.width-installerPopoverGeometry.triggerWidth)<=1,"Installer and Contact popovers match their trigger width");
+ assert.ok(Math.abs(installerPopoverGeometry.left-installerPopoverGeometry.triggerLeft)<=1,"Installer and Contact popovers align to their trigger left edge");
+ assert.ok(Math.abs(installerPopoverGeometry.topGap-8)<=1,"Installer and Contact popovers open 8px below the trigger");
  await page.locator('.site-details-select-popover [data-value="Carl Wang"]').click();
  await page.waitForFunction(()=>[...document.querySelectorAll(".site-v2-installer-method-copy")].some(item=>item.textContent.includes("carl.wang@example.com")));
  const alarmBefore=await page.locator(".site-v2-alarm-switch").getAttribute("aria-checked");
@@ -934,12 +1008,14 @@ const settle=page=>page.evaluate(()=>Promise.all(
    coreShadow:coreStyle.boxShadow,
    coreAnimation:coreStyle.animationName,
    auraDisplay:auraStyle.display,
+   auraAnimation:auraStyle.animationName,
    glintDisplay:glintStyle.display,
    glintWidth:glintStyle.width,
    glintBackground:glintStyle.backgroundColor,
    glintShadow:glintStyle.boxShadow,
    materialDisplay:materialStyle.display,
    rippleDisplays:[...pin.querySelectorAll(".site-v2-map-ripple")].map(ripple=>getComputedStyle(ripple).display),
+   rippleAnimations:[...pin.querySelectorAll(".site-v2-map-ripple")].map(ripple=>getComputedStyle(ripple).animationName),
    glassBlur:fillStyle.backdropFilter,
    glassTint:fillStyle.backgroundColor
   };
@@ -949,11 +1025,15 @@ const settle=page=>page.evaluate(()=>Promise.all(
  assert.equal(lightLocator.coreBackground,"none","the light-theme dot has no gradient");
  assert.equal(lightLocator.coreBackgroundColor,"rgb(0, 136, 255)","the light-theme dot uses one solid accent blue");
  assert.equal(lightLocator.coreShadow,"none","the light-theme dot has no ring or glow");
- assert.equal(lightLocator.coreAnimation,"none","the light-theme dot does not breathe or pulse");
- assert.equal(lightLocator.auraDisplay,"none","the light-theme breathing aura cannot wash the blue core into a white center");
+ assert.equal(lightLocator.coreAnimation,"site-v2-map-core-breathe","the light-theme dot keeps a restrained breathing animation");
+ assert.equal(lightLocator.auraDisplay,"block","the light-theme locator keeps its soft blue aura");
+ assert.equal(lightLocator.auraAnimation,"site-v2-map-pin-aura","the light-theme aura uses the shared pulse rhythm");
  assert.equal(lightLocator.glintDisplay,"none","the light-theme blue core hides the separate white center dot");
- assert.equal(lightLocator.materialDisplay,"none","the light-theme locator hides its glass disc entirely");
- assert.deepEqual(lightLocator.rippleDisplays,["none","none"],"the light-theme locator hides both pulse rings");
+ assert.equal(lightLocator.materialDisplay,"block","the light-theme locator restores its shared glass disc");
+ assert.match(lightLocator.glassBlur,/blur\(18px\)/i,"the light-theme glass disc keeps the shared frosted backdrop");
+ assert.match(lightLocator.glassTint,/238,\s*238,\s*238/,"the light-theme glass disc uses the calibrated neutral tint");
+ assert.deepEqual(lightLocator.rippleDisplays,["block","block"],"the light-theme locator shows both pulse rings");
+ assert.equal(lightLocator.rippleAnimations.every(name=>name==="site-v2-map-ripple-pulse"),true,"the light-theme pulse rings use the shared ripple animation");
  await tokenPage.locator(".site-v2-map-pin").hover({position:{x:18,y:18}});
  assert.equal(
   await tokenPage.locator(".site-v2-map-pin .wd-glass-glow").evaluate(glow=>getComputedStyle(glow).display),
@@ -965,6 +1045,17 @@ const settle=page=>page.evaluate(()=>Promise.all(
  const lightPinBox=await tokenPage.locator(".site-v2-map-pin").boundingBox();
  await tokenPage.screenshot({path:"tests/output/site-details-v2-locator-light-context.png",clip:{x:lightPinBox.x-52,y:lightPinBox.y-52,width:lightPinBox.width+104,height:lightPinBox.height+104}});
  await tokenPage.screenshot({path:"tests/output/site-details-v2-light-mapbox.png"});
+ await tokenPage.locator(".site-v2-edit").click();
+ const lightTitleSelection=await tokenPage.locator(".site-v2-title-editor").evaluate(editor=>{
+  const input=editor.querySelector(".site-v2-hero-title-input");
+  input.focus();
+  const editorStyle=getComputedStyle(editor),inputStyle=getComputedStyle(input);
+  return{borderRadius:editorStyle.borderTopLeftRadius,inputBackground:inputStyle.backgroundColor,inputOutline:inputStyle.outlineWidth};
+ });
+ assert.equal(lightTitleSelection.borderRadius,"22px","the focused light title keeps its semicircular adaptive shell");
+ assert.equal(lightTitleSelection.inputBackground,"rgba(0, 0, 0, 0)","the title textarea stays transparent so the shell tone remains visible");
+ assert.equal(lightTitleSelection.inputOutline,"0px","the inner title textarea paints no second focus outline");
+ await tokenPage.getByRole("button",{name:"Cancel",exact:true}).click();
  await tokenPage.close();
 
  await page.setViewportSize({width:900,height:1100});
@@ -1012,6 +1103,14 @@ const settle=page=>page.evaluate(()=>Promise.all(
   );
  }
  assert.equal(await page.locator(".site-v2-panel").evaluateAll(panels=>new Set(panels.map(panel=>Math.round(panel.getBoundingClientRect().left))).size),1);
+ assert.deepEqual(
+  await page.locator(".site-v2-grid .site-v2-panel").evaluateAll(panels=>panels
+   .map(panel=>({title:panel.querySelector(".site-v2-panel-title")?.textContent,top:panel.getBoundingClientRect().top}))
+   .sort((a,b)=>a.top-b.top)
+   .map(panel=>panel.title)),
+  ["Energy & tariff","Installer & support","Owner information","Plant picture","Visitor access"],
+  "the responsive one-column flow preserves the intended reading order"
+ );
  await page.emulateMedia({reducedMotion:"reduce"});
  assert.equal(await page.locator(".site-v2-map-bank").first().evaluate(bank=>getComputedStyle(bank).transitionDuration),"0.001s","reduced motion collapses the map bank fade");
  assert.deepEqual(

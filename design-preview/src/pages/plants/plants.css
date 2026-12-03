@@ -232,12 +232,21 @@
 .plants-bookmark:focus-visible{outline:2px solid var(--wd-blue);outline-offset:-2px}
 .plants-bookmark-glyph{display:block;width:18px;height:18px}
 
+.plants-skeleton-row{height:44px;pointer-events:none}
+.plants-skeleton-row:hover .plants-cell{background:transparent}
+.plants-skeleton-row .plants-cell{height:44px}
+.plants-skeleton-bar{
+ display:block;height:8px;min-width:16px;border-radius:999px;
+ background:var(--wd-skeleton-base);
+}
+
 .plants-unknown{
  display:inline-flex;align-items:center;justify-content:center;
- width:22px;height:22px;border:0;border-radius:50%;
+ width:22px;height:22px;padding:0;border:0;border-radius:50%;
  background:var(--wd-fill-tertiary);color:var(--wd-label-secondary);
 }
 .plants-unknown:is(:hover,:focus-visible){background:var(--wd-control-fill-hover);color:var(--wd-label-primary)}
+.plants-unknown-label{display:block;line-height:14px}
 
 .plants-tooltip{padding:12px 14px;width:auto;max-width:248px}
 .plants-tooltip-content{display:flex;flex-direction:column;align-items:flex-start}

@@ -1,6 +1,6 @@
 # WattDesk
 
-当前交付是 WattDesk 设计预览，使用原生 HTML、CSS 和 JavaScript。Home、Plants 与 Service Ticket 是本地交互页面，电站详情和工单详情拥有可刷新 URL；深浅主题、玻璃、字体、圆角及控件反馈共用一套基础。后端、登录权限和实时数据仍未接入。
+当前交付是 WattDesk 设计预览，使用原生 HTML、CSS 和 JavaScript。Home、认证、Plants、Service Ticket、Cell balance、Module balance 与 Device track 等页面均可直接打开和刷新；深浅主题、玻璃、字体、圆角及控件反馈共用一套基础。默认使用本地 stub，已登记的测试 API 可覆盖登录、Plants / 详情 / 设备 / Site details、通知、Energy trend、Service Ticket、Cell balance、Module balance 与 Device track 等已登记边界；生产 API、正式权限和未登记硬件能力仍未接入。
 
 线上预览：<https://wattdesk-preview.carlwang.cn/>（Cloudflare 从 `master` 构建，发布流程见 [发布与部署](./docs/DEPLOYMENT.md)）。
 

@@ -133,6 +133,7 @@ export function createSearchField({
   className = "",
   size = "default",
   scalable = false,
+  role = "combobox",
 }) {
   const compact = size === "compact";
   const field = document.createElement("div");
@@ -158,8 +159,8 @@ export function createSearchField({
   input.className = "wd-search-input";
   input.placeholder = placeholder;
   input.setAttribute("aria-label", label);
-  input.setAttribute("role", "combobox");
-  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("role", role);
+  if (role === "combobox") input.setAttribute("aria-autocomplete", "list");
   input.setAttribute("autocomplete", "off");
   input.spellcheck = false;
   // The compact field is the 36px sidebar control; the default stays the 46px

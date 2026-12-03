@@ -187,7 +187,7 @@ function batterySocRange(){
 function batteryConfig(){
  return {
   brand:"Wattsonic",
-  protocol:"Wattsonic",
+  active:1,
   enabled:1,
   chargeMax:100,
   dischargeMax:100,
@@ -264,6 +264,18 @@ function normalizeMpptGroupPoints(points,count){
 }
 
 function initialState(){
+ const ctNow=Date.now();
+ const ctMinute=60*1000;
+ const ctHistory=[
+  {id:"ct-001",startAt:ctNow-33*ctMinute,finishAt:ctNow-32*ctMinute,status:"FINISHED",running:"Normal",derating:"No",reasons:[],source:"DESK"},
+  {id:"ct-002",startAt:ctNow-120*ctMinute,finishAt:ctNow-119*ctMinute,status:"FINISHED",running:"Normal",derating:"No",reasons:[],source:"DESK"},
+  {id:"ct-003",startAt:ctNow-204*ctMinute,finishAt:ctNow-202*ctMinute,status:"PROTOCOL_ERROR",running:"Normal",derating:"No",reasons:["CT Loss A","CT Loss B"],source:"DESK"},
+  {id:"ct-004",startAt:ctNow-280*ctMinute,finishAt:ctNow-279*ctMinute,status:"TIMEOUT",running:"Normal",derating:"No",reasons:["Self-check timeout"],source:"DESK"},
+  {id:"ct-005",startAt:ctNow-1440*ctMinute,finishAt:ctNow-1438*ctMinute,status:"FINISHED",running:"Normal",derating:"Yes",reasons:["L3 Reversed","Phase sequence unstable"],source:"DESK"},
+  {id:"ct-006",startAt:ctNow-2880*ctMinute,finishAt:ctNow-2878*ctMinute,status:"FINISHED",running:"Normal",derating:"No",reasons:[],source:"DESK"},
+  {id:"ct-007",startAt:ctNow-4320*ctMinute,finishAt:ctNow-4318*ctMinute,status:"PROTOCOL_ERROR",running:"Normal",derating:"No",reasons:["CT communication interrupted"],source:"DESK"},
+  {id:"ct-008",startAt:ctNow-7200*ctMinute,finishAt:ctNow-7198*ctMinute,status:"FINISHED",running:"Normal",derating:"No",reasons:[],source:"DESK"}
+ ];
  return {
   page:"dispatch",gridSub:"code",gridOpen:false,unlocked:false,
   mpptPickerOpen:false,
@@ -317,7 +329,7 @@ function initialState(){
    lastScanMinutesAgo:18
   },
   ctCurrentMode:0,
-  ct:{running:0,l1:"ok",l2:"ok",l3:"rev",lastMinutesAgo:33},
+  ct:{running:0,page:0,sequence:0,history:ctHistory},
   ops:{running:1,faults:0},
   exp:{fmt:0,oper:1,grid:1,log:0},
   log:[
@@ -409,6 +421,7 @@ export function createSettingsModel({
  batteryPathCount=1,
  supportsBatteryParallel=false,
  batteryMasterBattery=null,
+ batteryParallel=undefined,
  mpptInventoryPoints=[1,2,3,4,5],
  mpptGroupPoints=[1,2,3,4],
  siteDetails=null,
@@ -491,7 +504,7 @@ export function createSettingsModel({
   for(const key of ["common","bank1","bank2"]){
    const source=battery[key]&&typeof battery[key]==="object"?battery[key]:{};
    const bank={...batteryConfig()};
-   bank.protocol=typeof source.protocol==="string"&&source.protocol?source.protocol:"Wattsonic";
+   bank.active=Number(source.active)===0?0:1;
    bank.enabled=Number(source.enabled)===0?0:1;
    for(const field of ["chargeMax","dischargeMax"]){
     const value=Number(source[field]);
@@ -501,7 +514,8 @@ export function createSettingsModel({
    bank.warm=Number(source.warm)===0?0:1;
    normalized[key]=bank;
   }
-  normalized.parallel=capabilities.batteryPathCount===2&&capabilities.supportsBatteryParallel&&Number(battery.parallel)!==0?1:0;
+  const parallelSource=Number.isFinite(Number(batteryParallel))?Number(batteryParallel):Number(battery.parallel);
+  normalized.parallel=capabilities.batteryPathCount===2&&capabilities.supportsBatteryParallel&&parallelSource!==0?1:0;
   S.battery=normalized;
  };
  const normalizeMppt=()=>{

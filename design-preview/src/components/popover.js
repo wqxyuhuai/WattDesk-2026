@@ -186,7 +186,17 @@ export function createPopoverController({overlays,toastElement,motion,glass}){
   const width=panel.offsetWidth,height=panel.offsetHeight;
   const gap=8,edge=12;
   let left=panel._align==="end"?rect.right-width:panel._align==="center"?rect.left+rect.width/2-width/2:rect.left;
-  let top=rect.bottom+gap+height>innerHeight-edge&&rect.top-height-gap>edge?rect.top-height-gap:rect.bottom+gap;
+  left+=panel._offsetX||0;
+  if(panel._autoOutside&&panel._placement!=="side"&&width>rect.width+.5){
+   const radius=parseFloat(getComputedStyle(panel).borderTopLeftRadius)||panel._radius||18;
+   if(panel._align==="end")left+=radius;
+   else if(panel._align==="start")left-=radius;
+  }
+  let top=panel._placement==="above"
+   ? rect.top-height-gap
+   : rect.bottom+gap+height>innerHeight-edge&&rect.top-height-gap>edge
+    ? rect.top-height-gap
+    : rect.bottom+gap;
   if(panel._placement==="side"){
    // Secondary menus attach to the row they describe. Prefer the side with
    // more space so a filter panel at the right edge opens left, as in the
@@ -232,13 +242,13 @@ export function createPopoverController({overlays,toastElement,motion,glass}){
    }
   });
  }
- function registerPanel(panel,anchor,{width,label,align="start",alignAnchor=null,alignRight=null,radius=18,placement="vertical",keepOpen=false,pinPosition=false,sideTopOffset=0,id="home-active-popover"}={}){
+ function registerPanel(panel,anchor,{width,label,align="start",offsetX=null,alignAnchor=null,alignRight=null,radius=18,placement="vertical",keepOpen=false,pinPosition=false,sideTopOffset=0,id="home-active-popover"}={}){
   if(!keepOpen)close(true);
   ensureSurface(panel,{radius});
   const previousClose=panel._onClose;
   panel._onClose=()=>{openPanels.delete(panel);try{previousClose?.();}finally{releaseSurface(panel);panel._anchor?.setAttribute("aria-expanded","false");}};
   if(width)panel.style.width=width+"px";
-  panel._anchor=anchor;panel._align=align;panel._alignAnchor=alignAnchor;panel._alignRight=alignRight;panel._placement=placement;panel._pinPosition=pinPosition;panel._sideTopOffset=sideTopOffset;openPanels.add(panel);
+  panel._anchor=anchor;panel._align=align;panel._offsetX=Number.isFinite(offsetX)?offsetX:0;panel._alignAnchor=alignAnchor;panel._alignRight=alignRight;panel._radius=radius;panel._placement=placement;panel._pinPosition=pinPosition;panel._sideTopOffset=sideTopOffset;panel._autoOutside=!Number.isFinite(offsetX)&&alignRight===null&&!alignAnchor&&(align==="start"||align==="end");openPanels.add(panel);
   anchor.setAttribute("aria-expanded","true");anchor.setAttribute("aria-controls",id);panel.id=id;
   panel.setAttribute("role","dialog");panel.setAttribute("aria-label",label||panel.querySelector("h2")?.textContent||"Options");
   panel.style.visibility="hidden";overlays.append(panel);
@@ -262,7 +272,15 @@ export function createPopoverController({overlays,toastElement,motion,glass}){
   const belongsToOpenAnchor=[...openPanels].some(panel=>panel._anchor===e.target||panel._anchor?.contains(e.target));
    if(overlays.children.length&&!belongsToOpenAnchor&&!e.target.closest(".popover,.wd-date-picker,.wd-history-popover,.wd-search-panel,.wd-search-fullscreen,.plant-statistics-period-picker"))close();
  };
- const key=e=>{if(e.key==="Escape")close()};
+  const key=e=>{
+    if(e.key!=="Escape")return;
+    if(!overlays.children.length)return;
+    close();
+    // Escape belongs to the open popover. Document-level fullscreen and dialog
+    // handlers check defaultPrevented so the same key cannot also close a layer
+    // underneath it after this listener has already dismissed the panel.
+    e.preventDefault();
+  };
  const onViewportChange=()=>{reposition();positionToast();};
  const scrollOptions={capture:true,passive:true};
  document.addEventListener("pointerdown",pointer);document.addEventListener("keydown",key);

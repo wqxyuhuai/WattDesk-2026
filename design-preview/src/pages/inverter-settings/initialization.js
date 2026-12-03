@@ -190,10 +190,33 @@ function profileList({state,profileEntries,onSelect,filter=""}){
  return list;
 }
 
-function batteryCard({title,data,numberInput,glass,registerPanel,close,toggle,addDisposer}){
+function batteryCard({title,data,numberInput,glass,registerPanel,close,toggle,addDisposer,animateGrowth,showActive=false}){
  const fields=Object.fromEntries(batteryConfigurationFields({key:title,label:title,data}).map(field=>[field.id,field]));
  const body=[];
- body.push(detailRow(fields.brand.label,fields.brand.hint,(()=>{
+ const detailBody=[];
+ let panel=null;
+ const syncDetailVisibility=visible=>{
+  for(const row of detailBody){
+   row.hidden=!visible;
+   row.style.display=visible?"":"none";
+  }
+ };
+ if(showActive){
+  const activeSwitch=createToggleSwitch({
+   label:`${title} battery enabled`,
+   checked:fields.active.value,
+   glass,
+   onChange:value=>{
+    animateGrowth(panel,()=>{
+     data.active=value?1:0;
+     syncDetailVisibility(value);
+    });
+   }
+  });
+  addDisposer(()=>activeSwitch.destroy());
+  body.push(detailRow(fields.active.label,fields.active.hint,activeSwitch.element,{className:"isw-setup-row--switch"}));
+ }
+ detailBody.push(detailRow(fields.brand.label,fields.brand.hint,(()=>{
   const slot=text("span","isw-setup-select");
   const control=createSelectControl({
    label:`${title} battery brand`,
@@ -210,60 +233,30 @@ function batteryCard({title,data,numberInput,glass,registerPanel,close,toggle,ad
   slot.append(control.element);
   return slot;
  })()));
-  let protocolControl=null;
   const bmsSwitch=createToggleSwitch({
    label:`${title} BMS communication`,
    checked:fields.enabled.value,
    glass,
-   onChange:value=>{
-    data.enabled=value?1:0;
-    if(protocolControl){
-     protocolControl.element.disabled=!value;
-     protocolControl.element.setAttribute("aria-disabled",String(!value));
-    }
-   }
+   onChange:value=>{data.enabled=value?1:0;}
   });
   addDisposer(()=>bmsSwitch.destroy());
-  body.push(detailRow(fields.enabled.label,fields.enabled.hint,bmsSwitch.element,{className:"isw-setup-row--switch"}));
- body.push(detailRow(
-  fields.protocol.label,
-  fields.protocol.hint,
-  (()=>{
-   const slot=text("span","isw-setup-select");
-   const control=createSelectControl({
-    label:`${title} battery protocol`,
-    value:fields.protocol.value,
-    options:fields.protocol.options,
-    variant:"adaptive",
-    onChange:value=>{data.protocol=value;},
-    className:"isw-setup-battery-protocol",
-    registerPanel,
-    close,
-    toggle
-   });
-   protocolControl=control;
-   if(!data.enabled){
-    control.element.disabled=true;
-    control.element.setAttribute("aria-disabled","true");
-   }
-   addDisposer(()=>control.destroy());
-   slot.append(control.element);
-   return slot;
-  })()
- ));
- body.push(detailRow(fields.chargeMax.label,fields.chargeMax.hint,numberInput({
+ detailBody.push(detailRow(fields.enabled.label,fields.enabled.hint,bmsSwitch.element,{className:"isw-setup-row--switch"}));
+ detailBody.push(detailRow(fields.chargeMax.label,fields.chargeMax.hint,numberInput({
   label:`${title} maximum charge current`,
   value:fields.chargeMax.value,
   unit:fields.chargeMax.unit,
   onInput:value=>{data.chargeMax=value;}
  })));
- body.push(detailRow(fields.dischargeMax.label,fields.dischargeMax.hint,numberInput({
+ detailBody.push(detailRow(fields.dischargeMax.label,fields.dischargeMax.hint,numberInput({
   label:`${title} maximum discharge current`,
   value:fields.dischargeMax.value,
   unit:fields.dischargeMax.unit,
   onInput:value=>{data.dischargeMax=value;}
  })));
- return card(body,{className:"isw-setup-battery-card"});
+ syncDetailVisibility(!showActive||fields.active.value);
+ body.push(...detailBody);
+ panel=card(body,{className:"isw-setup-battery-card"});
+ return panel;
 }
 
 function setupFigure({src,alt,caption}){
@@ -365,7 +358,7 @@ export function openInitializationWizard({
  pageTitle.tabIndex=-1;
  titleLayer.append(pageTitle);
  const titleRule=text("div","isw-title-rule");
- const footer=text("footer","isw-actions");
+ const footer=text("footer","isw-actions wd-dialog-actions");
  contentPane.append(pageScroll,titleLayer,titleRule,footer);
  main.append(contentPane);
  body.append(rail,main);
@@ -729,13 +722,14 @@ export function openInitializationWizard({
    registerPanel,
    close,
    toggle,
+   animateGrowth,
    addDisposer:dispose=>pageDisposers.push(dispose)
   };
   const commonPanel=batteryCard({title:"Battery",data:battery.common,...batteryCardOptions});
   const bankOneTitle=groupTitle("Battery #1");
-  const bankOnePanel=batteryCard({title:"Battery #1",data:battery.bank1,...batteryCardOptions});
+  const bankOnePanel=batteryCard({title:"Battery #1",data:battery.bank1,showActive:paths,...batteryCardOptions});
   const bankTwoTitle=groupTitle("Battery #2");
-  const bankTwoPanel=batteryCard({title:"Battery #2",data:battery.bank2,...batteryCardOptions});
+  const bankTwoPanel=batteryCard({title:"Battery #2",data:battery.bank2,showActive:paths,...batteryCardOptions});
   let parallelPanel=null;
   let parallelSwitch=null;
   const syncBatteryBranches=()=>{

@@ -10,6 +10,27 @@
   overscroll-behavior:contain;
 }
 
+.wd-scroll-feedback--top-faded{
+  -webkit-mask-image:linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, .08) 4px,
+    rgba(0, 0, 0, .28) 9px,
+    rgba(0, 0, 0, .58) 14px,
+    rgba(0, 0, 0, .84) 19px,
+    #000 var(--wd-scroll-feedback-top-fade,24px)
+  );
+  mask-image:linear-gradient(
+    to bottom,
+    transparent 0,
+    rgba(0, 0, 0, .08) 4px,
+    rgba(0, 0, 0, .28) 9px,
+    rgba(0, 0, 0, .58) 14px,
+    rgba(0, 0, 0, .84) 19px,
+    #000 var(--wd-scroll-feedback-top-fade,24px)
+  );
+}
+
 .wd-scroll-shrink-spacer {
   display:block;
   width:1px;
@@ -19,6 +40,7 @@
 
 .wd-scroll-feedback{
   --wd-scroll-feedback-right:0px;
+  --wd-scroll-feedback-gutter:0px;
   --wd-scroll-feedback-lane:10px;
   --wd-scroll-feedback-thumb:6px;
   --wd-scroll-feedback-thumb-color:var(--wd-label-tertiary);
@@ -27,6 +49,10 @@
   right:var(--wd-scroll-feedback-right);
   width:var(--wd-scroll-feedback-lane);
   overflow:clip;pointer-events:auto;
+}
+
+.wd-scroll-feedback[data-rail-placement="outside"]{
+  right:calc(-1 * (var(--wd-scroll-feedback-lane) + var(--wd-scroll-feedback-gutter)));
 }
 
 .wd-scroll-feedback--hover{

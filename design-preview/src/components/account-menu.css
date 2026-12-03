@@ -1,0 +1,78 @@
+/* Account menu extends the shell's shared menu anatomy with one left-aligned
+ * identity header. The host stays a normal Glass Surface popover. */
+.popover--account{
+ width:min(272px,calc(100vw - 24px));
+ padding:0;
+ border-radius:24px;
+}
+
+.wd-menu.wd-menu--account{
+ gap:0;
+ padding:16px 8px 8px;
+}
+
+.wd-account-identity{
+ display:grid;
+ grid-template-columns:48px minmax(0,1fr);
+ align-items:center;
+ gap:10px;
+ min-width:0;
+ padding:0 10px 14px;
+ text-align:left;
+}
+
+.wd-account-menu-avatar{
+ margin:0;
+}
+
+.wd-account-menu-copy{
+ display:flex;
+ flex-direction:column;
+ align-items:flex-start;
+ min-width:0;
+}
+
+.wd-account-menu-name,
+.wd-account-menu-email{
+ display:block;
+ max-width:100%;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ white-space:nowrap;
+}
+
+.wd-account-menu-name{
+ color:var(--wd-label-primary);
+}
+
+.wd-account-menu-email{
+ margin-top:2px;
+ color:var(--wd-label-secondary);
+}
+
+.wd-account-menu-separator{
+ border-top:1px solid var(--wd-separator-nonopaque);
+ margin:0 2px 8px;
+}
+
+.wd-account-menu-actions{
+ gap:1px;
+}
+
+.wd-account-menu-actions .wd-menu-row[data-type-style]{
+ padding-inline:12px;
+ font-size:var(--wd-text-footnote-medium-size);
+ font-weight:var(--wd-text-footnote-medium-weight);
+ letter-spacing:var(--wd-text-footnote-medium-tracking);
+}
+
+.wd-account-menu-actions .wd-menu-row .target-nav-icon{
+ width:20px;
+ height:20px;
+ flex-basis:20px;
+}
+
+.wd-account-menu-actions .wd-menu-row .target-icon-art{
+ width:20px;
+ height:20px;
+}

@@ -10,18 +10,28 @@ import {createToggleSwitch} from "../../components/toggle-switch.js";
 import {CURRENT_USER} from "../service-ticket/data.js";
 import {PLANT_TYPES,companyLabel,typeLabel} from "./data.js";
 import {devicesFor,siteContextFor} from "./detail.js";
+import {
+ COUNTRY_OPTIONS,
+ TIMEZONE_BY_COUNTRY,
+ TIMEZONE_OPTIONS,
+ countryFromLocation as siteCountry
+} from "./plant-timezone.js";
 
-const TIMEZONE_BY_COUNTRY=Object.freeze({
- Germany:{timezone:"Europe/Berlin",area:"DE-LU",currency:"EUR",phone:+49},
- Sweden:{timezone:"Europe/Stockholm",area:"SE3",currency:"SEK",phone:+46},
- Netherlands:{timezone:"Europe/Amsterdam",area:"NL",currency:"EUR",phone:+31},
- Austria:{timezone:"Europe/Vienna",area:"AT",currency:"EUR",phone:+43}
-});
-
-export const COUNTRY_OPTIONS=Object.freeze(Object.keys(TIMEZONE_BY_COUNTRY));
-export const TIMEZONE_OPTIONS=Object.freeze(["Europe/Berlin","Europe/Stockholm","Europe/Amsterdam","Europe/Vienna"]);
-export const AREA_OPTIONS=Object.freeze(["DE-LU","SE1","SE2","SE3","SE4","NL","AT"]);
-export const CURRENCY_OPTIONS=Object.freeze(["EUR","SEK"]);
+export {COUNTRY_OPTIONS,TIMEZONE_OPTIONS};
+export const COUNTRY_CODE_BY_NAME=Object.freeze(Object.fromEntries(
+ COUNTRY_OPTIONS.map(country=>[country,({
+  Germany:"DE",
+  China:"CN",
+  Sweden:"SE",
+  Netherlands:"NL",
+  Austria:"AT"
+ })[country]])
+));
+export const COUNTRY_SELECT_OPTIONS=Object.freeze(
+ COUNTRY_OPTIONS.map(label=>({value:COUNTRY_CODE_BY_NAME[label],label}))
+);
+export const AREA_OPTIONS=Object.freeze(["DE-LU","CN","SE1","SE2","SE3","SE4","NL","AT"]);
+export const CURRENCY_OPTIONS=Object.freeze(["EUR","CNY","SEK"]);
 const TYPE_OPTIONS=Object.freeze(PLANT_TYPES.map(type=>type.label));
 const IS_DEVELOPMENT_PREVIEW=Object.freeze(["localhost","127.0.0.1","::1"].includes(window.location.hostname));
 
@@ -32,11 +42,6 @@ function hash(value){
 function round(value,digits=2){
  const factor=10**digits;
  return Math.round(value*factor)/factor;
-}
-
-function siteCountry(location){
- const index=String(location||"").lastIndexOf(",");
- return index>=0?location.slice(index+1).trim():"Germany";
 }
 
 function createdDate(plant){

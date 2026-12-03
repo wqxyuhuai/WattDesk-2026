@@ -177,22 +177,8 @@ async function next(page,title,{settle=true}={}){
   assert.equal(await navCheck.evaluate(node=>node.querySelector("path")?.getAttribute("fill")),"currentColor","the navigation check inherits the step ink");
   assert.deepEqual(await navCheck.evaluate(node=>{const box=node.getBoundingClientRect();return [box.width,box.height];}),[16,16]);
   assert.equal(await page.locator(".isw-setup-battery-card:visible").count(),1,"the 20 kW setup has one battery input");
-  assert.equal(await page.locator(".isw-setup-battery-card:visible .isw-row-label").filter({hasText:"Battery Protocol"}).count(),1,"the battery input exposes its communication protocol");
-  const setupBatteryWidths=await page.evaluate(()=>{
-   const card=[...document.querySelectorAll(".isw-setup-battery-card")].find(node=>node.getClientRects().length);
-   return {
-    brand:card.querySelector(".isw-setup-battery-brand").getBoundingClientRect().width,
-    protocol:card.querySelector(".isw-setup-battery-protocol").getBoundingClientRect().width
-   };
-  });
-  assert.ok(Math.abs(setupBatteryWidths.brand-setupBatteryWidths.protocol)<=1,`initialization Battery Protocol matches Battery Brand width ${JSON.stringify(setupBatteryWidths)}`);
+  assert.equal(await page.locator(".isw-setup-battery-card:visible .isw-row-label").filter({hasText:"Battery Protocol"}).count(),0,"the duplicated Battery Protocol row is removed from initialization");
   assert.equal(await page.getByRole("switch",{name:"Battery BMS communication"}).getAttribute("aria-checked"),"true","the battery input exposes BMS communication enablement");
-  await page.getByRole("switch",{name:"Battery BMS communication"}).click();
-  await page.waitForTimeout(40);
-  assert.equal(await page.locator(".isw-setup-battery-protocol:visible").isDisabled(),true,"disabling BMS communication locks Battery Protocol");
-  await page.getByRole("switch",{name:"Battery BMS communication"}).click();
-  await page.waitForTimeout(40);
-  assert.equal(await page.locator(".isw-setup-battery-protocol:visible").isDisabled(),false,"re-enabling BMS communication unlocks Battery Protocol");
   assert.equal(await page.locator(".isw-setup-card .isw-setup-card").count(),0,"battery settings are not nested inside a second card");
   assert.ok(await page.locator(".isw-group-title").count()>0,"battery group titles use the shared settings title");
   assert.equal(await page.locator(".isw-setup-page-intro").count(),0,"battery removes the extra page explanation");
@@ -434,6 +420,19 @@ async function next(page,title,{settle=true}={}){
   await openVariant(page,"50kw");
   await next(page,"Battery");
   assert.equal(await page.locator(".isw-setup-battery-card:visible").count(),2,"the 50 kW setup has two battery inputs");
+  assert.equal(await page.getByRole("switch",{name:"Battery #1 battery enabled"}).count(),1,"the first split battery input exposes an independent enable switch");
+  assert.equal(await page.getByRole("switch",{name:"Battery #2 battery enabled"}).count(),1,"the second split battery input exposes an independent enable switch");
+  await page.getByRole("switch",{name:"Battery #1 battery enabled"}).click();
+  await page.waitForTimeout(360);
+  assert.deepEqual(
+   await page.locator(".isw-setup-battery-card:visible").first().locator(".isw-row-label:visible").allTextContents(),
+   ["Battery Enabled"],
+   "disabling a setup battery input collapses that card to its enable row"
+  );
+  assert.ok(
+   await page.locator(".isw-setup-battery-card:visible").nth(1).locator(".isw-row-label:visible").count()>1,
+   "the other setup battery input keeps its editable settings"
+  );
   assert.match(await page.locator(".isw-setup-figure-image").getAttribute("src"),/battery-50kw-no-screen\.png$/);
   await page.screenshot({path:path.join(__dirname,"output","verify-initialization-50kw-battery.png")});
   const batteryPageBefore=await page.locator(".isw-setup-page").evaluate(node=>node.getBoundingClientRect().height);

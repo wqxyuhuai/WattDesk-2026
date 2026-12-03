@@ -55,6 +55,55 @@ const BARS = {
       {x:pad,y:h-Math.round(pad*.9)-4,w:Math.round(w*.60),h:4,r:4,soft:true}
     ];
   },
+  // Service ticket card: ticket number, right status, title/summary lines,
+  // full-bleed divider and footer placeholders use the card's actual 18px
+  // content inset and fixed vertical rhythm.
+  "service-card"(host){
+    const w=Math.max(0,host.clientWidth);
+    const contentWidth=Math.max(0,w-36);
+    const statusX=Math.max(18,w-77);
+    return [
+      {part:"number",x:18,y:18,w:71,h:22,r:999},
+      {part:"status-dot",x:statusX,y:25,w:6,h:6,round:true},
+      {part:"status",x:statusX+11,y:25,w:48,h:5,r:5,soft:true},
+      {part:"title-1",x:18,y:58,w:Math.min(220,Math.round(contentWidth*.66)),h:6,r:6,soft:true},
+      {part:"title-2",x:18,y:73,w:Math.min(150,Math.round(contentWidth*.42)),h:5,r:5,soft:true},
+      {part:"summary-1",x:18,y:83,w:Math.round(contentWidth*.86),h:5,r:5,soft:true},
+      {part:"summary-2",x:18,y:102,w:Math.round(contentWidth*.56),h:5,r:5,soft:true},
+      {part:"divider",x:0,y:133,w,h:1,line:true},
+      {part:"avatar",x:18,y:144,w:24,h:24,round:true},
+      {part:"author",x:48,y:150,w:58,h:5,r:5,soft:true},
+      {part:"activity",x:Math.max(18,w-92),y:150,w:74,h:5,r:5,soft:true}
+    ];
+  },
+  // Generic data table: header labels and repeated row cells remain aligned
+  // across section, task and detail hosts without changing their surface.
+  table(host){
+    const w=Math.max(0,host.clientWidth);
+    const h=Math.max(0,host.clientHeight);
+    const pad=14;
+    const columns=[.20,.18,.13,.11,.15,.09];
+    const rows=[];
+    let x=pad;
+    for(const ratio of columns){
+      rows.push({x,y:14,w:Math.max(22,(w-pad*2)*ratio-14),h:4,r:4,soft:true});
+      x+=Math.max(54,(w-pad*2)*ratio);
+    }
+    rows.push({x:0,y:34,w,h:1,line:true});
+    const rowHeight=56;
+    const count=Math.max(1,Math.floor((h-40)/rowHeight));
+    for(let index=0;index<count;index+=1){
+      const y=44+index*rowHeight;
+      x=pad;
+      for(const ratio of columns){
+        const width=Math.max(20,(w-pad*2)*ratio-26);
+        rows.push({x,y,w:width,h:4,r:4,soft:true});
+        x+=Math.max(54,(w-pad*2)*ratio);
+      }
+      rows.push({x:0,y:y+rowHeight-8,w,h:1,line:true});
+    }
+    return rows;
+  },
   // Shortcut column: one group heading and five icon + label rows.
   links(host){
     const w=host.clientWidth,h=host.clientHeight,pad=Math.round(Math.max(0,w*.02));
@@ -92,13 +141,18 @@ function buildLayer(profile, host){
     if(row.r !== undefined) bar.style.borderRadius = row.r + "px";
     if(row.round) bar.dataset.round = "";
     if(row.soft) bar.dataset.soft = "";
-    if(row.line){ bar.style.height = "1px"; bar.style.opacity = ".5"; }
+    if(row.part) bar.dataset.skeletonPart = row.part;
+    if(row.line){
+      bar.style.height = "1px";
+      bar.style.borderRadius = "0px";
+      bar.style.opacity = ".5";
+    }
     layer.append(bar);
   }
   return layer;
 }
 
-const PROFILES=new Set(["chart","status","links","text"]);
+const PROFILES=new Set(["chart","status","links","text","service-card","table"]);
 
 /* Discover marked hosts once, then let the page settle them together. A page
  * only writes data-skeleton="chart" (etc.) on the region that is genuinely
@@ -107,6 +161,10 @@ const PROFILES=new Set(["chart","status","links","text"]);
 export function mountSkeletons({root=document,delay}={}){
   const instances=[];
   root.querySelectorAll("[data-skeleton]").forEach(host=>{
+    // Page-specific loading can start before the application-wide skeleton
+    // pass. In that case the host already owns a session and must not receive
+    // a second overlay.
+    if(host.dataset.skeletonState)return;
     const profile=host.dataset.skeleton;
     if(!PROFILES.has(profile))throw Error("Unknown skeleton profile: "+profile);
     const order=Number(host.dataset.skeletonOrder||0);

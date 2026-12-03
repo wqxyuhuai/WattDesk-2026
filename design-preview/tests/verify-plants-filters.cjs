@@ -581,11 +581,28 @@ const settle = page => page.evaluate(() => Promise.all(document.getAnimations().
   });
   assert.ok(Math.abs(columnHeadingInset - 20) < 1, 'the columns title uses the standard 20px top inset');
   assert.equal(await page.locator('.wd-menu-check').count(), 0, 'visibility must not use the legacy check slot');
+  assert.equal(
+    await page.locator('.plants-column-row[data-column="company"]').getAttribute('aria-checked'),
+    'false',
+    'Company starts hidden'
+  );
+  assert.equal(
+    await page.locator('.plants-th.plants-col-company').count(),
+    0,
+    'the initial table must not render the Company column'
+  );
   assert.equal(await page.locator('.plants-column-row').first().locator(':scope > .plants-column-eye').count(), 1);
   assert.match(
     await page.locator('.plants-column-row').first().locator('.plants-column-eye').getAttribute('style'),
     /eye\.svg/
   );
+  const companyColumn = page.locator('.plants-column-row[data-column="company"]');
+  await companyColumn.click();
+  assert.equal(await companyColumn.getAttribute('aria-checked'), 'true');
+  assert.equal(await page.locator('.plants-th.plants-col-company').count(), 1, 'Company can be shown from Columns');
+  await companyColumn.click();
+  assert.equal(await companyColumn.getAttribute('aria-checked'), 'false');
+  assert.equal(await page.locator('.plants-th.plants-col-company').count(), 0, 'Company can be hidden again');
   await page.locator('.plants-column-row').first().click();
   assert.match(
     await page.locator('.plants-column-row').first().locator('.plants-column-eye').getAttribute('style'),
@@ -620,7 +637,7 @@ const settle = page => page.evaluate(() => Promise.all(document.getAnimations().
   assert.equal(await filterTrigger.getAttribute('data-dot'), 'false');
   assert.equal(await columnTrigger.getAttribute('data-dot'), 'false');
   assert.equal(await page.locator('.plants-th.plants-col-name').count(), 1, 'refresh restores the default visible columns');
-  assert.equal(await page.locator('.plants-th.plants-col-company').count(), 0);
+  assert.equal(await page.locator('.plants-th.plants-col-company').count(), 0, 'refresh keeps Company hidden by default');
   assert.equal(await page.locator('.plants-th[data-sort="updated"]').getAttribute('aria-sort'), 'descending', 'refresh restores the default Last update sort');
   assert.equal(await page.locator('.plants-row').first().getAttribute('data-id'), 'p25');
 

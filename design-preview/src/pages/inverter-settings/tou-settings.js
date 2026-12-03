@@ -2,7 +2,7 @@ import {createTextElement as text} from "../../foundations/dom.js";
 import {assetURL,createMaskedIcon,opaqueMaskURL} from "../../components/icons.js";
 import {createStandardButton} from "../../components/controls.js";
 import {createConfirmDialog} from "../../components/confirm-dialog.js";
-import {createModalDialog} from "../../components/modal-dialog.js";
+import {createDialogTitleIcon,createModalDialog} from "../../components/modal-dialog.js";
 import {createSelectControl} from "../../components/select-control.js";
 import {menuList,menuRow,mountMenu} from "../../components/menu-popover.js";
 import {menuEndAlign} from "../../components/popover.js";
@@ -448,7 +448,10 @@ function openTouPriceInfo(glass){
   glass,
   title:"Price calculation",
   className:"isw-tou-price-info-modal",
-  titleIcon:createMaskedIcon(assetURL("plants/detail/info2.svg"),"isw-tou-price-info-icon"),
+  titleIcon:createDialogTitleIcon(
+   assetURL("plants/detail/info2.svg"),
+   {glyphClassName:"isw-tou-price-info-icon"}
+  ),
   closeIcon:createMaskedIcon(assetURL("tab-close.svg"),"plants-device-action-icon"),
   content
  });

@@ -1,6 +1,725 @@
 # 经验与防回归清单
 
-更新：2026-11-25。本文只记录已经发生、已纠正且容易再次踩到的问题。开工前先读本页，再读 [用户要求记录](./USER-REQUIREMENTS.md) 和与任务相关的组件文档；Inverter settings 的有效页面规则见 [页面契约](./INVERTER-SETTINGS.md)，本页只保留可复用的根因和验收方法。用户当前明确要求仍优先于历史经验。
+更新：2026-12-03。本文只记录已经发生、已纠正且容易再次踩到的问题。开工前先读本页，再读 [用户要求记录](./USER-REQUIREMENTS.md) 和与任务相关的组件文档；Inverter settings 的有效页面规则见 [页面契约](./INVERTER-SETTINGS.md)，本页只保留可复用的根因和验收方法。用户当前明确要求仍优先于历史经验。
+
+## 2026-12-03 已登录账户刷新不能先画演示身份
+
+- **现象**：刷新已登录页面时，侧栏底部先出现 `Carl Wang / Organisation admin`
+  和一块黑色箭头图片，随后才被真实账户替换。
+- **根因**：页壳直接写死演示账户作为首帧；真实 `/user/current` 异步返回后才覆盖。
+  账户双箭头同时先以普通 `<img>` 出现，去透明 mask 准备完成后才变成图标。
+- **最终规则**：已登录时同步读取最近真实用户缓存并首帧渲染；无缓存先隐藏账户
+  身份，真实响应后一次显示。仓库型本地 stub 才使用演示账户。缓存必须在重新登录、
+  退出和修改密码时清除，避免账号切换时显示上一用户。
+- **图标规则**：账户双箭头首帧直接使用 `currentColor` 遮罩和同步 fallback mask，
+  不得先插入原始图片。异步 mask 规范化只能替换颜色源，不能改变首帧形状。
+- **验收**：延迟 `/user/current` 时，刷新首帧仍显示缓存姓名/职位，且
+  `.target-account-arrow img` 数量为 `0`；放行响应后再原位更新为新数据。
+- **头像闪烁**：共享 `updateAvatar()` 不能每次调用都删除当前图片并把字母头像
+  设为可见。相同 URL 必须直接返回；不同 URL 要保留旧图直到新图 `onload`；
+  没有旧图时先保持中性圆形并隐藏字母，只有新图失败才显示字母。
+- **头像验收**：刷新后连续采样头像节点必须是同一张已加载图片，字母层始终隐藏；
+  接口返回相同 URL 后 `.wd-avatar-image` 节点不能重建。
+- **stub 不能沿用真实会话缓存**：`dataSource=stub` 必须始终使用演示账户；如果 stub
+  页面残留 test/live Token 但本地没有账户缓存，不能进入“等待真实用户”的分支，
+  否则账户区会永久空白。缓存优先只适用于 test/live。
+
+## 2026-12-03 Modal backdrop 在 Chrome 中不能动画 blur 层
+
+- **现象**：系统 Chrome 打开全屏浮窗时，背景先逐渐模糊，随后突然变深、变黑；
+  侧边 Chromium 预览正常，但所有共享 Modal 都受影响。
+- **根因**：`.wd-modal-backdrop` 入场同时插值 `--wd-modal-veil-blur` 与
+  `background-color`。Chrome 需要逐帧重建 `backdrop-filter` 合成层，最终帧
+  可能与前面的合成结果发生跳变。
+- **最终规则**：blur、饱和度和 tint 首帧即使用最终值，只动画遮罩层的 `opacity`，
+  并使用 `linear`；`will-change` 只能写 `opacity`。不要通过增加中间 blur 关键帧、
+  调整 easing 或把遮罩拆成多个透明滤镜层规避。
+- **验收**：共享 modal 入场关键帧只能包含 `opacity`；多个动画时间点的
+  `backdropFilter` 与 `backgroundColor` 必须完全相同，opacity 必须单调递增。
+  Chromium 预览通过不能替代系统 Chrome 验收。
+- **时长回退**：修复合成问题后，`520ms` 的整屏模糊等待仍被用户判定过慢。
+  当前最终节奏为遮罩 `220ms`、内容 `300ms`、窗口 `360ms`；退场保持 `420ms`。
+- **人工验收**：用户已在两个页面手动复测并确认当前背景动画通过，要求保留。
+  未提供具体页面名称，记录时不得自行补写。
+
+## 2026-12-03 Device track 的清除、聚焦和视觉边界不能只按单一事件路径验证
+
+- **清除消失**：内嵌浏览器和辅助技术路径可能只触发 `pointerdown`，没有后续
+  `click`。清除必须在捕获阶段同时处理 `pointerdown` 和 `click`，键盘 Enter 仍由
+  click 路径覆盖；三条路径都必须用“已有成功结果”的状态做回归，不能只测空输入。
+- **首次聚焦失败**：权限加载期间预先 `disabled` 输入框会吞掉第一次点击。输入框应
+  保持可聚焦，只延后真实搜索请求；用户主动点击搜索区任意位置后显示光标。
+- **进入页自动聚焦**：页面进入即聚焦会让 `focus-within` 把 placeholder 提成主文字
+  色，看起来像“黑色占位内容”。刷新和重新进入页面不得自动聚焦；空输入保持
+  Labels/Secondary，主动点击后才清空 placeholder。
+- **阴影被裁切**：`600px` 内容列直接作为 `overflow-x:hidden` viewport 只有约
+  `7px` 余量，搜索玻璃阴影会被左右切掉。最终使用 `648px` 外容器、左右 `24px`
+  optical gutter 和 `600px` 可见内容列。
+- **权限 fail-open**：`/user/current` 或 `/permit/list` 失败不能被当作权限允许。
+  权限读取失败应显示 Retry；显式 `Device_track=false` 才隐藏入口并拒绝搜索。
+- **连接动画不完整**：动态信号柱曾通过 `fill-opacity === "0.3"` 识别 muted 柱，
+  因而调用方传 `.55` 时 Offline / Unreported 柱没有动画，红色告警还可能被误选。
+  path 必须显式写 `data-connection-tone`，按 tone 选择 ink / muted / alert。
+- **验收环境**：判定 stub 固定样例和侧栏位置必须使用独立
+  `WATTDESK_DATA_SOURCE=stub` 服务；共享 test 服务中的数据量、连接态和布局会
+  导致错误结论。清除必须同时在普通 Playwright click、pointerdown-only 和当前
+  in-app browser 真实激活路径中验证。
+
+## 2026-12-03 Cell balance 加载结构与危险动作再次分叉
+
+- **现象**：Cell balance 的真实列表有标题下间距，但加载骨架贴着 Ongoing / Finished
+  标题；列表和详情的 End 又退回浅红描边，与用户指定的 Logout 实心红按钮不一致。
+- **根因**：加载分支直接拼接 heading 与 skeleton，绕过了真实列表使用的
+  `.cell-balance-group-content`；End 入口使用 `danger`，只有确认弹窗使用
+  `danger-solid`，同一危险动作被拆成两种视觉语义。
+- **最终规则**：加载骨架也必须包进 `.cell-balance-group-content`，标题与骨架保持
+  `4px`；列表 End、详情 End task 和危险确认统一选择共享 `danger-solid`。不得在
+  Cell balance 复制红色材质或只把中性按钮染红。
+- **网络边界**：本次用户明确说明先前的 unavailable 来自本地网络问题，只要求修
+  骨架样式。Cell balance 继续显示现有错误与 Retry，不因这次问题加入本地样例回退。
+- **验收**：延迟 503 时实际测量标题底边到骨架容器的间距为 `4px`；列表与详情 End
+  均断言 `wd-button--danger-solid`；原有错误 Retry、确认、写后刷新和响应式套件继续
+  通过。
+
+## 2026-12-03 Module balance 弹窗的共享 Tab、历史切换和侧向滚道
+
+- **现象**：Module balance 创建弹窗与 Cell balance 的分段控件尺寸、位置不一致；
+  任务详情再次点击当前 `Task history` 没有返回列表；点击任务时先清空列表，出现
+  一帧白色空白；历史滚道覆盖任务行。
+- **根因**：两个弹窗各自声明分段尺寸；共享分段控件对当前已选 tab 的重复点击直接
+  return，不触发页面 `onChange`；进入详情时先删除列表再等待接口；滚道仍使用
+  viewport 内的右侧偏移。
+- **最终规则**：两个弹窗统一使用
+  `.wd-segmented-control--dialog-tabs`：本体 `36px`、全宽等分、上下 margin
+  `10 / 14px`；弹窗外壳同为 `760 × 680px`。选中任一弹窗中的当前 tab 且处于详情时，
+  返回该 tab 的列表，不能停留在详情。
+- **历史列表**：直接复用任务中心分组与行样式，但弹窗内隐藏 Plant，将六列收为
+  Mode / BMS SN / Balance time / Created / Ended 五列；侧边栏任务中心保留 Plant。
+  列表底部不留空白，最后内容贴住操作栏分割线。
+- **详情与滚动**：摘要左右内收 `18px`，Balanced modules 卡与内容区等宽。滚道通过
+  共享 `railGutter:4` 放在 viewport 右侧外槽，不占内容宽度、不覆盖任务行；外层
+  容器不得 `overflow:hidden` 裁掉外置轨道。
+- **闪白修复**：点击任务后保留原列表，详情响应成功或失败返回后再一次性替换；
+  不得先渲染空 DOM 或独立空白 loading 面。刷新已有详情时也保留旧内容。
+- **创建动作**：按钮文案为 `Start balancing`，页签仍为 `Create plan`；无模块选择、
+  加载中、只读、提交中禁用。不能靠点击后显示校验文案代替禁用态；校验若出现必须
+  单行显示。
+- **验收**：断言两弹窗及 tabs 的 dialog 相对几何完全一致；五列且无 Plant；底部
+  gap `0`；摘要 `18px`、详情卡满宽；滚道位于 viewport 外 `4px`；延迟详情响应期间
+  列表仍可见；无选择按钮禁用，选择首个模块后启用。
+
+## 2026-12-03 权限异步返回不能整行重建 Battery 操作区
+
+- **现象**：Cell balance 的权限读取比首帧晚返回；若随后调用 `render()` 重建设备
+  列表，新生成的图标会错过首轮 `prepareIconMasks()`，测试读到 URL 而不再是内联
+  不透明 mask，同时也会打断 hover、焦点和正在进行的行交互。
+- **最终规则**：Battery 行先创建稳定的 Cell balance 动作节点，按
+  `Cell_balance_read` 只切换 `hidden` 和操作区可见性；权限完成不得重建整行。
+  `isBalanceBtnDisplay` 与读取权限缺一不可，提交再单独检查 `Cell_balance_set`。
+- **创建数据**：多簇电芯选择只提交有选中 Cell 的簇，空簇跳过；`nestedBalanceList`
+  必须保持 BMU 顺序的 0 / 1 矩阵，不能在 UI 合并所有簇后压平。
+- **验收**：异步权限返回后设备图标仍为不透明 mask，焦点不丢失；创建弹窗断言簇
+  数量、BMU 数量、每行 24 节 Cell、全选 / 重置、提交 payload 与成功后清空选择。
+
+## 2026-12-02 Plant context 不能信默认时区，也不能在桌面硬拆两行
+
+- **现象**：中国测试站显示 Ghana 时间，且 1402px 桌面把状态、通信、天气、地点拆成两行。
+- **根因**：前端先信 `info.timezone / runtime.timezone`；测试 API 返回 `Africa/Accra`。同时 `901–1450px` 媒体规则把 context 强制改成单列两行。
+- **最终规则**：`plant-timezone.js` 的 `resolvePlantTimeZone()` 先按已知地址 / 国家校正，未知地点才回退显式接口时区。`live-detail.js` 将解析值写回统一 bundle，所有消费者读取同一 IANA 时区。
+- **布局规则**：Plant context 桌面优先同一行；空间不足时只让地点文字收窄，`≤900px` 才顺序展开。状态、通信、天气、定位的名称、图标和语义色复用 Plants 列表定义，天气与定位使用实心图标。
+- **验收**：数据层断言 `China + Africa/Accra → Asia/Shanghai`、天气去掉 `(Day)`；Stub / live 浏览器都断言四项同一行、状态与通信和列表一致、天气与 `runtime.now` 非占位值，并在 1402×1261 实测无横向溢出。
+
+## 2026-12-02 Plant context 时钟与票据按钮不能依赖后续异步结果补入
+
+- **现象**：Plant context 的本地时间停留在进入页面的时刻；Service tickets Modal 的 `New ticket` 在权限返回后才出现，工具栏发生跳动。天气图标在 16px 下有多根短射线，视觉发碎。
+- **最终规则**：live context 的时钟读取校正后的站点 IANA 时区，按整分钟定时原位替换地点行时间；页面重新可见时立即校准。时钟更新不得重建 context 或玻璃 / 布局节点。天气图标使用更完整的实心云日轮廓，避免短射线堆叠。
+- **票据按钮规则**：`New ticket` 在工具栏首帧创建并占据最终位置；权限 pending 时禁用但保持正常 opacity，权限确认后原位启用，拒绝时才移除。验收应延迟 `/permit/list/{userId}`，断言 pending 与 resolved 状态的 `offsetWidth / offsetHeight` 不变。
+- **顶距回退**：Plant context 的 `5px` 顶部间距试改已被用户判定过近并撤回。最终继续使用页签 `16px / 14px` 与 detail viewport `8px` 的组合节奏，内容垂直居中；不要只依据单个截图再次压缩。
+
+### 2026-12-01 日终归档索引
+
+- 工作区标签身份、live 冷启动恢复与重复页面去重见本页对应条目。
+- Energy trend 的标签 DOM、长标签宽度动画、Battery / Heater 扁平指标、Battery
+  Cell / Balance、空态网格、Select 对齐、高密度采样和全屏退出均为独立根因，
+  不得只修最终截图而不修对应状态。
+- 设备统计必须固定高度；产品必须按实例而非类别组织；设备拖动必须避免逐帧
+  DOM 重排、全卡布局读取和 fixed 祖先坐标；松手阶段不得提前退出拖动态。
+- 设备行分割线不能依赖卡片兄弟选择器；必须常驻于卡片自身并使用共享透明度交接。
+  Sub-master 长 Model 必须自然换行；Tag Add / Edit 固定窄版 `640px`；Check code
+  默认显示四位明文。
+- 同组分隔线不能只比较 CSS height / alpha，必须在真实 DPR 下验证物理像素、
+  透明布局轨和共同不透明颜色。
+- Fault & warning 的入口是 route-backed Modal，不是独立整页或页内小卡；
+  底层 Overview、关闭恢复、尺寸、底部高光和站点时区必须一起验收。
+- 规则正文只保留当前有效方案；已被替代的旧宽度、旧掩码、旧动画等具体实现
+  不再长期并列陈列，必要的过程追溯统一放入 `CHANGELOG.md`。
+
+## 2026-12-02 Fault 一次挂载全部历史会把真实数据变成性能问题
+
+- **现象**：真实测试电站返回约 2000 条 Closed 告警；虽然月份默认折叠，旧实现仍为
+  每个事件创建按钮，首次打开弹窗挂载约 2000 个隐藏节点并显著增加内存与布局成本。
+- **最终规则**：Ongoing 与月份索引先返回；月份只在展开时请求并渲染。系统筛选变化
+  时同时刷新 Ongoing 与月份索引，并使用当前 `subSysId`；切换筛选后清空已加载月份，
+  避免把其他系统的旧记录混入。
+- **时区**：Closed 月份 key 的 fallback 也必须接收电站时区，不能继续调用浏览器
+  本地 `getFullYear/getMonth`。所有绑定电站的时间统一使用相同 IANA 时区。
+- **未来日期**：日期组件必须显式支持 `maxDate`，同时约束日格、月份翻页和手动输入；
+  不能只禁用 Next 按钮。Statistics 缓存键加入电站时区，时区保存后清理旧缓存。
+- **快速筛选竞态**：Fault 的系统级 load 和按需月份请求都必须带代际 token；
+  只有当前 token、当前 `subSysId` 和当前月份仍匹配时才能提交响应或清理状态。
+- **验收**：真实测试电站首次只存在当前展开月份的事件 DOM；展开下个月才增加一次
+  `complete/month/list` 请求；失败显示 Retry；在非欧洲浏览器时区下月份和详情时间
+  仍按电站时区显示。
+
+## 2026-12-02 全量回归中的测试稳定性
+
+- **运行环境**：stub 视觉与路由回归必须指向独立 `WATTDESK_DATA_SOURCE=stub`
+  服务；`dev:test` 的 test 数据源不能用来验证固定样例标题、详情和设备卡。
+- **过渡态**：读取精确计算颜色前必须等待 CSS transition 完成；若浏览器用
+  `oklab(...)` 序列化近乎透明的颜色，应比较 alpha 阈值而非字符串全等。
+- **异步首帧**：共享 Scroll Feedback 等控件可能在下一帧同步，断言可见性前先用
+  `waitFor({state:"visible"})`，不能以同一事件循环内的瞬时状态判定失败。
+- **主题截图**：比较往返截图时忽略单通道抗锯齿抖动，但必须单独统计
+  `>1` 通道差异；不能为了通过而放宽真实材质或颜色变化。
+- **慢加载**：完整套件中的嵌套 timeline 页面需要显式更长的 `waitForFunction`
+  超时；单套件通过不能覆盖冷启动/资源竞争场景。
+- **Overview 摘要不是完整列表**：Service tickets 摘要必须在 `slice` 前过滤
+  `status === "ongoing"`，Closed-only 电站不能显示 Closed 行；空态文案固定单行
+  `No ongoing service tickets`，完整 Modal 才保留所有状态和自身空态。
+
+## 2026-12-02 Operations 高度按内容分配，空态光学偏移只保留一个终值
+
+- **现象**：Fault 1–2 条时曾继续按剩余空间权重拉高，2 条空态与多条共用同一
+  比例；Service tickets 空态又在 `64 / 80px`、`4 / 6 / 10px` 负位移之间反复，
+  导致卡片底部留白和文案中心线持续变化。
+- **最终规则**：Fault 行固定 `30px`、上下 `0`、左右 `16px`、`row-gap:0`。Fault
+  0 条固定 `80px`，1–2 条按内容高度并保留末行下 `10px`，3 条以上才与 System log
+  分配剩余高度。Service tickets 展示全部 Ongoing，1–2 条按内容，3 条以上再分配；
+  空态与 Fault 同为 `80px`，标题顶部 `12px`、标题行 `20px`、到正文 `6px`。
+- **空态定位**：Service tickets 文案先在剩余正文区域通过布局居中，再固定使用
+  `transform:translateY(-6px)` 做光学上移。`64px` 卡、`transform:none` 以及
+  `4px` / `10px` 偏移都是已废弃中间态，不得重新引入。
+- **验证方法**：专项同时断言两类空态等高、标题相对顶部一致，并验证空态文案
+  相对正文几何中心固定上移 `6px`；仅目测截图不能代替中心线与实际边界值。
+
+## 2026-12-02 Operations Modal 不能在打开前重建 Overview
+
+- **现象**：Fault & warning、System log、Service tickets 原先通过完整路由渲染路径
+  打开，点击后会重新生成 Overview、图表、Statistics 和设备轨，出现数秒等待。
+- **最终规则**：已加载同一电站 Overview 时，三个入口只创建 route-backed Modal 并
+  更新 URL；底层 Overview 节点保持原身份，关闭时只移除弹层。弹窗数据校验在首帧
+  打开后异步执行，不能阻塞视觉反馈。只有刷新或首次深链接没有可复用 Overview 时
+  才允许完整渲染。
+- **验收方法**：打开前后比较 Overview 的探针属性或节点身份，并记录从点击到 Modal
+  节点出现的时间；不能只检查 URL 和最终弹窗内容。专项应覆盖 Fault、System log、
+  Service tickets 三个入口及关闭后的上下文恢复。
+
+## 2026-12-01 Fault & warning 入口尺寸和时区是同一组回归
+
+- **现象**：实现曾在页内小卡、独立整页与大尺寸 Modal 之间反复，关闭后上下文容易
+  丢失；底部填充又曾把列表和详情直接露到玻璃边缘，或为对齐关闭按钮制造整列空带。
+- **最终规则**：URL `/plants/:id/faults` 使用 route-backed Modal。底层 Overview
+  保持挂载；刷新恢复弹窗，关闭 / Esc / 遮罩返回原 `device / subsystem`。桌面使用
+  `1364 × 900px` 上限、左右 `22px` 内距，详情右缘和底部对齐关闭按钮。
+- **底部处理**：左侧列表与详情工作区填满弹窗底部；只有列表最后约 `14px` 通过
+  mask 渐隐进 Glass Surface 高光。右侧详情保留 `22px` 正常留白，不能恢复整列
+  底部空带。滚动轨道统一 `railGutter:4` 放入外侧槽位。
+- **时区处理**：绝对时间格式化、同日判断和 `formatYearMonth()` 必须共用电站
+  IANA 时区。live 先按已知地址 / 国家校正，未知地点才回退
+  `info.timezone / runtime.timezone`；stub 从国家映射；
+  不能只修列表文案而让详情或月份分组继续受浏览器时区影响。
+- **验收**：弹窗 role / aria-modal、底层面包屑与页签、刷新恢复、重复打开防重、
+  Escape 回 Overview、右侧 / 底部 `22px`、左侧底部 `0px`、mask 和 rail 外槽同时
+  通过；在非电站浏览器时区下验证日期、时钟和月份 key。
+
+## 2026-12-01 工作区标签只按标题或电站 ID 去重会误删不同页面
+
+- **现象**：重复打开同一页面会产生视觉相同的标签，刷新后还可能再补一个；但同一电站的 Overview、Devices、Site details 或不同子系统又是不同页面，不能合并。
+- **最终规则**：标签身份使用 `pathForRoute()` 的规范页面位置。Plants 列表忽略筛选参数并保持单例；同一电站的其他页面按完整子路径、`device / subsystem / serial` 等参数区分。完全相同的页面只保留第一个标签。
+- **导航**：`openRoute()` / `openRouteInNewTab()` 命中已有规范页面时直接激活；从 `Add` 新建的临时 Home 导航到已有页面时，激活目标后关闭该 Home。
+- **单 Home**：已有 Home 时 `Add` 只激活原 Home，不得继续创建同名标签；只有当前不存在 Home 时才创建临时 Home。
+- **参数与反馈**：带筛选参数的业务入口在激活已有 Plants 后仍要应用新参数；命中已有标签使用轻量 toast 说明已切换，不静默无响应。
+- **可辨识标题**：同名但不同页面追加 `Overview / Devices / Site details` 等后缀；页面上下文必须优先保留，不能只从尾部截断。
+- **未保存保护**：tab 切换、键盘切换和关闭都读取当前 route view 的 dirty 状态，用统一 `Discard / Stay`；Stay 必须保持标签、DOM、滚动和焦点不变。
+- **网格值不能靠 nowrap 硬塞**：Sub-master Model 曾强制单行，长名称在原列内产生溢出并覆盖 Hardware version。长文本应在所属列内自然换行并让网格行增高；验收需用真实长 Model 检查行数大于 1，且文字 Range 不越过下一列。
+- **恢复**：`sessionStorage` 恢复和再次持久化前都要去重；活动重复项的 `{route, params}` 与页面快照合并到保留项，`activeId` 重映射。当前 URL 命中已有页面身份但参数更完整时，更新该标签而不是新增。
+- **验收**：同一 Plants 列表只保留一个；相同详情页重复打开保持不变；同一电站 Overview 与 Devices 同时存在；刷新可消除旧会话里的重复页面且不丢当前活动页。
+
+## 2026-12-01 Cell / Cluster / Statistics 收尾
+
+- **Cell 类别漏项**：本地只实现了 Module voltage、Cell voltage、Module balance、
+  Cluster SOC，线上第 5 类是受控的 Balance status。最终顺序固定为
+  Module voltage / Cell voltage / Balance status / Cluster SOC / Module balance。
+  Balance status 是离散状态，不是连续折线：必须用一条条水平线段表示连续均衡
+  区间，状态轨左侧不显示标题。
+- **导出错误**：Cell chart 使用普通 `BATTERY` payload 会漏掉模块选择。最终必须使用
+  `BATTERY_MODULE + bmuSns`；普通 Battery 在选中簇时附 `bcuSn`。
+- **多簇过滤错误**：Cell 请求如果始终使用 `clusters[0]`，用户在菜单选择其他簇后
+  会被过滤成空模块。当前簇 ID 必须随请求进入数据层，并同时用于 Cell 与
+  Cell balance。多簇入口属于左侧 `System / Cell` 分段控件的 System 段：
+  System 右侧带小三角，点击打开簇菜单，不再额外放一个 Cluster Select。默认
+  System 必须清空 `bcuSn`，不能偷偷落到第一个簇；菜单使用共享
+  `.wd-menu-list` / 36px `.wd-menu-row`，固定先列 System 再列真实 Cluster。
+  选中簇后 System 段文案必须切为簇名；将 row 直接挂在带 `gap:10px` 的
+  `.wd-menu` 下会把共享菜单撑出大块空白。选中标记必须使用共享
+  `selection/check-circle.svg`，不能沿用普通菜单的 tickle 勾线。宽菜单左缘
+  还必须由共享 `_autoOutside` 外移一个 `30px` 圆角；显式 `offsetX:0` 在共享层
+  被视为覆盖值并关闭该行为，是菜单与触发按钮齐平的根因。线上菜单本身用
+  `clusters.length > 1` 控制可见性；本地不能用 `> 0`，否则单簇会出现无意义的
+  `System / Cluster #1` 二选一。
+- **Realtime 快照**：Cell 模式只有折线不足以复刻线上最新状态。Realtime 必须显示
+  模块电压、模块均衡状态和全部电芯值，轮询时只更新内部 body，不能重建玻璃宿主。
+- **Cell 均衡信息不能重复列两份**：Cell 电压浮窗以模块卡承载 24 节读数，正在
+  均衡的 Cell 只在原行加柔和红色底。另建 balancing cells 列表会让同一数据重复、
+  打乱阅读顺序，并容易因列数自适应产生空白。Balance 状态轨使用独立
+  `Balance Function` 列表，不显示 `CELL / FROM / TO` 表头；Cell 名与合并时间
+  范围两列展示。重建状态轨时必须把既有浮窗宿主重新挂回，
+  `replaceChildren(svg)` 不能意外将 tooltip 从 DOM 删除。
+- **浮窗紧凑化不能靠盲目缩宽**：只要模块大卡仍保留 border 或 inset 边缘光影，
+  圆角收口就会形成用户可见的外框。大卡必须完全取消边缘装饰，只保留背景；
+  Cell 两列均分、中缝约 `10px`、纵向零 gap，每个小矩形恢复底边；均衡态背景
+  四角都圆。把单行固定成 `150px` 会留下过大中缝，不能再用。Balance 浮窗最终
+  使用内容宽并贴近状态矩形顶部约 `8px`、body 最大高 `285px`，状态轨层级高于控制行。
+- **Battery 极值不能只读数值**：线上 `maxVoltage / minVoltage /
+  maxTemperature / minTemperature` 会与 `*DeviceNo` 配对。adapter 若只做
+  `Number(value)`，不仅会丢掉 `C1-M1-C19` 一类设备号，对象值还会被判成 null。
+  稳定 DTO 必须在数值序列旁保留 `deviceNumbers`，主图和拆分图读数显示
+  数值 + 单位 + `(deviceNo)`，设备号数组本身不得成为折线。
+- **Battery / Heater 名称不能直接信接口短名**：线上先与硬编码图例合并，最终
+  使用 `SOC(%) / CCL(A) / Max. Cell(V)(ID) / Power(W) / Heating Power(W)` 等
+  完整名称。接口 `legendName` 只用于未知字段兜底。
+- **浮窗内部按钮不能触发图表拖动**：固定读数关闭按钮位于 plot 内，若 plot
+  的 `pointerdown` 不忽略 `.plant-overview-trend-readout`，pointer capture 会把
+  关闭动作改写成一次新的图表点击，表现为按钮无效。关闭按钮本身使用 `20px`
+  圆形 Glass Surface 和 `10px` X，并在隐藏或重绘时释放独立材质。
+- **浮窗首帧不能先使用旧锚点**：如果 CSS 保留 `bottom` 默认值，JS 完成测量前
+  会先在旧位置绘制一帧，再跳到最终位置。必须按“取消 hidden → visibility:hidden
+  → 测量并写入 left/top → visibility:visible”的顺序显示。
+- **时间范围不能重复列头与双日期**：Balance Function 不需要
+  `CELL / FROM / TO` 表头；开始时间保留完整日期，同日结束只显示时间，跨日才
+  重复结束日期，与 Fault & warning 的事件时间规则保持一致。
+- **删除标签不能只取消高亮**：当前标签被删除后，图表指标必须恢复为应用标签前
+  的集合并重新查询；否则按钮已经取消选中，线图却仍停留在被删除标签的方案。
+- **Grid 净值陷阱**：月 / 年把 Grid 画成一条 `purchase - injection` 净值会丢失同日
+  双向流。最终 Separate 和 Combined 都使用 Purchase / Injection 双方向柱；
+  Combined 图例和读数共 5 项。
+- **静默旧数据**：Statistics 周期请求失败时只保留旧图而不提示，会被误读为当前周期。
+  最终保留旧图，同时在操作区显示 `Update failed · Retry`。
+- **共享构造**：`components/chart-primitives.js` 统一 SVG 节点与静态 readout；
+  页面不再重复实现基础 DOM 构造。权限控制按本轮用户决定暂缓。
+
+## 2026-12-01 每条折线独立归一化会把不同数据画成同一条线
+
+- **现象**：选中多个指标后曲线大量重合，数值和形态都难以区分，尤其电压、电芯和同单位功率。
+- **根因**：`scaleForValues()` 被逐条调用，每条线都独立拉满 0–100% 高度；数值不同但形态相近的数据被映射到几乎相同的 y 坐标。
+- **最终规则**：先按单位共享 min/span，再检测曲线接近程度；重合组按顺序分配对称 center，amplitude 随组内数量压缩。1–2、3–6、7–12、13+ 条分别使用自适应 lane span，24 条 Cell voltage 也要有不同 center，但不能压成不可见直线。
+- **绘制**：所有数据点映射为 `center + (normalized - .5) * amplitude`；SVG 使用平滑 cubic，并在 null 处断线。Inverter、Battery、Heater、Cell 共用 `layoutTrendSeries()`，split chart 与 readout 复用同一映射，但原始数值不变。
+- **验收**：`verify-energy-trend-line-layout.cjs` 覆盖四类设备、同组 scale 一致、重合组不同 center、24 节 Cell lane、平滑路径和控制台无异常。
+
+## 2026-12-01 原始点数直接进入 SVG 会让加载和 hover 明显变重
+
+- **根因**：旧路径生成逐点写 cubic segment；scale 使用 `filter/map/Math.min(...values)`，
+  重合检测对每组做 `series² × N` 全量扫描；Realtime 轮询又每次重建 SVG 并重播
+  所有折线动画。点数增长时 DOM 不变，但 path 字符串、布局和主线程计算持续放大。
+- **最终规则**：显示层使用共享 `createSampledSmoothPath()`，目标点数取有效像素
+  预算 `96–1200`；bucket 保留首尾、min/max 和 null 断线。原始数组保留给交互与
+  导出，scale extent 用单次扫描，重合检测用固定上限抽样。轴标签按实际宽度和
+  文本类型决定数量，ResizeObserver 变化只重排轴。
+- **刷新规则**：指针移动的浮窗和轴重排用 rAF 合并；Realtime 轮询关闭折线入场
+  动画，辅助数据只渲染一次并最多阻塞 `320ms`。条件 / 图例继续走缓存，已知
+  `subSysId` 时图例与条件并行预取。
+- **高密度入场与无效请求**：超过 24 条线时不能逐条启动 clip-path 动画；改为
+  对整个 line group 做一次揭示。Metrics 菜单只有指标实际变化时才请求，单纯
+  打开 / 关闭不能刷新 API；关闭时保留已安排的延迟查询，但新的周期、系统或重试
+  请求必须取消旧定时器。故障刷新后还要移除旧 SVG、读数、Fault / 换机层、
+  Cell 快照和拆分卡，否则错误面板下会残留上一次数据。
+- **验收**：5 万点单序列绘制点必须降到 240 以内，局部尖峰仍存在、null 保持两段
+  path；真实 API 页面暴露 `renderSampling` 与原始 / 绘制点数，且单条 path 不超过
+  `1200` 点。
+
+## 2026-12-01 设备统计不能由内容撑高并挤压趋势图
+
+- **现象**：1400px 级宽度下逆变器 Statistics 被切成 2×2 并增高到 `370px`，Energy trend 只剩
+  窄条；Battery / Heater 又沿旧摘要显示不同高度，三台设备的统计板块无法横向比较。
+- **根因**：中等宽度断点同时承担“列数切换”和“内容高度”两个职责，统计行高直接写在不同模块
+  分支上；设备摘要没有线上完整的统计 DTO，只放了少量即时读数。
+- **最终规则**：Inverter 保持 `>1320px / 224px`、`901–1320px / 300px`；Battery / Heater
+  内容更少，统一为 `>1320px / 160px`、`901–1320px / 220px`，`≤900px` 才进入顺序流。逆变器不得在 1400px
+  重新切成 2×2 / 370px。Battery / Heater 由 `device-statistics.js` 装配，固定高度内显示
+  loading、error、Retry 或完整线上字段，不能由动画或文本长度改变外层几何。
+- **视觉修正**：设备统计不能另造灰色卡片体系。Battery 使用严格 `1 / 1` 双列，右侧环保
+  三项横排并配实心图标；Heater 的 Today / Total 各自拥有一组圆环和数据，左右独立成组。
+- **非等比 SVG 端点**：Battery 趋势为填满容器的非等比 SVG，`circle` 会被横向拉伸成椭圆，
+  且只填色时没有可见描边。末点改为 HTML 绝对定位的 `7px` 正圆，并用 `1px` 主面板背景色
+  描边；不要通过换回留白的 `meet` 比例牺牲趋势绘制宽度。
+- **Battery 字号与分栏**：左侧累计值不能比右侧环保值更抢眼。最终两侧主值同为
+  `18px / 590`，所有标签同为 `12px / 400`；外部分栏 `36px`、累计值到趋势 `16px`、
+  环保列表左内距 `28px`。图标使用用户提供的面状 SVG 几何，经主题遮罩确保双主题可见，
+  不能用黑色 `<img>` 或手绘近似路径。
+- **Heater 空间节奏**：圆环与内容之间需要清晰分组，但文字内部应紧凑。最终圆环到内容
+  `36px`，标题 / 值 / 标签内部行距 `2px`。三项指标不能继续使用三个等宽 `1fr` 轨道，
+  否则内容右侧的隐形空白会被读成超大列间距；改为内容宽度轨道并均匀分布，使实际可见
+  间距变小且相等。周期标题顶部以圆环顶部为绝对定位基准，不能继续用 `translate` 估算
+  不同高度下的位置。不应通过放大整块 padding 实现，否则会重新占用趋势区高度。
+  Inverter Statistics 不参与这些调整。
+  Firmware、Model、Running status、Heating power、Systems 等低价值字段不再进入统计区。
+- **接口陷阱**：Battery 总充放电按 kWh，`totalChargeTrend` 是 30 点数组；Heater 四个能量字段
+  按 Wh 返回，必须除以 `1000` 再显示 kWh。百分比只计算一次，零总量显示 `0%`，不能补成 100%。
+- **验收**：`verify-plant-detail-overview` 同时检查 Battery / Heater / Inverter 的统计高度、
+  内部无 `scrollHeight > clientHeight`、Battery 30 天趋势和环保字段、Heater 两个环与全部字段；
+  1400×1261 下 Battery / Heater 固定 `160px` 时趋势区约 `409px`。
+
+## 2026-12-01 冷启动异步标题导致 live 标签丢失
+
+- **现象**：打开多个 live 电站标签后刷新，只剩列表标签和当前标签；原详情标签被重新创建，
+  ID 从 `route-1` 跳到新的 `route-N`。
+- **根因**：`restoredTabState()` 在应用冷启动时同步调用 `resolvePlantName()`；详情和标题尚未
+  加载时返回空字符串，被当作无效资源剔除。当前 URL 随后生成一个新标签。
+- **最终规则**：已有快照标题时先恢复标签和稳定 ID，异步标题只更新展示文本。只有路由未知、
+  标题从未落盘，或标题已是明确的 not-found 时才剔除。Plants 标题还应优先查询详情缓存。
+- **验收**：`verify-workspace-live-persistence.cjs` 使用测试 API 打开两个电站详情标签，刷新后
+  断言标签集合、顺序、标题、活动 ID 与 `route-*` 身份完全不变。
+
+## 2026-12-01 宽浮窗只做边缘对齐仍会产生错误附着感
+
+- **现象**：日期选择器和 Recent activity 的宽度远大于触发按钮，但面板只把右缘或
+  左缘与 36px 按钮齐平，视觉上仍像从按钮内部伸出，没有延续浮窗胶囊外轮廓。
+- **最终规则**：实际宽度大于 trigger 且未定义为特殊定位的浮窗，必须在对齐后向
+  对应外侧移动一个当前圆角半径。右对齐使用
+  `align:"end",alignRight:menuEndAlign(trigger,radius)`；左对齐使用
+  `align:"start",offsetX:-radius`。日期选择器与历史浮窗当前 radius 均为 `30px`。
+  仅在视口边缘使用共享 `12px` 安全边距夹取，页面不得写另一套水平位置。
+- **验收**：面板宽度大于 trigger 时，右对齐面板的右缘等于
+  `min(innerWidth-12,trigger.right+radius)`；左对齐面板的右缘按相同规则向左计算。
+
+## 2026-12-01 设备拖动不能每帧重排 DOM
+
+- **现象**：拖动设备卡片时卡顿，指针移动与卡片位置不同步。
+- **根因**：每次 pointermove 都移动完整卡片的 DOM，卡片含产品图、字段网格和
+  展开表格，频繁布局会使整个列表重新计算。
+- **最终规则**：拖动开始后让源卡片留在列表内改为 `position:absolute`，用
+  `translate3d(0,deltaY,0)` 跟随指针，并在原位放同高占位符。指针每帧只更新
+  transform；只有跨过目标卡片中线时才移动轻量占位符。松手后让源卡片替换占位符，
+  再走一次排序提交；取消时恢复原顺序。
+- **坐标陷阱**：`position:fixed` 在存在 transform 的祖先中会相对该祖先建立包含块，
+  把视口坐标再叠加一次，最终会在提交时向右下跳动。禁止用 fixed 修补，必须使用
+  列表内 absolute + 列表相对坐标。源卡和占位符还要使用不透明面板背景，不能以
+  半透明填充重叠。
+- **平滑接续**：邻居卡片换位不能直接跳变。每次移动占位符前记录各卡当前屏幕
+  top，取消旧 FLIP 动画后移动占位符，再以“旧视觉位置 → 新布局位置”的
+  `280ms` content-grow FLIP 动画恢复，透明度从 `.72 / .94` 平滑到 `1`。源卡
+  松手后从当前固定位置动画吸附到占位符，动画完成后再提交排序。
+- **松手不能提前回流**：`is-reordering` 必须保持到源卡落位动画结束。若在动画
+  开始前移除，源卡会恢复文档流且占位符仍在目标位置，列表瞬时长出第二份卡片高度，
+  表现为源卡跑向底部、关联卡片一起位移。只有动画完成后才能用源卡替换占位符并
+  移除绝对定位状态。
+- **分割线不能依赖兄弟选择器**：`.card + .card::before` 会在拖拽占位符插入后
+  改变匹配对象，造成多条线同时闪断。每个卡片必须常驻自己的边界 pseudo；首行
+  和占位符邻接仅切换 opacity，并通过共享 `wd-edge-opacity` 的 `220ms` 节奏交接。
+  浮动源卡的边界线保持隐藏，不能让分割线跟着拖拽卡片漂移。
+- **非整数 DPR 下不要用背景层冒充边框线**：`height:1px` 的高亮层始终占 1 个
+  CSS 像素，在 `DPR 1.5` 下是 1.5 个物理像素，落到不同子像素位置会被抗锯齿
+  摊成不同行数；Chrome 会把 border 宽度吸附成整数个物理像素。设备间渐隐
+  分割线应使用 `2px border-top + mask-image`，既保证各行一致，也避免只取
+  1 个物理像素后显得过细；不要通过改背景高度或透明度掩盖栅格差异。
+- **逐帧查询 DOM 会拖慢长设备列表**：拖动时每帧重新 `querySelectorAll()` 并读取
+  所有卡片 rect，会反复触发样式 / 布局同步。拖动开始必须缓存卡片集合和中线，
+  普通帧只写一个 transform；仅跨过中线时测量旧 / 新 top 并启动 FLIP。首帧也不能
+  同步执行一次后再排入 rAF，否则同一指针事件会重复计算。
+- **验收**：拖动中只允许一个 `.is-floating` 源卡和一个占位符，源卡
+  `position:absolute`、有 transform、`will-change:transform`，占位符高度与卡片一致；
+  邻居动画时长为 `280ms` 且含 transform + opacity；不得通过逐帧
+  `insertBefore()` 移动完整卡片。松手动画首尾 left 必须一致，只允许 top 变化；
+  拖动手柄中心与产品图中心误差不超过 `2px`。
+
+## 2026-12-01 自定义设备顺序不能被类型分组覆盖
+
+- **现象**：后端已经返回电站级设备顺序，但 Overview 的 `liveProductsFor()` 仍按
+  `DEVICE_ORDER.flatMap()` 重新聚合；Devices 即使完成拖动，详情也会回到
+  Inverter / Battery / Heater 的固定顺序。
+- **线上依据**：`Device.vue` 使用 `.handle` 拖动 `deviceSubList`，结束后立即向
+  `PUT /plant/subSys/sort` 提交完整 `{subSysId, sorted}`。
+- **最终规则**：设备顺序只以后端 `/plant/subSys/list/flat` 为准。Devices 与
+  Overview 都保留该数组顺序，只过滤未知设备类型，不得二次按类型排序。live 排序成功后
+  保留当前已挂载的 DOM 顺序并更新详情缓存，禁止整页重绘或立即用可能滞后的
+  列表响应短暂回滚；失败才恢复旧 DOM 顺序，不能留下乐观假状态。
+- **交互**：手柄位于产品图左侧，默认透明，卡片 hover / focus-within 时显示；
+  指针、触屏与键盘 `Alt + ↑ / ↓` 都调用同一提交函数。拖动期间不能触发设备操作，
+  也不能为源卡新增描边或阴影。
+- **验收**：stub 拖动后 Devices 与 Overview 顺序一致；live 回归拦截 sort 请求，
+  验证 method、完整 id 集和连续 index，且不写共享测试电站。
+
+## 2026-12-01 Energy trend 标签切换不能重建整排 DOM
+
+- **现象**：点击标签后，标签按钮和旁边的新增按钮同时抖动，玻璃底也有闪烁。
+- **根因**：`selectTag()` 调用会重建全部标签节点并卸载/重挂玻璃材质；趋势数据
+  reload 时 `syncSystemOptions()` 又无条件调用 `loadTags()`，即使标签已加载也会
+  再渲染一次。
+- **最终规则**：切换选中只调用原位 `updateTagSelection()`，保留同一批标签、
+  玻璃材质与 Add 按钮；reload 在标签已加载且 scope 未变化时使用
+  `preserveDom:true`，不得重建。只有发生真实宽度变化才启动共享 280ms 宽度动画；
+  快速连点要取消同节点上一段宽度动画后从当前可见宽度续接。标签宿主使用
+  `wd-glass--no-scale`，禁止共享玻璃 hover/press 缩放叠加到宽度动画。
+
+## 2026-12-01 Battery / Heater 不能复用 Inverter 的分组图例
+
+- **现象**：Battery 与 Heater 的 Metrics 被套用 Inverter 的 Status / Battery 分组卡，出现无意义组头、宽浮窗和多列密度；折线读数也重复组名。
+- **根因**：`metricForLegendOption()` 和 `metricPanel()` 只按设备元数据本地推断布局，没有区分这类只有单一线性指标集合的设备；接口顺序又被 `groupMetrics()` 重排。
+- **最终规则**：`bms` / `heater` 使用独立扁平分支。Metrics 保持接口图例顺序，单个窄列直接排列，不渲染组头、图标或分图入口；读数同样单列无分组。已知指标优先显示线上前端名称，未知指标回退 API `legendName`。Inverter 继续保留四列组卡。
+- **默认值陷阱**：首屏 `legendOptions` / `defaultFieldIds` 可能在主序列请求之后才赋给页面，如果不先按选中字段过滤 `currentSeries`，菜单会显示默认 6 项而图表画出接口返回的全部 11 条。验收必须同时检查默认勾选集合和第一帧折线字段。
+- **验收**：Battery / Heater Metrics 菜单宽度不超过 `340px`，折线读数为
+  `max-content`、约 `220–280px`；无 `.plant-trend-group` /
+  `.plant-trend-group-head`，标签顺序逐项等于接口顺序；Battery 读数无组头且为
+  单列；默认图表序列集合等于默认勾选项。
+- **Battery 信息密度**：全部单列会让 15 个左右的电池指标过长，但全部双列又会让 SOC、Power、Fault 等重要项失去层级。最终只在接口顺序下将相邻同类项配对：CCL/DCL、Max/Min Cell、Current/Voltage、Max/Min Temp、Total Charged/Discharged；其他项整行。配对必须等宽且文字完整，不能跨过独立指标重排。
+
+## 2026-12-01 长标签宽度动画中途折行
+
+- **现象**：长标签切换选中状态时，文字偶尔折成两行并顶到设置图标，动画结束后才恢复。
+- **根因**：胶囊宽度由 WAAPI 从当前宽度插值到目标宽度，内部文字按钮仍可收缩且没有 `nowrap`；取消选中时宽度回缩，文字在中间帧获得第二行布局。共享 `.wd-glass` 又用 `overflow:visible!important` 控制玻璃宿主，不能在宿主上直接裁切。
+- **最终规则**：胶囊文字始终保持 `white-space:nowrap`。文字按钮使用 `flex:1 1 auto`、`min-width:0`、自身 `overflow:hidden` 和 `text-overflow:clip`，在宽度回缩期间裁切，不折行也不压住编辑图标。不要依靠 `.wd-glass` 宿主的 `overflow`。
+- **验收**：给标签使用 `Total char/disc` 一类长名称，选中后立即再次取消，并把宽度动画暂停在 50% 中间帧；计算样式必须为文字按钮 `nowrap` + `overflow:hidden`，文字实际范围高度不超过单行行高，动画结束后可再次正常选中。
+
+## 2026-12-01 Battery 电芯图不是普通 Battery 指标
+
+- **现象**：Battery Overview 没有线上已有的逐节电芯图，系统选择里也看不到 `(Cell)` 条件。
+- **根因**：条件加载只保留 Battery `dataType=0`，把同一 `subSysId` 下的 Cell `dataType=2` 过滤掉；普通 Battery 图例里的 Max/Min Cell 只是汇总指标，不能替代 24 节电芯时序。
+- **接口与数据**：Cell chart 使用 `POST /tsd/bat/cell`，body 为 `{startTime,endTime,bmuSns}`。每个条件带 `clusters[].batterys[]`，响应每模块含 24 个 `_cellN` 以及 `_voltage / _moduleBalance / _soc`；观测值是 `[timestamp,value,metadata]`，必须映射为共享时间和四类稳定序列。
+- **交互边界**：同一 Battery 的普通条件与 Cell 条件 `subSysId` 相同，因此系统选择必须使用唯一 `chartsId`，不能继续用 `subSysId` 作为值，否则选择 Cell 后仍会回落到普通 Battery。Cell 模式隐藏 Tags，默认首个模块、Cell voltage 和 Cluster SOC，模块最多 3 个。
+- **验收**：stub 必须覆盖 2 个模块 × 24 节电芯、类别开关、双模块、Cell 读数；真实测试 API 必须验证 `/tsd/bat/cell` 请求、`bmuSns`、`(Cell)` 系统名、至少 24 条曲线和 Tags 隐藏。
+
+## 2026-12-01 空态落入隐藏标签的 auto 网格行
+
+- **现象**：Cell 模式无数据时，占位标题停在图表上半部，下面还有大块空白；看起来没有垂直居中。
+- **根因**：趋势网格第 2 行是 Tags，第 3 行才是 `minmax(0,1fr)` 图表。Cell 模式隐藏 Tags 后，图表没有显式 `grid-row`，被自动排入第 2 行 `auto`，只获得约 `120px` 高，主绘图行反而空着。
+- **最终规则**：`.plant-overview-chart` 固定 `grid-row:3`，Cell / 普通模式的图表布局一致。空态使用 `.plant-overview` 上的 `--plant-overview-state-padding:24px` 与 `--plant-overview-state-offset-y:20px` 在完整图表中居中；拆分图使用同一 padding、偏移 0。Operations 小卡保持自己的标题与空态距离。
+- **验收**：隐藏 Tags 后 trend grid 应为 `40px 0px 1fr 0px`；空态中心与完整 chart 中心误差不超过 `5px`；Reset 后恢复 24 节 Cell + SOC 共 25 条曲线。
+
+## 2026-12-01 Select 使用默认右对齐导致浮窗漂移
+
+- **现象**：Energy trend 多系统下拉的浮层明显位于 trigger 右侧，且 trigger 仍使用浏览器默认大字。
+- **根因**：`createSelectControl()` 的历史默认 `align:"end"` 面向旧右侧表单；本场景没有显式指定左对齐，于是 200px 菜单按 trigger 右缘反推，宽下拉向左/右产生错误视觉。compact variant 仅定义尺寸，没有声明共享字体。
+- **最终规则**：普通菜单 / Select 应在调用点显式选择 `align:"start"`；右边缘动作菜单才用 `end`。外侧圆角偏移只允许 `offsetX:-radius` 或 `menuEndAlign(anchor,radius)`。短选项 Select 可同宽，长名称使用内容宽度。compact Select 固定共享 `13/510/18` 字体。
+- **验收**：真实 API 浮层左缘与 trigger 误差不超过 `2px`，trigger computed font 为 `13px / 510` 且字体族为 SF Pro。
+
+## 2026-12-01 同类设备被错误聚合为产品类目
+
+- **现象**：电站有 5 台 Battery，但 Overview 左侧只显示一个 `iStorage-G3`；下方系统菜单把 5 台 Battery 和 5 个 Cell 条件混在一起，无法识别当前产品。
+- **根因**：设备轨使用 `devicesFor(plant)` 的类型数组，仅保留 `bms` 类目；Energy trend 又按 `deviceType=0` 拉取全电站所有 Battery 条件，没有继续用 `subSysId` 收窄。
+- **最终规则**：live Overview 使用 `liveBundle.devices` 的实际产品数组，每个产品一个按钮，并保存唯一 `subsystem`。energy conditions 先按产品类型筛选，再按当前 `subsysId` 过滤，所以每个 Battery 只有自己的 System/Cell。`device` 表示类型，`subsystem` 表示实例。
+- **验收**：真实测试电站 rail 必须出现 1 台 Inverter + 5 台 Battery；选择第二台 Battery 后 URL 写入对应 `subsystem`，只出现 System/Cell；刷新仍选中同一产品，缓存刷新不重建整页。
+
+## 2026-11-30 趋势错误态只有父级状态、没有可见 DOM
+
+- **现象**：复合设备电站的 Energy trend 长时间没有折线，随后 `data-trend-state` 已变为 `error`，但画布完全空白；Fault / 换机请求较慢时，主时序也要一直等待。
+- **根因**：错误/空态面板创建后被保存在变量中却从未 append 到 plot；`renderChart()` 又会清空 plot。另一个问题是首次加载无条件 `await` Fault / 换机请求，慢接口会把已返回的主折线继续锁在 skeleton 后。
+- **最终规则**：错误面板必须从创建时就挂在 plot 内，并在每次 `replaceChildren` 后重新保留；主时序失败显示错误和 Retry，不允许只有 `data-trend-state`。初次加载超过 `700ms` 显示可读加载文案。Fault / 换机最多阻塞 `1200ms`，超时后主图先提交，晚到数据只更新绝对叠加层。
+- **验收**：mock 一个永不返回的 Fault 请求，主图必须在有界时间内 ready；mock 主时序失败，错误标题、文案和 Retry 必须实际 connected 且可见。真实复合设备电站从约 12 秒缩短到约 3 秒内出图。
+
+## 2026-11-30 Metrics 图例不能靠本地推断
+
+- **现象**：Metrics 初版虽然分了卡片，但颜色由本地哈希取分组色板，行首重复色点，卡片按平均三列铺开；线上截图里的卡片顺序、相数据并排、电池成对行和多电池标题都没有恢复。接口 mock 或单电池工况下看不出，真实复合机型会暴露。
+- **根因**：只实现了“分组”视觉，没有把线上 `defaultInverterLegends.ts` 的字段元数据、分组顺序、子组边界与机型可见性作为数据契约；`defaultShow` 被当成整张卡是否展示的条件，而不是单行默认选中。
+- **最终规则**：字段 alias、name、unit、color 和子组关系以 `trend-field-meta.js` 的线上复制表为准。Metrics 桌面最多四列、卡片等高；直接指标整行，相数据和 Battery 成对行保持原始子组。单电池标题固定 `Battery`，`tsdType=7/12` 才拆双电池。Genset、Battery、PV list 与六 CT Grid-Tied Inverter 均由条件过滤。
+- **滚动与按钮**：Metrics 只能有共享滚动轨道；viewport 必须隐藏原生滚动条。`Clear / Select all` 复用共享中性玻璃，不得保留页面私有实底按钮。新增标签按钮必须和标签同为 `28px` 高。
+- **选中态一致性**：指标菜单和 Tag 选择器最初沿用页面私有 `#606060` 深灰实底白字，与数据页页签的选中态不一致。最终直接复用 `.wd-scope-button.is-selected` 的 `Fills/Primary`、主文字色和 `1px Labels/Quaternary` 内描边；验收通过计算样式逐项比较选中指标行与当前页签，避免只靠近似颜色判断。
+- **验收**：浏览器专项同时断言四列、卡片等高、无行首色点/单位、选中行与页面页签相同的 `--wd-fill-primary / --wd-label-primary / 1px --wd-label-quaternary`、单个滚动轨道、两个玻璃动作按钮、线上组图标与条件过滤；真实预览标签至少检查单电池和多卡片顺序。
+- **Portal token 与字段分组**：菜单挂在页面 scope 外，组图标和标签不能引用 `.plant-overview` 私有 token，否则 mask 会保留但背景是透明；必须使用全局 `Labels/Secondary`。接口 `groupName` 优先，否则 `Inverter Frequency` 会被本地字段规则错误塞进 Inverter AC。没有发电机的设备以子系统 `dgLight=0` 隐藏 Genset；单电池 `bat2PowerTotal` 命名为 Battery Total Power 并置顶。最终组标签 `11/590`、选项 `13/510`，所有标签不得有省略号。
+- **宽浮窗定位与内部对齐**：Metrics 浮窗按 `align:"end"` 放入宽菜单时会被视口夹到最左侧，看起来与页面脱离。最终改为共享 `align:"start"` + `offsetX:-30`、宽度上限 `1150px`，从 Metrics 触发点向右展开后左移一个圆角距离。内部卡片不需要描边，底色 `5.5%`；底部动作行需要单独补 `8px` 左内距，才能与 body 的 `8px` 卡片内距共用同一条内容线。
+
+## 2026-11-30 趋势交互的点击、范围与读数浮窗
+
+- **整颗胶囊命中**：标签只有内部文字按钮有 click，用户点在 padding / 底色时第一次无响应。最终把 click 挂到 list item，并排除编辑按钮；浏览器专项从胶囊边缘 x=3 点击验证一次切换。
+- **范围增长节奏**：plant zoom track 原来没有共享 transition，高度和圆角瞬变。`motion.css` 把 SOC 与 trend track/fill 合并到 `360ms` `ease-content-settle`，不再只在页面 CSS 写局部时长。
+- **读数不能上下追鼠标**：指针 Y 不参与读数定位。读数按 Metrics 卡片分组，组序和组内字段顺序与 Metrics 一致；列数按数据量自适应为 1–4 列，同一组过长时可以跨列续排并重复组头，不能把整组视为不可拆而留下参差空白，也不能用 `+N more selected` 截断。主折线保留字段语义色；深色模式显示色使用 `oklch(from 原色 max(l, 0.64) c h)` 和 `.82` 不透明度，对每个语义色单独保证最低亮度并保留原色相、饱和度，不能统一混白、整体提亮或降低为灰色；浅色模式继续使用原色和 `.72` 不透明度。交点色点保持完整颜色。浮窗优先放在图表上方，横向限制在绘图区内，避免被左侧内容区裁切并保证十字线可见；高度上限为视口可用高度。`replaceChildren` 仍只能作用于 readout body，不能删掉宿主里的 Glass Surface。
+- **时间、名称与线**：读数时间统一 `YYYY/MM/DD HH:mm:ss`，指标名取线上完整 `name`，使用共享 `--plant-overview-ink-secondary` 灰阶 `12/510` 并保持单行完整显示，禁止纯黑/纯白、换行和 ellipsis。十字线为 1px 主文字色实线；SVG 元素没有可靠的 `.hidden` IDL 反射，显示用 `removeAttribute("hidden")`、隐藏用 `setAttribute("hidden","")`。非等比 `preserveAspectRatio="none"` 下的交点不能直接画 `circle`，必须按视口比例补偿 `ellipse rx / ry`，让屏幕包围盒保持正圆。色点 8px、无阴影、1px 细描边。
+- **事件浮窗与折线读数必须互斥**：Fault / 换机浮窗的 `Started / Ended / Device` 等左侧标签曾使用 Tertiary 而过淡，后续也不能只改成次级灰；最终左右文字统一主文字色。浮窗通过 `placement:"above"` 放在线图上方。打开时必须清除折线读数、十字线和 pinned 状态，并在事件条 pointermove 分支直接 return，避免读数被父级 pointermove 重新打开。
+- **日期范围和轴端点不能按采样点或毫秒平移推断**：完整日曾可能显示成跨日，月 / 年范围也会因用固定时长平移产生边界错误；时间轴使用最近采样点时会显示 23:58 而不是 23:59:59。周期标签应按完整日 / 月 / 年结构格式化，Previous / Next 使用日历单位移动；轴首尾直接绑定查询区间 startTime / endTime，并显示精确秒。设备换机图标使用绘图区垂直中心，竖线继续贯穿绘图区。
+- **并发报错不能共用一条轨道，也不能撑高图表**：多个 Fault 区间完全重叠时如果都固定在同一 top，会把事件压成一条，无法看出数量。按开始时间排序后为每个事件寻找第一个已释放泳道，未释放则新建泳道；Fault 容器固定 `28px`，泳道增加时只缩小每个事件条并均分行距，每行生成轻量虚线引导，仍使用绝对叠加层，不影响图表和 Statistics 布局。
+- **Tag 弹窗不能维护第二套选择器**：旧 Add / Edit 使用独立双栏、描边卡片、圆点色条和页面私有输入高度，并与 Metrics 菜单产生两套视觉与滚动。最终弹窗直接复用无描边卡片、组图标、条件过滤、字号和选中态；正文左右 `22px`，滚动轨道通过共享 `railGutter:4` 进入正文右槽，选择区启用共享上下回弹。选择区按实际卡片 offsetTop / offsetHeight 计算最多两整行高度，防止固定 max-height 露出半卡；第三行起滚动。弹窗卡片使用 `align-items:start` 按自身内容高度贴合，不能因 Metrics 菜单的等高规则在同排短卡底部留下整块空白灰面。标题栏使用标准 `40px` 图标底托，但 Tag 专用 glyph 固定 `18px`，Edit 为编辑铅笔、Add 为加号；名称字段复用 Adaptive 并通过 `autoFocus:false` 阻止打开即聚焦。Edit 的危险动作放标题栏右侧，底部只保留居中 Cancel / Save。
+
+## 2026-11-30 切换图标不能清空共享玻璃宿主
+
+- **现象**：Energy trend 进入再退出全屏后，按钮仍可点击、图标仍在，但 36px 玻璃圆底消失。
+- **根因**：图标切换使用 `replaceChildren()`，把共享 Glass Surface 注入的 `.wd-glass-material` 一并删除；宿主还保留 `wd-glass` 类，因此看起来像材质加载失败。
+- **最终规则**：状态图标只替换对应 glyph，例如 `currentIcon.replaceWith(nextIcon)`；不得用 `textContent`、`innerHTML` 或 `replaceChildren()` 重写已挂载共享材质的按钮宿主。
+- **验收**：进入全屏后确认按钮仍有 `.wd-glass-material`，退出全屏后再次确认；不能只检查按钮可见或图标存在。
+
+## 2026-11-30 Energy trend 标签阴影与选中切换
+
+- **现象**：选中标签改为实底按钮后，上下的 `4px / 10px` 投影被横向滚动列表裁切；再次点击已选标签仍只是重复选择，无法取消。
+- **根因**：`overflow-x:auto` 会同时建立纵向裁剪，原列表只预留 `4px` 内距，不够容纳实底按钮向下 `4px`、向外 `10px` 的阴影；标签点击被实现为单向应用。
+- **最终规则**：标签滚动容器改为上下各 `16px` 内距并以等量负外边距抵消布局位置，完整保留 hover 缩放后的实底阴影。第一次点击标签保存当前指标并应用标签，第二次点击清除选中并恢复保存的指标；编辑保存使用非切换路径，不能把正在编辑的标签误关闭。
+- **验收**：滚动容器到标签上下净距不小于 `16px`，实底阴影不为 `none`；再次点击后 `aria-pressed=false`、编辑入口消失，并恢复套用标签前的指标集合。
+
+## 2026-11-30 Energy trend 刷新发生二次布局
+
+- **现象**：页面刷新时先显示一条位于上方的缩放条，折线出现后，折线与缩放条又整体移动一次；Fault / 换机数据晚到时还会再次改变 Statistics 位置。
+- **根因**：标签行在数据返回前为 `hidden`，时间轴在 loading 时已经显示；图表先按主数据提交，Fault 数据后到又通过画布行高和图表网格行切换插入轨道，导致同一区域连续重排。
+- **最终规则**：标签行从首帧保留；时间轴 / 坐标轴在 ready 前保留占位但隐藏；主时序、Fault 与换机数据合并后只提交一次图表；Fault 事件条改为绝对叠加层，不参与网格或画布行高计算。
+- **验收**：加载态只出现完整骨架，不出现可交互时间轴；ready 前后标签、图表、缩放条、Statistics 的尺寸与相对位置不变；Fault 从无到有时上述几何完全不变。
+
+## 2026-11-30 缓存校验替换整棵 Overview
+
+- **现象**：Energy trend 首次出图后整张图消失再出现，Statistics 也同步重绘；两个模块像刷新了两次。
+- **根因**：详情页先渲染本地缓存，随后后台强制请求返回又调用 `renderDetail()` 替换整棵 Detail / Overview DOM。图表内部即使已经稳定，也会随着父级控制器一起销毁重建。
+- **最终规则**：缓存命中时，后台校验只能原位更新 Overview。Plant context 可替换；Statistics 在数据 revision 变化时原位更新内部视图；Energy trend 保持当前挂载。只有 Plant 身份、名称或设备列表结构变化时才允许重建 Overview。
+- **验收**：带缓存刷新后，`.plant-overview-canvas`、`.plant-overview-trend`、`.plant-overview-trend-svg`、`.plant-overview-stats` 各只挂载一次；后台接口完成后节点身份和图表数量不变。
+
+## 2026-11-30 全屏、拆分状态和共享 Escape 必须分层
+
+- **现象**：分图菜单关闭后，拆分卡仍留在普通 Overview；拆分卡指标浮窗按 Esc 时，共享 popover 先关闭，随后 Energy trend 的文档级监听又把同一次 Esc 当成退出全屏，导致全屏和分图状态意外丢失。
+- **根因**：拆分状态没有绑定全屏生命周期；共享 popover 与页面级全屏监听都处理文档级 Escape，但前一层关闭后没有消费事件，后一层只检查“当前是否还有浮层”，因此把已经关闭的浮层误判为不存在。
+- **最终规则**：分图只存在于全屏。分图入口同时进入全屏；主图与所有有数据的拆分卡共享唯一时间轴、hover 索引和同步浮窗；退出全屏必须清空 `splitGroups`、放大状态与拆分浮层，恢复单主图。共享 popover 只有在确有打开浮层时关闭并 `preventDefault()` 消费 Escape；没有浮层时不得阻止默认行为。页面级全屏 / 弹窗 Escape 监听必须检查 `event.defaultPrevented`。
+- **动效与验收**：全屏进入使用约 `200ms` 轻缩放和 `7px` 模糊；退出先恢复真实 grid 布局，再让当前全屏快照在 `120–160ms` 内原地淡出。不得缩小、位移、对全屏大画布逐帧 blur、非等比压缩或等动画结束才搬回 DOM。减少动态效果时直接切换。专项必须覆盖：点击分图自动全屏、多个拆分卡共享时间索引、Esc 只关闭分组菜单、保留一个拆分卡后退出全屏会清空分图并恢复单主图、退出快照存在且 transform 为 none、真实节点提前回位且不超过 `160ms`。
+
+## 2026-12-01 拆分浮窗重写宿主会删除共享玻璃
+
+- **现象**：拆分卡 hover 浮窗只有文字，没有磨砂底和阴影；普通主图浮窗正常。
+- **根因**：shared Glass Surface 的 `.wd-glass-material` 是浮窗宿主的直接子节点，拆分浮窗每次 hover 使用 `replaceChildren(header, list)`，把材质节点一起删除；仅添加 `isolation:auto` 无法补回材质。
+- **最终规则**：浮窗宿主下创建固定的 `.plant-trend-split-readout-body`，每次只更新该 body 的内容，Glass 材质常驻宿主。宿主带 `.wd-glass` 时使用匹配特异性的 `isolation:auto`，否则真实背景模糊不采样。拆分卡 hover 不得改变边框色，避免出现黑边。
+- **布局验收**：单卡跨满宽，双卡等宽等高，奇数最后一张跨整行；可用高度在行间均分，卡片必须拉伸到拆分区域底边，不能保留基础 `244px` 高度。读取 `.wd-glass-material` 数量必须为 1，`isolation` 为 `auto`，hover 前后边框色一致，数据线为 `1.6px`。
+- **浮窗避让**：浮窗不能只按指针 X 居中、紧贴十字线、吸底或漂到图表外缘；曲线会从交点继续向同侧延伸。全屏主图与拆分图在可用高度内垂直居中，再按曲线走向选择竖线左侧或右侧，并保持主图 / 多指标卡约 `10–12px`、单指标卡 `6px` 间距。专项断言浮窗贴近十字线且不覆盖竖线。
+
+## 2026-11-27 Cell balance 多轮视觉纠偏
+
+- **现象**：首版直接复刻线上表格后，用户连续否定纯表格、独立 Ongoing 卡片、顶部汇总、列错位、Plant 信息弱化、BMS SN 截断、Actions 右贴边和不等宽按钮。多次修改都只因某一局部被指出，说明只照搬功能结构、没有先建立页面的最终信息层级。
+- **根因**：把“参考线上功能”误解为“复刻线上视觉”；Ongoing 使用不同于 Finished 的卡片并把字段拆成多列后，虽然单行更紧凑，但无法与 Finished 形成同一扫描轴。随后把最大宽度加在页面外层，也一并移动了共享页头。
+- **最终规则**：Cell balance 的产品结构沿用线上，但视觉以 WattDesk 为准；Ongoing / Finished 必须共用同一可折叠分组、同一列模板和同一行交互。固定最大宽度只能作用于页头下方内容，页头标题继续使用全宽页面的原 `24px` 内距。
+- **列与操作**：BMS SN 是不可省略主键，Plant 必须保留且右侧留 `36px`；Actions 列向左起排，Pause / Continue / End 固定等宽 `80px`。不要用“填满整行”作为目标，剩余宽度应服务可读间距或留在内容区外。
+- **视觉细节**：分组标题固定 `36px`，状态胶囊保留 22px 高但文字使用 `12 / 590`。正文无表头、无默认底色，仅 hover / focus 出现 10px 圆角；不得恢复顶部三项汇总。
+- **验收**：同时覆盖 169 条真实 Finished 数据、stub 中两条 Ongoing、宽屏 `1804px`、常规 `1480px`、`≤1180px` 重排、折叠 / 展开、键盘打开、BMS 无截断、两列组逐列宽度完全相等、操作左对齐和两个按钮等宽。
+
+## 2026-11-27 功能已落地但规则仍可能散落旧状态
+
+- **现象**：Energy trend 已改为真实数据，入口规则仍可能保留假分段和隐藏折线；Fault & warning、Service Ticket 与 Cell balance 已落地后，项目地图、架构和页面 README 仍可能把它们写成占位或仅本地样例。
+- **根因**：实现时只更新当前页面 README 或状态摘要，没有反向搜索入口规则、项目地图、架构职责和旧功能断言中的历史措辞。
+- **最终规则**：功能交付和每日归档都必须以最终实现、测试与当前数据边界为准，同步搜索并修正 `AGENTS.md`、`DESIGN-SYSTEM.md`、`PROJECT-MAP.md`、`PROJECT-STATUS.md`、页面 README 和专题规格中的冲突描述。日期历史可以保留，但必须明确标记为旧中间态。
+- **验收**：归档后搜索“占位”“未接”“本地样例”“假分段”“隐藏折线”等旧措辞，确认只出现在明确的历史或仍未实现的边界中。
+
+## 2026-11-27 复杂卡片骨架不能复用零起点 text profile
+
+- **现象**：Service Ticket 加载时六张卡片的骨架条全部贴住卡片左上缘，而真实卡片内容有 `18px 18px 16px` 内距；右侧状态、通栏分隔线、作者头像和更新时间也完全缺失。
+- **根因**：列表直接使用通用 `text` profile，该 profile 的坐标以宿主边框 `0,0` 为原点，只描述“标题 + 两行正文”，不代表 Service Ticket 卡片的真实布局。
+- **最终规则**：复杂卡片需要与真实 DOM 同构的命名 profile。Service Ticket 必须使用 `service-card`：编号 `18/18`、右侧状态、标题 `58/73`、摘要 `83/102`、通栏分隔线 `133`、头像 `18/144`、Footer `18/150`；骨架仍覆盖完整的 `184px` 卡片，不能改变卡片尺寸、圆角或网格。
+- **验收**：专项必须在固定宽度卡片上逐个读取 `data-skeleton-part` 的 left / top / width / height，并与真实卡片元素坐标比较；不能只截图后凭肉眼判断。
+
+## 2026-11-27 elastic:false 不能关闭滚动链隔离
+
+- **现象**：Service Ticket 多行回复框能显示共享滑块并滚动文本，但滚轮同时把外层详情页推动，导致用户在编辑回复时页面跳动。
+- **根因**：`createScrollFeedback()` 把 `.wd-scroll-feedback-viewport` 只在 `pullEnabled` 时添加；`elastic:false` 因此只生成了轨道，没有获得 `overscroll-behavior:contain`。
+- **最终规则**：所有由共享组件接管的滚动 viewport 无论 `elastic:true / false` 都添加 `.wd-scroll-feedback-viewport`。`elastic:false` 只关闭 pull surface、内容位移和边界回弹，不得关闭滚动链隔离或退回原生可见滚动条。
+- **验收**：在固定编辑器中先确认内部 `scrollTop` 变化，再断言外层详情 `scrollTop` 不变；同时覆盖 `elastic:false` 和默认弹性列表。
+
+## 2026-11-27 认证交互与共享表单控件的回归点
+
+### 可搜索 Select 不能把搜索再放进浮层
+
+- **现象**：Country 先做成按钮触发器，再在浮层顶部增加第二个搜索框；视觉与交互都与用户要求的“输入框本身可搜索”不一致。
+- **最终规则**：`searchable:true` 时触发框本身就是 combobox input。默认空值只显示淡色 placeholder，focus 后 placeholder 消失并进入纯输入状态；输入即时过滤，浮层内不得有第二个搜索框。认证长列表浮层与触发框同宽左对齐，约 `320px` 最大高度，并使用共享滚动反馈。
+- **验收**：placeholder 只在非 focus 空值态可见；focus 后 `value=""` 且 placeholder 为空；输入筛选后只保留匹配项；浮层宽度与触发器布局宽度误差小于 `1px`。
+
+### 自动校验必须有并发和重试边界
+
+- **现象**：公司 ID 满六位后自动查询，同时保留 Next 按钮；若没有 guard，会在输入、定时器和手动点击之间发出重复请求。
+- **最终规则**：满六位后只自动查询一次；成功直接进入下一步；失败只在该字段下显示一条内联错误。用户修改后清除旧结果并允许再次自动查询，手动 Next 可强制重试，但查询中不得重入。
+- **验收**：mock 统计同一 ID 只出现一次请求；失败只存在一条可见错误；修改值后可再次请求；成功无需点击按钮即可导航。
+
+### 内部滚动容器不能裁切 focus / invalid 轮廓
+
+- **现象**：找回密码邮箱和公司 ID 的红色错误轮廓在左右边缘被裁掉，视觉像容器破口。
+- **根因**：`.auth-form-fields` 使用纵向滚动后，横向绘制也被 overflow 裁切，字段轮廓没有预留 gutter。
+- **最终规则**：认证字段滚动区用等量 padding / 负 margin 预留约 `6px` 轮廓空间，字段本体在滚动容器左右各至少留 `5px`；页面不得靠缩窄字段宽度解决。模态滚动轨道则放入独立右侧 gutter，正文不得被滚动条覆盖。
+- **验收**：聚焦错误字段后读取 surface 与 scroll container rect，左右余量均不少于 `5px`；法律弹窗正文右缘与滚动轨道左缘不重合或交叠。
+
+### Agree / Disagree 必须更新触发页面状态
+
+- **现象**：法律弹窗关闭后页面协议没有变化，用户仍需再次勾选；不同入口容易只关闭弹窗。
+- **最终规则**：所有 Terms / Privacy 入口的 Agree 必须勾选触发它的协议控件，Disagree 必须清除；登录和个人/专业注册的确认弹窗共用这一语义。按钮必须留在弹窗内，移动端也不得被裁出。
+- **验收**：Agree 后 checkbox `checked=true`，Disagree 后 `false`；Escape/X 不等同于 Agree。
+
+### 专业注册一屏布局不能沿用固定底部按钮的旧规则
+
+- **现象**：管理员资料字段多，早期统一固定按钮和内部滚动导致实际浏览需要滚动，且后续把 Position / Telephone 分成两行进一步放大高度。
+- **最终规则**：三个专业步骤标题顶部基线一致；Company ID / Company info 可固定底部操作。管理员资料页不使用内部字段滚动，优先一屏展示并允许操作按钮下移；`Position + Telephone` 同行等宽，移动端再回落单列。最新规则覆盖旧的“所有步骤按钮必须同一底边”。
+- **验收**：profile `.auth-form-fields` 无内部溢滚；标题与其它步骤同基线；按钮在 auth stage 内；Position / Telephone 顶边相同且宽度差小于 `1px`。
+
+## 2026-12-02 Fault Overview 不再使用内部滚动
+
+- **现象**：固定高度卡片里的共享滑块在两条事件时也容易产生细小溢出、末行裁切或底部空带，和当前 Operations 卡的紧凑内容节奏冲突。
+- **最终规则**：Fault & warning Overview 卡不接入共享滚动反馈、滚动条或果冻条。0 条使用 `80px` 空态；1–2 条按内容高度收紧并在末行下保留 `10px`；3 条以上才与 System log 分配剩余高度。超过可视容量的事件由 `26px` 底部透明渐变遮罩裁切。
+- **Modal 规则**：Fault Modal 的列表和详情继续使用共享滚动，外槽统一用 `railGutter:4`；月份历史惰性请求和渲染，不能把数千条 Closed 事件一次挂入 DOM。
+- **验收**：Overview 无论 0 / 1 / 2 / 多条都不得出现可见轨道、果冻条或 hover 滚道；具体事件行仍可点击并打开 `faultId` 详情，卡片背景打开列表。
+
+### 首次渲染图标不能依赖后续 mask preparation
+
+- **现象**：第一次从 Overview 进入 Fault 页时，时间图标颜色比文字浅，刷新后才正确。
+- **根因**：列表仍直接引用带 `stroke-opacity="0.3"` 的原始时间 SVG；刷新路径中的图标准备流程会把它修正，造成首帧与刷新后不一致。
+- **最终规则**：所有以 `currentColor` 显示的列表设备 / 时间图标、详情字段图标从创建时就使用 `masks/` 下不透明副本；新增 mask 必须加入 `scripts/build-icon-masks.cjs` 并由 `npm run sync:masks` 生成。
+- **验收**：不刷新，直接从 Overview 点击进入 Fault 页，断言所有 inline icon 的 `--icon-mask` 指向 `/masks/`，且颜色与相邻文字一致。
+
+### 异步 hover 断言不能用固定几十毫秒等待
+
+- **现象**：Overview 专项偶发报页签没有放大，但人工检查动画正常。
+- **根因**：固定 `80ms` 采样受机器负载影响，命中 CSS transition 的起步帧。
+- **最终规则**：应等待目标 computed value 达到阈值后再断言，不用固定等待赌动画完成。
+
+## 2026-12-01 站点时间不能只修显示文本
+
+- **现象**：Fault 列表和详情仍按浏览器时区显示，而月份 key 使用站点时区，跨午夜事件可能在文本与分组之间不一致。
+- **根因**：`Intl` 格式化和 `Date#getFullYear/getMonth/getDate` 都直接读取运行环境时区；只给 DTO 加 `monthKey` 没有覆盖列表、详情和同日范围判断。
+- **最终规则**：共享 `time.js` 的绝对时间、日期、时钟、相对时间回退和 `formatYearMonth()` 都接受 `timeZone`。Fault 从 `plant-timezone.js` 取得 IANA 时区，并将同一值传给事件 DTO、列表、详情、同日判断和月份分组。live plant 先按已知地址 / 国家校正，未知地点才回退接口 `info.timezone / runtime.timezone`；stub 从站点地址国家映射，无效或缺省时不得静默使用浏览器时区。
+- **验收**：在非 Berlin 浏览器时区运行 Fault 专项，列表与详情仍显示电站时间；时间格式化专项同时断言 Berlin 日期、时钟和 `YYYY-MM`。
+
+## 2026-11-27 通知列表只接滚动条却漏掉边界回弹
+
+- **现象**：通知浮窗能滚动并显示共享轨道，但滚到顶部或底部没有出现项目标准的越界位移和回弹。
+- **根因**：新列表调用 `createScrollFeedback()` 时显式传了 `elastic:false`，因此只生成轨道，没有 pull surface 和触摸/滚轮边界逻辑。
+- **最终规则**：通知、消息和通用数据列表默认使用 `createScrollFeedback({host,viewport,content,visibility:"hover"})` 的默认弹性模式；只有 Select、日期等固定选项区或明确不可回弹的编辑器才允许关闭弹性。
+- **验收**：在确实溢出的视口中分别滚到顶部和底部，断言对应 `.wd-scroll-feedback__pull--start` / `--end` 高度大于 0，且底部轨道与圆角面板不越界。
+
+## 2026-11-27 未读角标被通用控件 hover 改写为黑色
+
+- **现象**：浅色主题下悬停铃铛时，蓝色未读角标里的白色数字变成主文字黑色。
+- **根因**：角标文本在共享控件准备阶段自动获得 `.wd-control-label`，通用 hover 规则以 `!important` 将它改成 `Labels/Primary`，覆盖了角标自身的白色。
+- **最终规则**：通知角标数字在所有交互状态固定白色；组件使用足够特异性的状态规则保护它，不能为角标移除标签类后破坏共享控件结构。
+- **验收**：浅色和深色主题下分别 hover / focus 铃铛，角标文字的计算颜色都必须是 `rgb(255, 255, 255)`。
+
+## 2026-11-27 中性按钮被局部蓝字覆盖
+
+- **现象**：`Mark all as read` 使用共享中性玻璃按钮，但文字在默认状态下显示为 Accent Blue，与标题和共享按钮层级不一致。
+- **根因**：通知组件为 `.notification-mark-all .wd-control-label` 写了局部 `--wd-accent-blue`，覆盖了 `.wd-button--neutral` 的共享默认文字色。
+- **最终规则**：中性按钮不得因业务文案被局部改成品牌蓝。颜色、hover 和 focus 全部由共享 neutral 按钮契约控制；组件只声明宽度、位置与布局。
+- **验收**：专项比较按钮宿主与 `.wd-control-label` 的计算色，二者在默认态一致，且都不等于 `rgb(10, 132, 255)`。
+
+## 2026-11-27 自定义浮层退出时背景先消失
+
+- **现象**：通知中心关闭时玻璃底板先淡出，通知标题、筛选和列表正文仍短暂停留，页面内容从浮层下方穿出。
+- **根因**：浮层使用自定义 DOM，没有经过 `mountMenu()` 设置 `_wdFade`，共享 closePanel 只淡出了玻璃 fill/optics。
+- **最终规则**：任何自定义 Glass Surface 浮层都必须把实际内容根节点赋给 `panel._wdFade`；关闭时内容与两侧玻璃层必须在同一退场时间轴内完成。
+- **验收**：关闭浮层后读取内容、fill、optics 的动画 duration 和中间 opacity，三者必须同步；最终节点移除前不得出现只有正文或只有空玻璃的帧。
+
+## 2026-11-27 账户职称误取角色列表
+
+- **现象**：底部账户职称显示 `SALES`，与测试账号真实职位 `Designerrrrr` 不一致。
+- **根因**：组件把 `/user/current.roleNameList[0]` 当成职位，没有读取同响应的 `position`。
+- **最终规则**：职称只消费 `position`；`roleNameList` 只保留权限 / 角色语义，不得作为职位显示。头像仍按图片优先的互斥分支：有 `avatar` 时显示图片 + 描边 + 阴影，无图或加载失败才显示共享字母头像。
+- **验收**：同时提供 `position` 与 `roleNameList` 时，浮层身份区和底部账户按钮只显示 `position`；切换有效 / 失效头像 URL，验证图片与字母回退互斥。
+
+## 2026-11-27 OSS V4 区域和本地上传代理
+
+- **现象**：本地预览直传 OSS 先报浏览器 `Failed to fetch`，改走同源代理后又返回 HTTP 400。
+- **根因**：浏览器 origin 不在 OSS CORS 允许范围内；同时 OSS V4 的 endpoint 区域写成 `oss-cn-shanghai`，但签名 scope 需要标准区域 `cn-shanghai`。
+- **最终规则**：本地测试走 `/dev/plant-picture-upload` 同源代理；endpoint host 继续使用 `oss-cn-shanghai`，V4 credential scope 固定 `cn-shanghai`。只有 OSS 返回对象 URL 后才调用 `/plant/pic` 并显示成功提示。
+- **验收**：签名单测锁定完整 Authorization；使用项目内非敏感测试图实际上传一次并删除诊断对象，证明 STS、签名、对象 ACL 和最终 URL 均可工作。
+
+## 2026-11-27 权限接口的图标不能再用本地近似图
+
+- **现象**：Manage access 已有权限名称和勾选状态，但每项接口返回的业务 `icon` 没有进入 UI；只显示统一锁图标会让不同权限组失去可辨识语义。
+- **根因**：权限行只消费 `permitGroupName` 和 `displayStatus`，把图标误当成弹窗标题装饰，而不是列表项数据的一部分。
+- **最终规则**：权限行按接口 `icon → permitGroupName → displayStatus` 渲染；icon 放在圆角权限行内部、文字左侧，当前 `18px` 固定盒与 `object-fit:contain`。缺图时省略，不能生成 broken image；图标使用空 `alt` 与 `aria-hidden`，名称文本保留完整可访问语义。
+- **接口边界**：`icon` 只用于展示，`PUT /user/permitGroup/relation` 仍只提交 `userId / permitGroupId / displayStatus`。
+- **验收**：专项断言图标在文字前、位于按钮行内部、权限切换后图标节点不丢失，且保存 payload 不新增 icon；真实标签需确认远程图标在深浅主题加载完成。
 
 ## 2026-11-25 初始化页不能复制设置页业务分支
 
@@ -432,7 +1151,7 @@
 
 - **现象**：点击侧栏 Plants / Service ticket，顶部多出一个标签，而不是当前标签切换内容。
 - **根因**：把“页面导航”和“工作区标签管理”混成同一动作；只看到“可点击”就接了 `add`。
-- **修复**：侧栏只更新当前标签的 `route`、标题、图标和内容；`Add` 创建 Home 标签。后续已确认 Plants 列表行与自动建站 `?` 提示中的 `setup` 是详情新标签入口，不能反过来让侧栏创建标签。
+- **修复**：侧栏只更新当前标签的 `route`、标题、图标和内容。后续最终规则进一步收敛为：已有 Home 时 `Add` 只激活原 Home，没有 Home 时才创建临时 Home；Plants 列表行与自动建站 `?` 提示中的 `setup` 是详情新标签入口，不能反过来让侧栏创建标签。
 - **预防**：先写清“点击后应该发生什么”，再选 API。侧栏默认是当前标签内导航，除非用户明确要求打开新标签。
 
 ### 2. 把用户的“连续关闭”误解成“固定滚动容器宽度”
@@ -442,11 +1161,11 @@
 - **修复**：压缩/溢出时冻结剩余标签的布局宽度与 `scrollLeft`，让后一个 X 移到原指针位置；移出标签条后恢复自适应。
 - **预防**：先用真实鼠标坐标复现“关一个后，指针下是不是下一个 X”。验收看命中位置，不看“看起来稳定”。
 
-### 3. 多 Home 标签显示 Home 1 / Home 2
+### 3. 历史：多 Home 标签显示 Home 1 / Home 2
 
 - **现象**：新增 Home 后标签出现编号，和设计稿及用户预期不一致。
 - **根因**：把内部唯一 ID 直接当展示标题。
-- **修复**：内部 ID 仅用于状态区分和测试，展示标题统一为 `Home`；其他页面同理使用语义名称。
+- **修复**：内部 ID 仅用于状态区分和测试，展示标题统一为 `Home`；其他页面同理使用语义名称。现行规则已进一步禁止产生第二个 Home：已有 Home 时再次点击 Add 只激活原 Home。
 - **预防**：展示名与稳定标识分离。新增标签前检查标题是否来自 ID 拼接。
 
 ### 4. 默认 Plants 占位残留
@@ -998,13 +1717,6 @@
 - **修复**：Popover controller 提供共享 `toggle(anchor, open)`，通过 `openPanels` 中找到当前 anchor 的面板决定收起；所有可点击锚定浮层统一接入。`aria-expanded` 继续由 `registerPanel()` / `close()` 统一维护。
 - **预防**：新增可点击锚定浮层时先接 `toggle()`，不要在页面里复制“如果 expanded 就 close，否则 open”。回归至少真实点击同一触发器三次，断言“打开 → 关闭且 `aria-expanded=false` → 再打开”；hover tooltip、`@` 自动选择器和面板内操作不属于这条点击 toggle 契约。
 
-### 67. 背景模糊被多个关键帧切成两段或三段
-
-- **现象**：Add device 弹窗入场时，页面背景先模糊一段，随后像重新开始一样再模糊一次；整体没有合成闪暗，但节奏不连贯。
-- **根因**：`wd-modal-backdrop-in` 在 25% / 50% / 75% 分别设置 blur 与 tint 中间值。即使动画总时长相同，每个关键帧边界仍会改变插值速度，三个边界把单次入场切成多个视觉阶段。
-- **修复**：删除中间关键帧，只保留 `from / to`，blur 与 tint 共用一条从 0 到终值的时间轴，并使用 `cubic-bezier(.32,.08,.2,1)` 平滑缓出；总时长仍为 `520ms`，窗口与内容时序不变。
-- **预防**：需要连续感知的单一属性动画优先使用一条曲线，不要用多个百分比关键帧模拟曲线。回归检查动画 `getKeyframes()` 的 offset 只有 `0 / 1`，并真实采样开场、中段和尾段，确认数值单调且没有重复加速或速度归零。
-
 ### 68. 对比页完成后仍把旧版入口留在产品里
 
 - **现象**：为比较新版 Plant Info 曾并列显示 `Site details / Site details 2`。新版最终确认后，旧页签仍占据导航，用户要求隐藏旧页，并把新版名称恢复为 `Site details`。
@@ -1184,6 +1896,49 @@
 - **修复**：viewport wheel 改为 passive，普通滚动及边界均不 `preventDefault()`；`.wd-scroll-feedback-viewport` 用 `overscroll-behavior:contain` 防止滚动链。Inverter settings 的自定义边界反馈改为 `wheelDeadZone:1.5` / `wheelPullRatio:.08`，第一格即有明显反馈。视觉轨道保留自己的 wheel 消费以覆盖自身区域。
 - **预防**：不要为了回弹、轨道或装饰效果给主滚动视口加非 passive wheel；先保留原生滚动，再用 passive 可视反馈与 CSS overscroll containment。回归必须同时验证事件不阻止、正常 delta 原样驱动、边界第一格有反馈、反向滚动立即交还。
 
+### 94. 径向图按来源 ID 固定标签，排序后发生交换与交叉
+
+- **现象**：Self-powered 在 `Grid 100% / Solar 0% / Battery 0%` 时，扇区按占比排序后 Grid 进入上方槽位，但标签仍按固定来源 ID 放回 Battery / Grid 的旧位置，导致 Battery 与 Grid 看似互换、引导线互相交叉。
+- **根因**：扇区几何使用排序后的 `sourceIndex`，标签锚点和引导线仍使用 `source.id` 的固定坐标。
+- **修复**：继续按占比降序生成扇区；标签和引导线改按同一 `sourceIndex` 映射右上、右下、左上槽位，并在图表 mark 上写入 `data-source` / `data-share` 供测试核对。
+- **预防**：所有会重新排序的图表必须让数据图形、标签、注释、引导线和交互热区共享同一排序索引。至少覆盖单一来源 100% 与普通三项占比，并断言标签语义顺序和引导线零交叉。
+
+### 95. 总来源电量为零时把 100% 余量补给 Grid
+
+- **现象**：接口返回 Solar / Battery / Grid 三项家庭来源均为 `0 kWh`，Self-powered 仍显示 `Grid 100%`，与真实数据矛盾。
+- **根因**：百分比分配只为真实来源计算份额，却无条件把 `100 - 已分配份额` 的余量补给最大来源；总电量为零时这个 `100` 被错误地视为 Grid 数据。
+- **最终规则**：三项直接来源字段都存在时，先计算总来源。总和大于零才按真实 kWh 分配并处理舍入余量；总和等于零时三项全部输出 `0%`。`Self-powered` 指标固定为 `(Solar + Battery) / 总数`，Grid 不计入分子。无直接明细且家庭用电大于零时才允许合成兜底。
+- **预防**：回归必须同时覆盖正常占比、单一来源 100% 和三项全零；全零场景要显式断言标签和数值均为 `0%`，并确认没有合成数据回填真实明细。
+
+### 96. 写操作后的刷新先清空旧内容
+
+- **现象**：Service Ticket 与 Cell balance 在编辑、回复或状态写入后重新读取详情时，页面先清空正文或出现整页骨架，导致闪烁并丢失当前滚动位置。
+- **根因**：把写后刷新当作首次加载处理，在请求返回前就卸载旧内容并启用 loading 状态。
+- **最终规则**：已有内容时，写后刷新必须保持当前正文、讨论 / 详情和滚动位置，后台读取完成后一次性替换；只有首次无内容加载才显示骨架。失败时保留可恢复的旧内容并提供明确错误反馈，不得伪造成成功或清空用户上下文。
+- **预防**：用人为延迟的 route mock 验证请求等待期间旧节点仍存在、loading 骨架不出现、滚动位置不变，再验证回包后的一次性更新。
+
+### 97. CT 结果卡为对齐状态而设置固定高度，内容中间留下大片空白
+
+- **现象**：CT Self-check 的成功与失败结果卡看起来等高，但成功卡只有标题和完成时间时，中间出现明显空白；多错误失败卡也被同一高度限制。
+- **根因**：结果卡继承或声明了固定高度 / 最小高度，布局按卡片等高而不是按各自内容计算。
+- **最终规则**：成功和失败卡必须上下排列且各自内容自适应，使用 `min-height: 0`，只保留 `12px / 16px` 内距和固定间距；不得用等高、固定高度或 `justify-content:center` 制造对齐。失败标签和历史 Reason 使用 `flex-wrap`，让多错误自然增高而不是溢出。
+- **预防**：专项断言两张卡的 computed `min-height` 为 `0`、容器为单列，并同时检查单错误与多错误数据；视觉审阅要确认成功卡底部紧接内容，失败卡高度随标签行数增长。
+
+### 98. Battery Protocol 重复且关闭某一电池簇后整卡仍可编辑
+
+- **现象**：Battery 配置中 `Battery Protocol` 与 `Battery Brand` 重复；取消并联后，即使关闭某个 Battery Enabled，该簇的品牌、BMS 和电流字段仍全部显示。
+- **根因**：协议字段被错误保留为独立配置；逐簇使能只保存状态，没有参与该簇字段的条件渲染。
+- **最终规则**：删除 Battery Protocol。取消并联后，每个 Battery #1 / #2 卡片各自提供 Battery Enabled；关闭后只保留使能行并收起其余字段，另一簇和共享 SOC 不变，重新开启恢复原配置。
+- **预防**：回归必须覆盖两张分置卡的开关顺序、单簇关闭后的标签数量和另一簇保持状态；live 拓扑必须读取 `pcsVo.batParallelSwitch`，不能因详情缓存或列表 DTO 缺少能力字段而隐藏并联开关。
+
+## 2026-12-01 同一 1px 分隔线在渐变背景上视觉粗细不同
+
+- **现象**：Energy trend 与 Statistics 顶部线都计算为 `1px`，但上方线看起来更亮、更粗。
+- **根因**：两条线仍使用半透明 `--plant-overview-line`，而面板背景是纵向渐变；相同透明度叠在亮度不同的背景上，会得到不同的实际视觉重量。
+- **最终规则**：两条全幅分隔线使用由主文字色与主题背景计算出的不透明 `--plant-overview-separator-color`，高度固定 `1px`；桌面左右各外扩 `32px`，窄屏各 `16px`，移动端全屏 `18px`。专项必须同时断言两端到达内容面板边缘、两条线高度一致且计算颜色一致。
+- **布局占位与栅格**：原 `2px` border 参与盒模型，不能直接删除；保留透明 `2px` border，并用 `top:-2px` 的绝对伪元素 `border-top:1px solid` 绘制可见线。不能改回 `height:1px + background`：DPR 1.5 下背景盒在整数 / 半像素落点会分别形成 2 / 1 个物理像素，而 border 会吸附为统一 1 个物理像素。专项同时断言透明轨、正文位置和 DPR 1.5 used width。
+- **预防**：跨越渐变或不同材质的同组分隔线，不能只比较 alpha / CSS 高度；必须比较最终合成效果，优先使用不透明主题色或共同底板。
+
 ## 五、开工前检查清单
 
 - 先读 `AGENTS.md` → `DESIGN-SYSTEM.md` → `docs/PROJECT-STATUS.md`。
@@ -1208,6 +1963,9 @@
 - 涉及统计小多图时，断言各图首标记的 delay 差、图表 duration、数据点数和 Reduced Motion；不得只看截图是否出现。
 - 涉及 Combined / 图表铺满时，检查 SVG `preserveAspectRatio`、轴标签覆盖层和左右内容边界；非等比拉伸不能作用于文字。
 - 涉及图表浮窗时，检查放大字号后的标题、图例、绘图区、扇区与外置标签覆盖关系，并移除重复的静态峰值标签。
+- 涉及 Self-powered 等排序型径向图时，同时核对扇区、标签、引导线和热区是否使用同一排序索引，不能按来源 ID 固定文案槽位。
+- 涉及 Self-powered 数据时，核对 `solarToHomeKwh / batToHomeKwh / gridToHomeKwh` 的字段是否存在；三项全零必须输出三个 `0%`，自供比例不得把 Grid 计入分子。
+- 涉及写后刷新时，已有内容必须保留到新数据返回，滚动位置不变，只有首次无内容加载才允许骨架。
 - 涉及新增/关闭，逐项验证 Add、邻居、指针落点和滚动位置连续。
 - 涉及折叠高度动画，检查容器 padding、border、margin、min-height 是否在结尾仍有占位；采样尾段高度必须连续到 `0`，相关 ResizeObserver 不得因纵向变化重复写布局。
 - 页面根节点新增 token 覆盖时，检查工具栏、搜索框、按钮等共享控件是否被意外继承；可读性覆盖必须收窄到内容容器。
