@@ -1,5 +1,46 @@
 import {motionDuration,motionEasing,reducedMotion} from "../foundations/motion.js";
 
+function viewSwitchOptions(){
+ return {
+  oldOptions:{
+   duration:motionDuration("--wd-motion-view-switch-out"),
+   easing:motionEasing("--wd-ease-view-switch-out"),
+   fill:"both"
+  },
+  newOptions:{
+   duration:motionDuration("--wd-motion-view-switch-in"),
+   delay:motionDuration("--wd-motion-view-switch-delay"),
+   easing:motionEasing("--wd-ease-view-switch"),
+   fill:"both"
+  }
+ };
+}
+
+/**
+ * Reuse the Inverter settings incoming-page rhythm when a content surface has
+ * no outgoing page to crossfade from.
+ */
+export function animateSettingsPageEnter(page){
+ if(!page)return null;
+ if(reducedMotion()){
+  page.style.removeProperty("opacity");
+  page.style.removeProperty("will-change");
+  return null;
+ }
+ const {newOptions}=viewSwitchOptions();
+ page.style.opacity="0";
+ page.style.willChange="opacity";
+ const animation=page.animate([{opacity:0},{opacity:1}],newOptions);
+ return {
+  animation,
+  finish(){
+   try{animation.cancel();}catch{}
+   page.style.removeProperty("opacity");
+   page.style.removeProperty("will-change");
+  }
+ };
+}
+
 /**
  * Shared Inverter settings page transition. The old and new page crossfade with
  * the same fixed title layer; callers may append their own animations before
@@ -23,17 +64,7 @@ export function animateSettingsPageTransition({
  }
  const outgoingOpacity=Number.parseFloat(getComputedStyle(outgoingPage).opacity);
  const outgoingTitleOpacity=Number.parseFloat(outgoingTitle?.style.opacity);
- const oldOptions={
-  duration:motionDuration("--wd-motion-view-switch-out"),
-  easing:motionEasing("--wd-ease-view-switch-out"),
-  fill:"both"
- };
- const newOptions={
-  duration:motionDuration("--wd-motion-view-switch-in"),
-  delay:motionDuration("--wd-motion-view-switch-delay"),
-  easing:motionEasing("--wd-ease-view-switch"),
-  fill:"both"
- };
+ const {oldOptions,newOptions}=viewSwitchOptions();
  outgoingPage.style.willChange="opacity";
  page.style.willChange="opacity";
  const animations=[

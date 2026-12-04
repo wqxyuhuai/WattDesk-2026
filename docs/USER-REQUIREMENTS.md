@@ -2,6 +2,79 @@
 
 更新：2026-12-04。保存当前有效要求，避免新对话恢复被否定的旧方案。全站共享参数见 [设计规范](../DESIGN-SYSTEM.md)，Inverter settings 的完整页面契约见 [逆变器设置页面契约](./INVERTER-SETTINGS.md)；后续明确反馈优先，并替换冲突条目。
 
+## 2026-12-04 日终规则归档
+
+- 本节只依据当前可访问对话、当前 worktree、运行代码、专项测试和已落盘文档整理；
+  无法访问的并行对话未纳入，也不推断。冲突时本节优先于 `2026-12-03 Your teams`
+  接入阶段的历史描述；页面完整执行契约仍以 Organisation README 为准。
+- 只有跨任务仍适用的最终约束才进入长期规则。`214 / 226 / 338px` 等中间邮箱宽度、
+  `20 / 32px` 等中间联系方式内留白、按组 hover、状态列、创建时间列、Own company
+  内层详情滚动和 `1090px` 断点都已撤回；当前有效值固定为联系方式内留白 `52px`、
+  邮箱 `190px`、电话 `112px`、列间距 `58px` 和响应式断点 `1359px`。
+- `/organisation` 展示当前登录公司自身，不显示公司树；`/teams` 展示下级公司并排除
+  当前公司根节点。两页均使用无容器 Hero、Mapbox、Team 和 Visitor 连续目录，不得
+  恢复 Coming soon、明显卡片壳或线上旧表格外观。
+- `/teams` 默认只显示公司列表，列表占满与 `/organisation` 相同的 `800px` 内容列，
+  不自动选择公司、请求详情或渲染右侧内容。首次选择公司后，列表移动到工作区左缘并
+  收缩为 `clamp(272px, 18vw, 320px)` 索引；右侧详情固定为 `800px` 内容列，并水平
+  居中于索引后的剩余区域。`1359px` 以下切换为上下布局。
+- 点击公司同时展开其直接下级；选中行使用左右全圆角。公司索引和详情分别滚动，
+  画板、索引和轨道延伸到工作区底部，列表末尾不留空带。索引越过搜索标题后用
+  `24px` 顶部透明渐隐；详情滚动条位于整页最右侧。
+- 首次进入详情需要完成列表左移收窄和详情入场；后续切换公司保留旧详情直到新数据
+  返回，再复用 `animateSettingsPageTransition()` 的 `260ms` 透明度交叉淡变。新旧
+  详情必须同层绝对覆盖，晚到旧响应或旧地图不得覆盖当前公司。
+- 详情滚动视口左右保留 `24px` 阴影槽位；搜索、字段和控件阴影不得被列表或内容边缘
+  裁切。点击事件、键盘选择和 URL `companyId` 必须恢复同一公司和展开状态。
+- 公司 Hero 复用 `createMapboxStaticMap()`、深浅 map bank、玻璃定位点和地址复制。
+  Logo 独占上方一行；桌面顶/底留白 `100 / 80px`，Hero 与目录共用 `12px` 横向内距，
+  Company ID 到信息组 `40px`。信息固定两列三行：
+  `Plants / Parent`、`Users / Website`、`Created / Address`，列距 `24px`、行距
+  `12px`，单项使用 16px 图标与 Secondary 单行值；Country 不单独显示。
+- 公司编辑复用共享 640px 表单和 `.wd-dialog-actions`；名称必填最多 128，地址必填
+  最多 300，Website 可选但必须为 HTTP(S) 或带域名地址。Logo 使用 72px 圆角矩形、
+  缩写回退和居中上传区，不显示冗余标签；`PUT /company` 保存名称、Website、地址、
+  `avatar`，并保留经纬度。
+- Team / Visitor 无表头、无成员行分隔线、无持久卡底；section 间使用 `24px` 留白。
+  折叠箭头紧接标题，向下状态 `1px` 光学位置、右向净位置 `0`。标题和行 hover 同宽、
+  同内距、`10px` 圆角。人员头像 32px / `.5px` 描边，姓名 14/510，Gender、完整姓名、
+  ADMIN 同线，职位在下方且空值隐藏。
+- 状态列和成员/访客创建时间列均不渲染。超长姓名单行省略，hover/focus 使用内容自适应
+  Glass 浮层并继承原姓名排版。Team 联系方式左侧 `52px` 内留白形成约 `60px` 列起点
+  间隔，邮箱固定 `190px`、统一右移 `16px`，电话固定 `112px`，列间距 `58px`、视觉
+  间隔约 `75px`；无电话时邮箱保持固定视口。两种联系方式默认排版一致，只高亮当前项。
+- Visitor 的 Plant access 空值显示 `--`；有电站时 hover/focus 即打开无标题 Glass
+  浮层，指针移入浮层继续浏览。Plant access 数量列 `64px` 且不换行。空 Visitor
+  section 只保留标题和数量副标题，不显示 `No visitor accounts...` 解释句。
+- Team / Visitor 稳定排序为 ADMIN、本人、Active、Disabled。Options 默认只有 18px
+  三点图标，行 hover/focus 才挂载 36px Glass。本人仅 Edit profile / Modify password；
+  他人按权限提供 Edit account、Manage access、Reset password、Disable/Recover，
+  成员删除继续隐藏。Manage access 复用电站 Owner 权限行。
+- `Add_company_account` 满足线上角色条件时显示成员新增按钮并提交 `POST /user`。
+  `Add_visitor` 满足权限时显示访客新增按钮，通过
+  `POST /v2/plant/available/list/{companyId}` 读取电站，提交 `POST /visitor/save`。
+  访客编辑、重置密码、状态和删除分别使用 `POST /visitor/update`、
+  `POST /visitor/password/reset/{id}`、`PUT /visitor/status/update`、
+  `POST /visitor/delete/{id}`。成功后打开可复制的 Account / Email /
+  Default password / Login 凭据弹窗。
+- 新增成员、新增/编辑访客和个人资料编辑统一使用 `Gender` 标签与
+  `Choose gender` 可访问名称，不得显示 `Title`。Visitor Plant access 使用 18px
+  圆形勾选，不显示原生 checkbox；视口固定 `210px`，Loading / 空态 / 错误 / Retry
+  都在内部覆盖，异步响应不得改变弹窗高度。
+- Edit profile 成功后，Account Center 返回的最新姓名、Gender、职位、手机和头像必须
+  同步到两个 Organisation 页面已加载的成员数据并立即重绘对应行，不需要刷新。
+- Company Hero 的 Created 使用共享 `formatRelativeTime()` 输出
+  `Created N ... ago`，绝对时间保留在 `<time title>`；页面不得私写日/月/年换算。
+  `formatTimestamp()` 的 7 天绝对时间规则继续服务其他通用时间，不被本页覆盖。
+- 公司、成员或访客任一接口失败只在对应区域显示 Retry，不能清空已成功的 Hero、地图
+  或另一列表。请求成功后不叠加旧数据；晚到的旧选择必须丢弃。公司树搜索保留命中
+  节点及祖先并高亮命中文字，方向键、Enter/Space 和折叠状态保持可访问。
+- 长列表禁用 `content-visibility` 高度估算和整页弹性 transform；Own company 只能
+  由外层页面滚动，内层详情不得截获滚轮。Options Glass 只在视口附近挂载。
+  `/organisation` Quick search 必须打开可聚焦全屏搜索并在 Escape 后完整卸载。
+- 当前仍是设计预览，默认只接测试环境。公司、成员、访客和 Logo 写入只在受控测试
+  链路或 stub / mock 中验证；生产 API、正式权限及真实共享账户/访客写操作未授权。
+
 ## 2026-12-03 Inverter settings 最终锁定
 
 - 独立 `https://inverter.carlwang.cn/settings` 页面必须保留设置窗口右上角共享关闭 X；按钮位置、尺寸、玻璃、hover、按压和焦点反馈与主站设置窗口一致，但点击只保留视觉交互，不关闭当前窗口，也不跳回 Plants / Devices 列表。
@@ -9,8 +82,12 @@
 - CT Detection 保留 `Current Mode / Direction check`，删除旧 `L1 / L2 / L3 / Last check` 表。最近成功和最近失败上下显示为内容自适应结果卡，失败支持多个错误标签；历史每页 5 条、最多 50 条，状态与时间使用共享格式。旧结果表、固定等高卡和横排结果卡均不得恢复。
 - Battery 不显示重复的 `Battery Protocol`。并联开关来自 live `pcsVo.batParallelSwitch`；关闭并联后，每个 Battery #1 / #2 卡片各自提供 `Battery Enabled`，关闭某一簇后该卡只保留使能行，另一簇和共享 SOC 不受影响。设置页与初始化向导必须同步此规则。
 
-## 2026-12-03 Your teams
+## 2026-12-03 Your teams 接入（历史；最终以 2026-12-04 归档为准）
 
+- `2026-12-04` 新版视觉必须明显区别于上一版卡片式页面：不要明显卡片背景、
+  卡片边框、容器圆角或投影。页面固定上下两部分，上部是公司信息，地图作为信息区
+  背景并贴顶部，向左、下、右融入页面；下部是连续的 Team / Visitor 信息，内容
+  不需要左右通开，使用 Linear 式细线、留白和轻量行级 hover。
 - `Wattsonic Technology` 展示当前登录公司自身，不显示公司列表。组织管理列表放在
   左侧 Teams 的 `Your teams` 中。页面参考线上
   `Organization.vue` 的公司层级、公司概览、Team management 与 Visitor management
@@ -23,29 +100,80 @@
 - 公司地图卡必须参考 Plant info 的地图层级：使用同一个 Mapbox Static Images
   组件、深色 `dark-v11` / 浅色 `light-v11`、定位玻璃按钮、主题交叉淡变和地址
   点击复制，不另做一张普通占位卡。
-- 公司六项信息保持一个整体，固定两个纵向字段列：左列为
-  `Total plants / End users / Country`，右列为
-  `Superior company / Website / Created`，六项复用相同标签 / 值格式；左列按内容
-  宽度收紧，两列仅保留 36px 间距，不保留等宽半列形成的空白。Hero 右上恢复公司
-  Edit 按钮。Superior company 有上级公司时点击进入对应详情，并支持
-  `/teams?companyId=` 直接恢复。地图地址需左移一点并略微增大字号。
+- 内容列固定为 `800px`，不得保留独立的 `1180 / 1080px` 宽度。公司 Logo 独占
+  上方一行，名称与 Company ID 在其下；
+  信息按 `Plants / Parent`、`Users / Website` 排列，第三行左侧为 `Created`、
+  右侧为完整地址；Country 不再单独显示。列距 `24px`、行距 `12px`。
+  每项必须采用左侧图标、右侧单行内容的格式，图标 16px，文字使用中性灰层级而
+  不是纯黑。Plants 项必须复用左侧栏 Plants 导航的 `asset-6.svg` 几何，但不得
+  显示彩色；其他图标也不能退回灰色树形占位图。User / Company 图标必须使用
+  不透明 mask，原始 SVG 的 `.7` 填充透明度不得保留。
+  Hero 右上恢复公司 Edit 按钮。Superior company 有上级公司时点击进入对应详情，
+  并支持 `/teams?companyId=` 直接恢复。
+- 顶部地图必须在左、右、底三侧融入页面背景，底色与内容区一致，不保留矩形卡片
+  边缘或底部分隔线。地址不叠加在地图上，而是使用与信息组一致的 16px 定位图标、
+  13px Secondary 文字和点击复制交互，并与 `Created` 同排。
+  桌面顶部内容留白最终为 `100px`、底部为 `80px`；Hero 与人员目录共用 `12px`
+  横向内距，Company ID 到信息组为 `40px`。Edit 与 Logo 顶部对齐，定位点与
+  Company ID 垂直居中，地图同步调整视觉焦点。
 - Company ID、Website、完整地址、邮箱和电话都是点击复制控件；默认不使用常驻
   下划线，hover / focus 时显示复制反馈。
 - Team management 总数写在标题下副标题中，例如 `202 people with access`；
-  Team / Visitor 卡支持右侧箭头折叠，箭头需更大且默认更淡，展开 / 收起复用生长
-  动画。卡头线左右通开，成员行 hover 灰底左右通开；成员行分割线从内容左缘开始，
-  左侧不通到卡边，右侧继续通到卡边。卡头文字与下方成员内容同轴；折叠后不能留下
-  底部空白或底边分割线。
+  Team / Visitor 的折叠箭头紧接标题右侧，默认更淡，展开 / 收起复用生长动画。
+  箭头必须随状态平滑旋转，不能瞬间切换。Team / Visitor 区块之间不画横线，改用
+  `24px` 留白；向下状态保持对齐，右向状态相对其上移 `1px`。
+  卡头文字与下方成员内容同轴，折叠后不能留下底部空白或底边分割线。人员列标题整行
+  不渲染，不使用文字或图标表头；折叠标题和成员行保持同一左右内距。
 - 卡片收起时不能先切出圆角再播放内容关闭动画；应保持直角和底边线，直到内容完全
   收起后才变圆角。展开时同样保持圆角到内容完全展开，再恢复直角和底边线。
-- 每个成员行右侧必须有 `36px` Options 按钮，并提供本人资料编辑或其他成员的账户
-  编辑、Manage access、重置密码、禁用 / 恢复等关联操作。
+- 每个成员行右侧必须有 `36px` Options 命中区，并提供本人资料编辑或其他成员的账户
+  编辑、Manage access、重置密码、禁用 / 恢复等关联操作。默认只显示 18px 三点
+  图标，行 hover / keyboard focus 时才显示共享玻璃按钮。`Add_company_account`
+  权限满足线上角色条件时，Team 标题行显示新增按钮；新增按钮与 Options 水平居中对齐。
+- 自己的成员 Options 只显示 Edit profile 与 Modify password；Modify password
+  必须复用左下角账户中心同一个密码弹窗，不能出现 Manage access、Reset password
+  或禁用自己。他人菜单中的 Manage access 左侧图标必须与同行文字同色、同透明度。
+  成员删除入口继续按线上保持隐藏。
+- 编辑个人信息保存成功后，Organisation 与 Your teams 中的本人行必须立即自动同步
+  姓名、性别、职位、手机和头像，不允许用户再手动刷新页面。
 - Manage access 必须参考电站联系人里的权限控制弹窗，不能使用当前描边卡片样式；
   标题使用锁图标。密码重置确认图标不能过小，确认成功后必须再显示账户、邮箱、
   默认密码和登录地址的凭据弹窗，并提供复制操作。
-- 折叠后的 Team / Visitor 卡不能保留标题下空白；人员行 hover / focus 灰底必须左右
-  通开卡片。公司和账户编辑弹窗必须使用整站共享弹窗表单设计，公司标题图标不能
-  继续使用账户铅笔图标。
+- 折叠后的 Team / Visitor 不能保留标题下空白；标题与人员行 hover / focus 面必须
+  等宽、同圆角，并共用相同左右内距。身份区不可把姓名、ADMIN 和职位堆成多行；
+  头像使用 32px 且行内描边降为 `.5px`；姓名使用 14/510，展示正常大小写的
+  `Mr. / Mrs. / Mx.` 与完整姓名，职称在姓名下方并从统一左缘开始，未填写时隐藏。
+  Team 联系方式使用固定邮箱 / 电话列，电话为空时完全隐藏；Active / Disabled
+  状态和创建时间不在列表中显示。向下箭头使用 `1px`
+  光学位置，右向状态再上移 `1px`。
+  成员行与表头都不绘制横向
+  分隔线。浅色主题下 section 副标题与成员职称必须使用可读的 Secondary，不能用
+  看不清的 Tertiary。公司和账户编辑弹窗必须
+  使用整站共享弹窗表单设计，公司标题图标不能继续使用账户铅笔图标。
+- 超长成员 / 访客姓名必须在身份列内单行省略，hover 后通过共享浮层显示完整姓名，
+  不能压住邮箱或后续列。浮窗必须按内容自适应，不得固定成过宽面板；其中文字的字体、
+  字号、字重、行高和字距必须与触发的姓名字段一致。
+- Team / Visitor 两个列表同步收紧右侧布局：名称列使用 `210px`，列间距 `8px`，
+  状态列和创建时间列移除，Team 电话使用 `112px` 固定子列。被空间限制截断的
+  邮箱或电话，hover 时必须展示完整原值。Plant access 的数量与单位必须始终在同一行显示。
+- Team 联系方式内容区最左侧使用 `52px` 内留白，与列间距共同形成 `60px` 的姓名到
+  邮箱列起点间隔；Team 邮箱列固定 `190px` 并保持统一左缘右移 `16px`。电话使用固定 `112px` 子列并左对齐，不能因
+  号码长度不同而左右漂移。
+- Team 邮箱与电话列间距为 `58px`，文本视觉间隔约为 `75px`；无电话时邮箱保持固定区域
+  并省略超长内容。电话字体、字号、
+  字重、行高、字距和默认颜色必须与邮箱完全一致；hover / focus 仅高亮当前邮箱或
+  电话，不能两项同时变深。
+- 鼠标 hover 在成员行或内容区域时，滚轮仍必须滚动页面；Own company 不能再由内层
+  详情容器截获纵向滚动。
+- Team 与 Visitor 都按 ADMIN、本人、可用账号、不可用账号的优先级稳定排序；同一
+  优先级保持接口原顺序。
+- 公司编辑必须支持 Logo 上传。预览使用圆角矩形而不是头像圆形；没有 Logo 时显示
+  公司缩写。Logo 和按钮必须像联系人资料弹窗一样居中对齐，按钮放在预览下方；
+  不显示冗余的 `Company logo` 标签和格式说明。支持 JPEG / PNG，上传后立即更新
+  预览，并随公司 Save changes 保存。
+- 公司编辑以及成员 / 访客新增、编辑弹窗中的选择器阴影不能被字段或表单容器裁切。
+- 公司Website 保持可选，但填入后必须通过 URL 格式校验；允许 `https://example.com`、
+  `www.example.com` 和 `example.com/path`，拒绝其他协议、空白和无域名文本。
 - 页面滚动条使用共享样式与交互，位于工作区最右侧并保留外缘留白，不能停在内容
   列右缘。
 - `/organisation` 上 Quick search 必须正常打开全屏搜索、聚焦输入并在 Escape 后
@@ -55,7 +183,28 @@
 - 公司树选择后必须真实读取公司、成员和访客；当前测试环境从自身公司下读取 124 个
   可见公司节点，点击子节点后重新请求对应数据与地图。
 - 当前只接测试环境。公司编辑、成员编辑、权限维护、重置密码和启停状态已按测试
-  接口接入；访客写入和正式环境仍未授权。自动化不得提交真实公司或账户写操作。
+  接口接入；新增访客也接测试接口，正式环境仍未授权。自动化不得提交真实公司、
+  账户或访客写操作。
+- 新增团队成员表单中 Gender / Name / Email 为必填并显示星号，Gender 选择器紧贴其
+  紧凑列宽，右侧不能保留空白。测试代理必须允许 `POST /user`；添加成功后立即显示
+  账户、邮箱、默认密码和登录地址凭据弹窗，并支持 Copy all。
+- Visitor 标题右侧在 `Add_visitor` 权限下显示同轴加号。新增访客弹窗包含
+  Gender / Name / Email / Mobile 与 Plant access；新增和编辑访客共用 `Gender`，
+  不再显示 `Title`。可绑定电站由
+  `POST /v2/plant/available/list/{companyId}` 读取，支持搜索多选。电站选项必须使用
+  与 Site details Owner 权限一致的 18px 圆形勾选，不显示原生方形 checkbox；列表
+  固定 `210px` 高，Loading / 空态 / 错误与 Retry 在视口内覆盖，异步加载时弹窗
+  不得改变高度或卡顿。提交 `POST /visitor/save`。成功后刷新访客并显示可 Copy all
+  的 `Visitor created` 凭据弹窗。测试代理必须允许这两个接口。
+- 每个 Visitor 行右侧必须有 Options，并按权限提供编辑、重置密码、禁用/恢复和
+  删除；菜单样式与成员 Options 共用共享玻璃和菜单组件。
+- Visitor 的 Plant access 为空时仅显示 `--`，不能显示 `No plant access`。有电站时
+  鼠标 hover 或键盘 focus 直接打开浮窗，不需要点击；浮窗标题 `Plant access` 隐藏，
+  只保留电站列表，并保证指针从触发文字移入浮窗后不会立即关闭。
+- Organisation 的加载骨架必须和真实页面结构对齐，不得沿用通用状态卡轮廓。公司详情
+  骨架需表现 Logo、标题 / Company ID、两列元数据、目录标题和成员行；公司树骨架需
+  按真实行高表现公司标记和名称。
+- Team / Visitor 行统一隐藏成员与访客创建时间；公司 Hero 的创建时间保留。
 
 ## 2026-12-03 全屏浮窗背景动画
 
@@ -1056,7 +1205,7 @@
 - 姓名、邮箱、头像和底部职称读取 `/user/current` 的 `name / email / avatar / position`。职称只使用 `position`，不得再把 `roleNameList[0]` 当作职称。有头像图片时直接显示图片 + 1px 描边 + 外阴影并隐藏英文首字母；字段缺失或图片加载失败时才回退共享填色 Avatar + 英文首字母。
 - 条目固定为 `Edit Profile / Download APP / Modify Password / Logout`。使用用户提供的账户语义实心图标；菜单文字 `13px`、左侧图标盒 `20px`、行高与点击区域保持共享 36px。不能通过缩小行高或命中区实现视觉收紧。底部账户按钮内 `CW` 必须保持原字号。
 - Edit Profile 与 Modify Password 已接入测试 API，不再只显示“未接入”提示。资料弹窗包含头像、称谓、姓名、职位、只读邮箱和手机；保存调用 `PUT /user/current` 后重新读取用户。密码弹窗提供旧密码、新密码、确认密码和显隐，至少 `6` 位且同时包含大小写字母和数字，成功后重新登录。
-- 资料和密码弹窗使用桌面约 `520px` 的共享 `.wd-modal-panel--narrow`。头像与 Change photo 必须居中上下排列；删除头像上传说明文字；Title 与 Name 间距约 `8px`；Title Select 必须撑满自身列、可点击展开并位于 Modal 之上；操作栏分隔线左右通栏，操作区贴齐弹窗底边。
+- 资料和密码弹窗使用桌面约 `520px` 的共享 `.wd-modal-panel--narrow`。头像与 Change photo 必须居中上下排列；删除头像上传说明文字；Gender 与 Name 间距约 `8px`；Gender Select 必须撑满自身列、可点击展开并位于 Modal 之上；操作栏分隔线左右通栏，操作区贴齐弹窗底边。
 - Change photo 必须真实接入测试 OSS：`GET /oss/token`，本地预览经同源 `/dev/avatar-upload` 完成 OSS V4 `public-read` 上传，成功后才更新预览并随资料保存提交 URL；不得保留占位提示或伪造上传成功。
 - Download APP 复用登录页二维码弹窗。Logout 必须先打开共享危险确认弹窗；Cancel、Escape、遮罩或程序关闭都保留会话，只有确认 Logout 才调用 `GET /logout`、清理测试会话并进入 `/login`。
 - Language 只在右上角显示，使用 `Aa` 图标，图标盒约 `22px`，但按钮外框和其他顶栏工具尺寸不变；账户浮窗不重复语言切换。

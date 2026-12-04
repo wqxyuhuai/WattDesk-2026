@@ -129,12 +129,12 @@ export function openAccountProfileDialog({
 
  const row=text("div","account-profile-name-row");
  const sexControl=createSelectControl({
-  label:"Title",
+  label:"Gender",
   value:initial.sex,
   options:GENDERS,
   variant:"adaptive",
   className:"account-dialog-select",
-  chooseLabel:"Choose title",
+  chooseLabel:"Choose gender",
   registerPanel,
   close,
   toggle,

@@ -36,8 +36,11 @@ const apiProxyRules = new Set([
   'GET /user/email/check',
   'GET /user/v2/list',
   'GET /user/list',
+  'POST /user',
   'POST /visitor/plant/bind',
   'POST /visitor/plant/unbind',
+  'POST /visitor/save',
+  'POST /visitor/update',
   'GET /plant/pic/list',
   'POST /v2/plant/page',
   'GET /plant/messageCenter/unread',
@@ -122,6 +125,10 @@ const isAllowedApiProxyRoute = (method, path) =>
     path === '/plant/pic' ||
     path === '/visitor/plant/bind' ||
     path === '/visitor/plant/unbind' ||
+    path === '/visitor/update' ||
+    /^\/v2\/plant\/available\/list\/[^/]+$/.test(path) ||
+    /^\/visitor\/delete\/[^/]+$/.test(path) ||
+    /^\/visitor\/password\/reset\/[^/]+$/.test(path) ||
     /^\/visitor\/plant\/list\/[^/]+$/.test(path) ||
     /^\/visitor\/company\/list\/[^/]+$/.test(path) ||
     /^\/plant\/product\/replace(?:\/precheck)?$/.test(path)
@@ -138,6 +145,7 @@ const isAllowedApiProxyRoute = (method, path) =>
     path === '/company' ||
     path === '/user' ||
     path === '/user/status' ||
+    path === '/visitor/status/update' ||
     path === '/v2/plant' ||
     path === '/v2/plant/focus' ||
     /^\/user\/password\/reset\/[^/]+$/.test(path) ||

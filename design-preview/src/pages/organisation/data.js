@@ -1,7 +1,8 @@
+import {assetURL} from "../../components/icons.js";
+
 function company(record) {
   return Object.freeze({...record});
 }
-
 function user(record) {
   return Object.freeze({
     roleNames: Object.freeze(record.roleNames || ['MANAGER']),
@@ -120,6 +121,7 @@ const USERS = Object.freeze({
       email: 'carl.wang@wattsonic.com',
       mobile: '+86 122 5550 1225',
       position: 'Product designer',
+      gender: 1,
       avatar: null,
       roleNames: ['ADMIN', 'MANAGER'],
       createdAt: Date.UTC(2024, 1, 26, 8, 22, 30),
@@ -130,6 +132,7 @@ const USERS = Object.freeze({
       email: 'anna.keller@wattsonic.com',
       mobile: '+49 561 4402 118',
       position: 'Regional operations',
+      gender: 2,
       avatar: null,
       roleNames: ['MANAGER'],
       createdAt: Date.UTC(2025, 3, 3, 10, 40, 12),
@@ -139,7 +142,8 @@ const USERS = Object.freeze({
       name: 'Liam Novak',
       email: 'liam.novak@wattsonic.com',
       mobile: '+43 1 934 811',
-      position: 'Technical support',
+      position: null,
+      gender: 1,
       avatar: null,
       roleNames: ['MANAGER'],
       createdAt: Date.UTC(2025, 5, 18, 6, 12, 45),
@@ -150,6 +154,7 @@ const USERS = Object.freeze({
       email: 'vera.hoffman@wattsonic.com',
       mobile: null,
       position: 'Service coordinator',
+      gender: 2,
       avatar: null,
       roleNames: ['MANAGER'],
       active: false,
@@ -163,6 +168,7 @@ const USERS = Object.freeze({
       email: 'b.breuer@mtec-systems.com',
       mobile: '+43 664 200 184',
       position: 'Managing director',
+      gender: 1,
       avatar: null,
       roleNames: ['ADMIN', 'MANAGER'],
       createdAt: Date.UTC(2024, 2, 8, 9, 21, 37),
@@ -173,6 +179,7 @@ const USERS = Object.freeze({
       email: 'e.fischer@mtec-systems.com',
       mobile: '+43 664 200 217',
       position: 'Service lead',
+      gender: 2,
       avatar: null,
       roleNames: ['MANAGER'],
       createdAt: Date.UTC(2025, 0, 16, 11, 32, 2),
@@ -185,6 +192,7 @@ const USERS = Object.freeze({
       email: 'elin.sjoberg@wattsonic.se',
       mobile: '+46 70 418 22 10',
       position: 'Regional manager',
+      gender: 2,
       avatar: null,
       roleNames: ['ADMIN', 'MANAGER'],
       createdAt: Date.UTC(2025, 1, 12, 14, 18, 4),
@@ -212,9 +220,7 @@ const VISITORS = Object.freeze({
       mobile: null,
       active: false,
       createdAt: Date.UTC(2025, 6, 19, 13, 42, 12),
-      plants: Object.freeze([
-        Object.freeze({id: 'p03', name: 'Lipovec'}),
-      ]),
+      plants: Object.freeze([]),
     }),
   ]),
   'company-mtec': Object.freeze([
@@ -232,19 +238,52 @@ const VISITORS = Object.freeze({
   'company-north': Object.freeze([]),
 });
 
+const VISITOR_PLANT_OPTIONS = Object.freeze({
+  'company-wattdesk': Object.freeze([
+    {id:'p01',name:'Sunrise Solar Station'},
+    {id:'p02',name:'Westpark rooftop'},
+    {id:'p03',name:'Lipovec'},
+    {id:'p04',name:'Northwind commercial'},
+    {id:'p05',name:'Neue Messe Süd'},
+    {id:'p06',name:'Riverside warehouse'},
+  ]),
+  'company-mtec': Object.freeze([
+    {id:'p01',name:'Sunrise Solar Station'},
+    {id:'p07',name:'Vienna office array'},
+  ]),
+  'company-north': Object.freeze([
+    {id:'p08',name:'Åmål harbor rooftop'},
+  ]),
+});
+
 const permissionTemplates = () => [
-  {permitGroupId:'plants',permitGroupName:'Plants',displayStatus:1},
-  {permitGroupId:'service',permitGroupName:'Service tickets',displayStatus:1},
-  {permitGroupId:'energy',permitGroupName:'Energy analytics',displayStatus:0},
-  {permitGroupId:'reports',permitGroupName:'Reports and exports',displayStatus:0},
+  {permitGroupId:'plants',permitGroupName:'Plants',displayStatus:1,icon:assetURL('asset-6.svg')},
+  {permitGroupId:'service',permitGroupName:'Service tickets',displayStatus:1,icon:assetURL('icons/settings/networking.svg')},
+  {permitGroupId:'energy',permitGroupName:'Energy analytics',displayStatus:0,icon:assetURL('statistics.svg')},
+  {permitGroupId:'reports',permitGroupName:'Reports and exports',displayStatus:0,icon:assetURL('icons/settings/parameter-export.svg')},
 ];
 
 export function createStubOrganisationStore() {
   const companyOverrides = new Map();
   const userOverrides = new Map();
+  const visitorOverrides = new Map();
+  const createdUsers = new Map();
+  const createdVisitors = new Map();
+  const deletedVisitors = new Set();
+  let createdUserSequence = 0;
+  let createdVisitorSequence = 0;
   const companyFor = companyId => companyOverrides.get(companyId) || COMPANIES[companyId];
-  const usersFor = companyId => (USERS[companyId] || USERS['company-mtec'])
+  const usersFor = companyId => [
+    ...(USERS[companyId] || USERS['company-mtec']),
+    ...(createdUsers.get(companyId) || []),
+  ]
     .map(user => userOverrides.get(user.id) || user);
+  const visitorsFor = companyId => [
+    ...(VISITORS[companyId] || Object.freeze([])),
+    ...(createdVisitors.get(companyId) || []),
+  ]
+    .filter(visitor => !deletedVisitors.has(visitor.id))
+    .map(visitor => visitorOverrides.get(visitor.id) || visitor);
 
   return Object.freeze({
     listTree() {
@@ -274,7 +313,10 @@ export function createStubOrganisationStore() {
       return usersFor(companyId);
     },
     listVisitors(companyId) {
-      return VISITORS[companyId] || Object.freeze([]);
+      return visitorsFor(companyId);
+    },
+    listVisitorPlants(companyId) {
+      return VISITOR_PLANT_OPTIONS[companyId] || VISITOR_PLANT_OPTIONS['company-mtec'];
     },
     updateCompany(payload) {
       const current = companyFor(payload.id || payload.companyId || 'company-wattdesk');
@@ -287,6 +329,99 @@ export function createStubOrganisationStore() {
       companyOverrides.set(updated.id, updated);
       return updated;
     },
+    uploadAvatar(file) {
+      return new Promise((resolve, reject) => {
+        if (!file || !/^image\/(?:png|jpeg)$/.test(file.type)) {
+          reject(new Error('Select a JPEG or PNG logo to upload.'));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Company logo could not be read.'));
+        reader.readAsDataURL(file);
+      });
+    },
+    addUser(payload) {
+      const companyId = payload.companyId || 'company-wattdesk';
+      const created = Object.freeze({
+        id: `user-created-${++createdUserSequence}`,
+        companyId,
+        name: payload.name,
+        email: payload.email,
+        mobile: payload.mobile || null,
+        position: payload.position || null,
+        gender: Number(payload.sex),
+        avatar: null,
+        roleNames: Object.freeze(['MANAGER']),
+        active: true,
+        createdAt: Date.now(),
+      });
+      createdUsers.set(companyId, [
+        ...(createdUsers.get(companyId) || []),
+        created,
+      ]);
+      return created;
+    },
+    addVisitor(payload) {
+      const companyId = payload.companyId || 'company-wattdesk';
+      const available = VISITOR_PLANT_OPTIONS[companyId] || [];
+      const selected = new Set((payload.plantIds || []).map(String));
+      const created = Object.freeze({
+        id: `visitor-created-${++createdVisitorSequence}`,
+        companyId,
+        name: payload.name,
+        email: payload.email,
+        mobile: payload.mobile || null,
+        gender: Number(payload.gender),
+        active: true,
+        accountStatus: 1,
+        createdAt: Date.now(),
+        plants: Object.freeze(
+          available
+            .filter(plant => selected.has(String(plant.id)))
+            .map(plant => Object.freeze({...plant})),
+        ),
+      });
+      createdVisitors.set(companyId, [
+        ...(createdVisitors.get(companyId) || []),
+        created,
+      ]);
+      return created;
+    },
+    updateVisitor(visitorId, payload) {
+      const companyId = [...Object.keys(VISITORS)].find(id =>
+        visitorsFor(id).some(visitor => visitor.id === visitorId)
+      ) || 'company-wattdesk';
+      const base = visitorsFor(companyId).find(visitor => visitor.id === visitorId);
+      const updated = Object.freeze({
+        ...base,
+        ...payload,
+        id: visitorId,
+        gender: Number(payload.sex ?? payload.gender ?? base?.gender ?? 1),
+      });
+      visitorOverrides.set(visitorId, updated);
+      return updated;
+    },
+    resetVisitorPassword() {
+      return true;
+    },
+    setVisitorStatus(visitorId, status) {
+      const companyId = [...Object.keys(VISITORS)].find(id =>
+        visitorsFor(id).some(visitor => visitor.id === visitorId)
+      ) || 'company-wattdesk';
+      const base = visitorsFor(companyId).find(visitor => visitor.id === visitorId);
+      const updated = Object.freeze({
+        ...base,
+        active: Number(status) === 1,
+        accountStatus: Number(status),
+      });
+      visitorOverrides.set(visitorId, updated);
+      return true;
+    },
+    deleteVisitor(visitorId) {
+      deletedVisitors.add(visitorId);
+      return true;
+    },
     updateUser(userId, payload) {
       const base = usersFor(payload.companyId || 'company-wattdesk')
         .find(user => user.id === userId);
@@ -294,6 +429,7 @@ export function createStubOrganisationStore() {
         ...base,
         ...payload,
         id: userId,
+        gender: Number(payload.sex),
       });
       userOverrides.set(userId, updated);
       return updated;

@@ -110,6 +110,21 @@ export function formatTimestamp(value,{
   return formatAbsoluteTime(date,{timeZone});
 }
 
+export function formatRelativeTime(value,{now=Date.now()}={}){
+  const date=asDate(value);
+  const elapsed=Math.max(0,Number(now)-date.getTime());
+  if(elapsed<10*SECOND)return "Just now";
+  if(elapsed<MINUTE)return plural(Math.floor(elapsed/SECOND),"second");
+  if(elapsed<HOUR)return plural(Math.floor(elapsed/MINUTE),"minute");
+  if(elapsed<DAY)return plural(Math.floor(elapsed/HOUR),"hour");
+  if(elapsed<30*DAY)return plural(Math.floor(elapsed/DAY),"day");
+  if(elapsed<365*DAY){
+    const months=Math.max(1,Math.floor(elapsed/(30.4375*DAY)));
+    return plural(months,"month");
+  }
+  return plural(Math.max(1,Math.floor(elapsed/(365*DAY))),"year");
+}
+
 export function formatAgeMinutes(minutes,{now=Date.now(),absoluteAfter=RELATIVE_TIME_WINDOW,timeZone}={}){
   return formatTimestamp(dateFromAgeMinutes(minutes,{now}),{now,absoluteAfter,timeZone});
 }

@@ -180,6 +180,8 @@ let serviceTicketsPage;
 let cellBalancePage;
 let moduleBalancePage;
 let authPage;
+let ownCompanyPage=null;
+let teamsPage=null;
 let notificationCenter=null;
 function openRoute(route,options){return workspace?.openRoute(route,options);}
 function openRouteInNewTab(route,options){return workspace?.openRouteInNewTab(route,options);}
@@ -200,6 +202,10 @@ function syncOrganisationNavigation(access){
   const row=document.querySelector(`.target-nav[data-route="${route}"]`);
   if(row)row.hidden=access?.canView===false;
  }
+}
+function syncOrganisationAccount(user){
+  ownCompanyPage?.syncCurrentUser?.(user);
+  teamsPage?.syncCurrentUser?.(user);
 }
 function refreshNavigationAccess(){
  void deviceTrackRepository.getAccess()
@@ -446,7 +452,7 @@ try{
   console.error("Device track view failed to mount",error);
 }
 try{
-  const ownCompanyPage=createOrganisationPage({
+  ownCompanyPage=createOrganisationPage({
     glass,
     repository:organisationRepository,
     mode:"current",
@@ -464,12 +470,16 @@ try{
       close,
       toggle,
       toast,
-      onUpdated:user=>renderAccountUserInChrome(user)
+      onUpdated:user=>{
+        renderAccountUserInChrome(user);
+        syncOrganisationAccount(user);
+      }
     }),
+    onModifyCurrentPassword:openCurrentPasswordDialog,
     onAccessChange:syncOrganisationNavigation
   });
   workspace.registerRouteView("org",ownCompanyPage);
-  const teamsPage=createOrganisationPage({
+  teamsPage=createOrganisationPage({
     glass,
     repository:organisationRepository,
     mode:"teams",
@@ -486,8 +496,12 @@ try{
       close,
       toggle,
       toast,
-      onUpdated:user=>renderAccountUserInChrome(user)
+      onUpdated:user=>{
+        renderAccountUserInChrome(user);
+        syncOrganisationAccount(user);
+      }
     }),
+    onModifyCurrentPassword:openCurrentPasswordDialog,
     onAccessChange:syncOrganisationNavigation
   });
   workspace.registerRouteView("your-teams",teamsPage);
@@ -573,6 +587,21 @@ function runAccountAction(action){
  close();
  action?.();
 }
+function openCurrentPasswordDialog(){
+  return runAccountAction(()=>openAccountPasswordDialog({
+    glass,
+    repository:authRepository,
+    toast,
+    onPasswordChanged:()=>{
+      authRepository.clearSession();
+      clearCachedAccountUser();
+      clearPlantsCache();
+      clearDevicesAccessCache();
+      moduleBalancePage?.reset?.();
+      openRoute("auth",{params:{screen:"login"}});
+    }
+  }));
+}
 function openLogoutConfirmation(){
  return createConfirmDialog({
   glass,
@@ -609,22 +638,13 @@ targetChrome.user.addEventListener("click",()=>{
     close,
     toggle,
     toast,
-    onUpdated:user=>renderAccountUserInChrome(user)
-   })),
-   onDownloadApp:()=>runAccountAction(()=>openAppDownloadDialog({glass})),
-   onModifyPassword:()=>runAccountAction(()=>openAccountPasswordDialog({
-    glass,
-    repository:authRepository,
-    toast,
-    onPasswordChanged:()=>{
-     authRepository.clearSession();
-     clearCachedAccountUser();
-     clearPlantsCache();
-     clearDevicesAccessCache();
-     moduleBalancePage?.reset?.();
-     openRoute("auth",{params:{screen:"login"}});
+    onUpdated:user=>{
+      renderAccountUserInChrome(user);
+      syncOrganisationAccount(user);
     }
    })),
+   onDownloadApp:()=>runAccountAction(()=>openAppDownloadDialog({glass})),
+   onModifyPassword:openCurrentPasswordDialog,
    onLogout:()=>runAccountAction(openLogoutConfirmation)
   });
   return registerPanel(panel,targetChrome.user,{label:"Account menu",radius:24});

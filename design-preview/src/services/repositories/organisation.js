@@ -2,8 +2,13 @@ import {
   mapCompanyTree,
   mapOrganisationCompany,
   mapOrganisationUsers,
+  mapOrganisationVisitorPlantOptions,
   mapOrganisationVisitors,
 } from '../adapters/organisation.js';
+import {
+  uploadAvatarFile,
+  uploadAvatarThroughLocalProxy,
+} from '../plant-picture-upload.js';
 
 function requireClient(client) {
   if (!client) throw new Error('Live organisation data requires an API client.');
@@ -36,6 +41,10 @@ export function createOrganisationRepository({
           canManageAuthority: true,
           canAddUser: true,
           canAddVisitor: true,
+          canEditVisitor: true,
+          canResetVisitorPassword: true,
+          canControlVisitor: true,
+          canDeleteVisitor: true,
         });
       }
       if (accessPromise) return accessPromise;
@@ -57,6 +66,10 @@ export function createOrganisationRepository({
             canManageAuthority: false,
             canAddUser: false,
             canAddVisitor: false,
+            canEditVisitor: false,
+            canResetVisitorPassword: false,
+            canControlVisitor: false,
+            canDeleteVisitor: false,
           });
         }
         const rows = await requireClient(client).get(
@@ -82,6 +95,10 @@ export function createOrganisationRepository({
           canManageAuthority: can('Edit_org_account_authority'),
           canAddUser: can('Add_company_account'),
           canAddVisitor: can('Add_visitor'),
+          canEditVisitor: can('Edit_visitor'),
+          canResetVisitorPassword: can('Reset_visitor_password'),
+          canControlVisitor: can('Control_visitor_account'),
+          canDeleteVisitor: can('Delete_visitor'),
         });
       })().catch(error => {
         accessPromise = null;
@@ -135,9 +152,72 @@ export function createOrganisationRepository({
       );
     },
 
+    async listVisitorPlants(companyId) {
+      const id = String(companyId || '').trim();
+      if (!id) return Object.freeze([]);
+      if (!live) return stub.listVisitorPlants?.(id) ?? Object.freeze([]);
+      return mapOrganisationVisitorPlantOptions(
+        await requireClient(client).post(
+          `/v2/plant/available/list/${encodeURIComponent(id)}`,
+        ),
+      );
+    },
+
     async updateCompany(payload) {
       if (!live) return stub.updateCompany?.(payload) ?? null;
       return requireClient(client).put('/company', payload);
+    },
+
+    async createUser(payload) {
+      if (!live) return stub.addUser?.(payload) ?? null;
+      return requireClient(client).post('/user', payload);
+    },
+
+    async createVisitor(payload) {
+      if (!live) return stub.addVisitor?.(payload) ?? null;
+      return requireClient(client).post('/visitor/save', payload);
+    },
+
+    async updateVisitor(visitorId, payload) {
+      if (!live) return stub.updateVisitor?.(visitorId, payload) ?? null;
+      return requireClient(client).post('/visitor/update', {
+        userId: visitorId,
+        ...payload,
+      });
+    },
+
+    async resetVisitorPassword(visitorId) {
+      if (!live) return stub.resetVisitorPassword?.(visitorId) ?? true;
+      return requireClient(client).post(
+        `/visitor/password/reset/${encodeURIComponent(visitorId)}`,
+      );
+    },
+
+    async setVisitorStatus(visitorId, status) {
+      if (!live) return stub.setVisitorStatus?.(visitorId, status) ?? true;
+      return requireClient(client).put('/visitor/status/update', {
+        userId: visitorId,
+        status,
+      });
+    },
+
+    async deleteVisitor(visitorId) {
+      if (!live) return stub.deleteVisitor?.(visitorId) ?? true;
+      return requireClient(client).post(
+        `/visitor/delete/${encodeURIComponent(visitorId)}`,
+      );
+    },
+
+    async uploadAvatar(file) {
+      if (!live) return stub.uploadAvatar?.(file) ?? '';
+      const credentials = await requireClient(client).get('/oss/token');
+      const localPreview =
+        globalThis.location?.hostname === '127.0.0.1' ||
+        globalThis.location?.hostname === 'localhost' ||
+        globalThis.location?.hostname === '::1';
+      return localPreview
+        ? uploadAvatarThroughLocalProxy({file, credentials})
+        : uploadAvatarFile({file, credentials});
     },
 
     async updateUser(userId, payload, {current = false} = {}) {

@@ -1,5 +1,5 @@
 import {createTextElement as text} from "../../foundations/dom.js";
-import {formatAbsoluteTime} from "../../foundations/time.js";
+import {formatAbsoluteTime,formatRelativeTime} from "../../foundations/time.js";
 import {createPageHeader} from "../../components/page-header.js";
 import {createStandardButton} from "../../components/controls.js";
 import {
@@ -13,12 +13,65 @@ import {createAvatar} from "../../components/avatar.js";
 import {createSkeleton} from "../../components/skeleton.js";
 import {createMapboxStaticMap} from "../../components/mapbox-static-map.js";
 import {bindDisclosure} from "../../components/disclosure.js";
+import {createSelectControl} from "../../components/select-control.js";
 import {
   createDialogTitleIcon,
   createModalDialog,
 } from "../../components/modal-dialog.js";
 import {createConfirmDialog} from "../../components/confirm-dialog.js";
 import {menuList,mountMenu,menuRow} from "../../components/menu-popover.js";
+import {motionDuration,motionEasing,reducedMotion} from "../../foundations/motion.js";
+import {
+  animateSettingsPageEnter,
+  animateSettingsPageTransition,
+} from "../../components/settings-page-transition.js";
+
+const GENDERS=Object.freeze([
+  {value:"1",label:"Mr."},
+  {value:"2",label:"Mrs."},
+  {value:"0",label:"Mx."},
+]);
+
+function genderPrefix(value){
+  return GENDERS.find(option=>option.value===String(value??""))?.label||"";
+}
+
+function displayPersonName(person){
+  const name=String(person?.name||"").trim();
+  if(/^(?:mr|mrs|ms|mx)\.?\s/i.test(name))return name;
+  const prefix=genderPrefix(person?.gender);
+  return prefix?`${prefix} ${name}`:name;
+}
+
+function sortByAccountPriority(rows,currentUserId){
+  const rank=person=>{
+    if(Array.isArray(person?.roleNames)&&person.roleNames.includes("ADMIN"))return 0;
+    if(String(person?.id||"")===String(currentUserId||""))return 1;
+    return person?.active?2:3;
+  };
+  return [...rows].sort((left,right)=>rank(left)-rank(right));
+}
+
+export function mergeCurrentUserRow(rows,updated){
+  const userId=String(updated?.userId||updated?.id||"");
+  if(!userId)return rows;
+  return rows.map(row=>{
+    if(String(row?.id||"")!==userId)return row;
+    const next={
+      ...row,
+      name:updated.name??row.name,
+      gender:updated.sex??updated.gender??row.gender,
+      avatar:updated.avatar??row.avatar,
+    };
+    if(Object.hasOwn(updated,"position")){
+      next.position=String(updated.position||"").trim()||null;
+    }
+    if(Object.hasOwn(updated,"mobile")){
+      next.mobile=String(updated.mobile||"").trim()||null;
+    }
+    return Object.freeze(next);
+  });
+}
 
 function initials(value,length=2){
   return String(value||"?")
@@ -66,9 +119,28 @@ function companyCreatedLabel(value){
   return formatAbsoluteTime(Number(value));
 }
 
-function parseCountry(address){
-  const values=String(address||"").split(",").map(value=>value.trim()).filter(Boolean);
-  return values.at(-1)||"";
+function companyCreatedRelativeLabel(value){
+  if(!value)return "--";
+  return `Created ${formatRelativeTime(Number(value))}`;
+}
+
+function companyWebsiteError(value){
+  const normalized=String(value||"").trim();
+  if(!normalized)return "";
+  if(/\s/.test(normalized))return "Enter a valid website URL.";
+  if(/^[a-z][a-z\d+.-]*:/i.test(normalized)&&!/^https?:\/\//i.test(normalized)){
+    return "Enter a valid website URL.";
+  }
+  try{
+    const parsed=new URL(/^https?:\/\//i.test(normalized)?normalized:`https://${normalized}`);
+    const validProtocol=parsed.protocol==="http:"||parsed.protocol==="https:";
+    const validHost=parsed.hostname==="localhost"||parsed.hostname.includes(".");
+    return validProtocol&&validHost&&!parsed.username&&!parsed.password
+      ?""
+      :"Enter a valid website URL.";
+  }catch{
+    return "Enter a valid website URL.";
+  }
 }
 
 function copyAddress(address,toast){
@@ -163,13 +235,15 @@ function highlightName(name,query){
   return copy;
 }
 
-function createInfoMetric(label,value,{iconFile="",className="",onCopy=null,onOpen=null}={}){
+function createInfoMetric(label,value,{iconFile="",iconURL="",className="",onCopy=null,onOpen=null,title=""}={}){
   const metric=text("div",["organisation-metric",className].filter(Boolean).join(" "));
-  if(iconFile){
-    metric.append(createMaskedIcon(opaqueMaskURL(iconFile),"organisation-metric-icon"));
+  const displayValue=String(value??"").trim()||"--";
+  metric.setAttribute("aria-label",`${label}: ${displayValue}`);
+  const resolvedIconURL=iconURL||(iconFile?opaqueMaskURL(iconFile):"");
+  if(resolvedIconURL){
+    metric.append(createMaskedIcon(resolvedIconURL,"organisation-metric-icon"));
   }
   const copy=text("span","organisation-metric-copy");
-  const displayValue=String(value??"").trim()||"--";
   const actionable=onCopy||onOpen;
   const valueNode=actionable&&displayValue!=="--"
     ?text(
@@ -192,30 +266,10 @@ function createInfoMetric(label,value,{iconFile="",className="",onCopy=null,onOp
     valueNode.title=`Open ${label.toLocaleLowerCase("en")}`;
     valueNode.addEventListener("click",()=>onOpen(displayValue));
   }
-  copy.append(
-    text("span","organisation-metric-label",label,"Caption1/Regular"),
-    valueNode
-  );
+  if(title)valueNode.title=title;
+  copy.append(valueNode);
   metric.append(copy);
   return metric;
-}
-
-function statusPill(active){
-  const pill=text("span","organisation-status-pill");
-  pill.dataset.active=String(Boolean(active));
-  pill.append(
-    text("span","organisation-status-dot"),
-    text("span","organisation-status-label",active?"Active":"Disabled","Caption1/Emphasized")
-  );
-  return pill;
-}
-
-function timeNode(value,className="organisation-time",typeStyle="Footnote/Regular"){
-  if(!value)return text("span",className,"--",typeStyle);
-  const node=text("time",className,companyCreatedLabel(value),typeStyle);
-  node.dateTime=new Date(Number(value)).toISOString();
-  node.title=companyCreatedLabel(value);
-  return node;
 }
 
 function createDialogField({
@@ -223,7 +277,8 @@ function createDialogField({
   value="",
   type="text",
   maxLength=160,
-  disabled=false
+  disabled=false,
+  required=false
 }={}){
   const group=text("label","plants-device-field organisation-dialog-field");
   const surface=text("span","plants-device-field-control wd-edit-field wd-edit-field--adaptive organisation-dialog-field-surface");
@@ -234,16 +289,25 @@ function createDialogField({
   input.placeholder=label;
   input.maxLength=maxLength;
   input.disabled=disabled;
+  input.required=required;
   input.autocomplete="off";
   input.setAttribute("aria-label",label);
+  if(required)input.setAttribute("aria-required","true");
   const error=text("span","plants-device-form-error organisation-dialog-field-error");
   error.hidden=true;
   surface.append(input);
-  group.append(text("span","plants-device-field-label organisation-dialog-field-label",label,"Footnote/Regular"),surface,error);
+  const labelNode=text("span","plants-device-field-label organisation-dialog-field-label",label,"Footnote/Regular");
+  if(required){
+    const requiredMark=text("span","organisation-required-mark","*","Footnote/Regular");
+    requiredMark.setAttribute("aria-hidden","true");
+    labelNode.append(requiredMark);
+  }
+  group.append(labelNode,surface,error);
   return {
     group,
     surface,
     input,
+    error,
     setError(message=""){
       const invalid=Boolean(message);
       surface.classList.toggle("is-invalid",invalid);
@@ -266,6 +330,7 @@ export function createOrganisationPage({
   onOpenPlant=()=>{},
   onOpenCompany=()=>{},
   onAccessChange=()=>{},
+  onModifyCurrentPassword=null,
 }){
   const ownCompanyView=mode==="current"||mode==="own";
   const pageLabel=ownCompanyView?"Wattsonic Technology":"Your teams";
@@ -280,7 +345,7 @@ export function createOrganisationPage({
   const scrollHost=text("div","organisation-scroll-host");
   const viewport=text("div","organisation-scroll");
   const content=text("div","organisation-content");
-  const treePanel=text("aside","organisation-tree-panel wd-discussion-card");
+  const treePanel=text("aside","organisation-tree-panel");
   const treeTop=text("div","organisation-tree-top");
   const treeHeading=text("div","organisation-tree-heading");
   const treeHeadingCopy=text("span","organisation-tree-heading-copy");
@@ -310,6 +375,10 @@ export function createOrganisationPage({
   const detail=text("main","organisation-detail");
   detail.setAttribute("aria-label","Organisation details");
   detail.hidden=!ownCompanyView;
+  const detailScrollHost=text("div","organisation-detail-scroll-host");
+  const detailViewport=text("div","organisation-detail-scroll");
+  detailScrollHost.append(detailViewport);
+  detail.append(detailScrollHost);
   treePanel.hidden=ownCompanyView;
   content.classList.toggle("is-unselected",!ownCompanyView);
   content.classList.toggle("is-own-company",ownCompanyView);
@@ -326,7 +395,8 @@ export function createOrganisationPage({
     elastic:false,
     visibility:"always",
     railGutter:4,
-    bottomInset:10
+    topFade:24,
+    bottomInset:0
   });
   const pageScroll=createScrollFeedback({
     host:scrollHost,
@@ -336,6 +406,16 @@ export function createOrganisationPage({
     visibility:"always",
     bottomInset:10
   });
+  const detailScroll=ownCompanyView
+    ?{sync(){},destroy(){}}
+    :createScrollFeedback({
+      host:scrollHost,
+      viewport:detailViewport,
+      elastic:false,
+      visibility:"always",
+      bottomInset:10
+    });
+  detailScroll.element?.classList.add("organisation-detail-scroll-feedback");
 
   let loaded=false;
   let loading=false;
@@ -359,11 +439,11 @@ export function createOrganisationPage({
   let treeSkeleton=null;
   let detailSkeleton=null;
   let pendingScrollTop=0;
+  let detailViewTransition=null;
+  let detailViewTransitionGeneration=0;
   let actionGlassObserver=null;
   const observedActionButtons=new Set();
   const mountedActionButtons=new Set();
-
-  treePanel.classList.add("wd-discussion-card");
 
   function resetActionSurfaces(){
     actionGlassObserver?.disconnect();
@@ -398,13 +478,34 @@ export function createOrganisationPage({
     actionGlassObserver.observe(button);
   }
 
+  function bindRowActionGlass(row,button){
+    if(!glass)return;
+    const mount=()=>{
+      if(mountedActionButtons.has(button))return;
+      glass.addSurface({host:button,radius:18});
+      mountedActionButtons.add(button);
+    };
+    const unmount=()=>{
+      if(row.matches(":focus-within"))return;
+      if(!mountedActionButtons.has(button))return;
+      glass.removeSurface(button);
+      mountedActionButtons.delete(button);
+    };
+    row.addEventListener("pointerenter",mount);
+    row.addEventListener("pointerleave",unmount);
+    row.addEventListener("focusin",mount);
+    row.addEventListener("focusout",event=>{
+      if(!row.contains(event.relatedTarget))unmount();
+    });
+  }
+
   function renderTreeSkeleton(message="Loading companies"){
     treeSkeleton?.settle?.(true);
     treeList.replaceChildren();
     treeList.setAttribute("aria-busy","true");
     const label=text("p","organisation-tree-loading",message,"Footnote/Regular");
     treeList.append(label);
-    treeSkeleton=createSkeleton({host:treeList,profile:"text",delay:140});
+    treeSkeleton=createSkeleton({host:treeList,profile:"organisation-tree",delay:140});
   }
 
   function renderDetailSkeleton(message="Loading company"){
@@ -413,8 +514,8 @@ export function createOrganisationPage({
     detail.setAttribute("aria-busy","true");
     const placeholder=text("div","organisation-detail-skeleton");
     placeholder.append(text("p","organisation-detail-loading",message,"Footnote/Regular"));
-    detail.replaceChildren(placeholder);
-    detailSkeleton=createSkeleton({host:placeholder,profile:"status",delay:140});
+    detailViewport.replaceChildren(placeholder);
+    detailSkeleton=createSkeleton({host:placeholder,profile:"organisation",delay:140});
   }
 
   function settleLoadingStates(){
@@ -424,6 +525,56 @@ export function createOrganisationPage({
     detailSkeleton=null;
     treeList.removeAttribute("aria-busy");
     detail.removeAttribute("aria-busy");
+  }
+
+  function cancelDetailViewTransition(){
+    detailViewTransitionGeneration++;
+    const pending=detailViewTransition;
+    pending?.finish?.();
+    pending?.cleanup?.();
+    detailViewTransition=null;
+  }
+
+  function animateDetailEnter(page){
+    cancelDetailViewTransition();
+    const generation=detailViewTransitionGeneration;
+    const transition=animateSettingsPageEnter(page);
+    if(!transition)return;
+    detailViewTransition=transition;
+    transition.animation.finished.catch(()=>{}).finally(()=>{
+      if(generation!==detailViewTransitionGeneration)return;
+      transition.finish();
+      if(detailViewTransition===transition)detailViewTransition=null;
+    });
+  }
+
+  function animateDetailSwitch(page,outgoingPage,cleanup=()=>{}){
+    cancelDetailViewTransition();
+    const generation=detailViewTransitionGeneration;
+    const transition=animateSettingsPageTransition({
+      page,
+      outgoingPage,
+      titleLayer:null,
+      incomingTitle:null,
+      outgoingTitle:null
+    });
+    if(!transition){
+      outgoingPage.remove();
+      page.style.removeProperty("opacity");
+      page.style.removeProperty("will-change");
+      cleanup();
+      return;
+    }
+    detailViewTransition=transition;
+    detailViewTransition.cleanup=cleanup;
+    Promise.all(
+      transition.animations.map(animation=>animation.finished.catch(()=>{}))
+    ).then(()=>{
+      if(generation!==detailViewTransitionGeneration)return;
+      transition.finish();
+      cleanup();
+      if(detailViewTransition===transition)detailViewTransition=null;
+    });
   }
 
   function visibleForest(){
@@ -447,10 +598,23 @@ export function createOrganisationPage({
   }
 
   function selectCompany(id,{focus=false}={}){
-    if(!id||id===selectedId&&company)return;
+    if(!id)return;
+    const selectedNode=findCompanyNode(tree,id);
+    const shouldExpand=Boolean(selectedNode?.children?.length&&!expandedIds.has(id));
+    if(id===selectedId&&company){
+      if(shouldExpand){
+        expandedIds.add(id);
+        renderTree();
+        if(focus){
+          treeList.querySelector(`.organisation-tree-row[data-company-id="${CSS.escape(id)}"]`)?.focus();
+        }
+      }
+      return;
+    }
     selectedId=id;
+    if(shouldExpand)expandedIds.add(id);
     renderTree();
-    setDetailVisible(true);
+    setDetailVisible(true,{animate:true});
     void loadCompanyDetails(id).then(()=>{
       if(focus)treeList.querySelector(`.organisation-tree-row[data-company-id="${CSS.escape(id)}"]`)?.focus();
     });
@@ -608,10 +772,58 @@ export function createOrganisationPage({
     renderTree();
   });
 
-  function setDetailVisible(isVisible){
+  function setDetailVisible(isVisible,{animate=false}={}){
+    if(ownCompanyView){
+      detail.hidden=!isVisible;
+      return;
+    }
+    const wasVisible=!detail.hidden;
+    const previousRect=content.getBoundingClientRect();
     detail.hidden=!isVisible;
     content.classList.toggle("is-unselected",!isVisible);
+    content.classList.toggle("is-detail-visible",isVisible);
+    element.classList.toggle("is-showing-detail",isVisible);
     treePanel.classList.toggle("is-detail-hidden",!isVisible);
+    if(
+      !animate||
+      !isVisible||
+      wasVisible||
+      window.innerWidth<1360||
+      reducedMotion()
+    )return;
+    const nextRect=content.getBoundingClientRect();
+    const width=nextRect.width;
+    const treeWidth=Math.min(width,treePanel.getBoundingClientRect().width);
+    const detailWidth=Math.min(800,Math.max(0,width-treeWidth));
+    const gapWidth=Math.max(0,width-treeWidth-detailWidth)/2;
+    const shift=previousRect.left-nextRect.left;
+    content.style.gridTemplateColumns=`${previousRect.width}px 0px 0px 0px`;
+    content.style.transform=`translate3d(${shift}px,0,0)`;
+    content.style.transformOrigin="top left";
+    const animation=content.animate(
+      [
+        {
+          gridTemplateColumns:`${previousRect.width}px 0px 0px 0px`,
+          transform:`translate3d(${shift}px,0,0)`
+        },
+        {
+          gridTemplateColumns:`${treeWidth}px ${gapWidth}px ${detailWidth}px ${gapWidth}px`,
+          transform:"translate3d(0,0,0)"
+        }
+      ],
+      {
+        duration:motionDuration("--wd-motion-view-switch"),
+        easing:motionEasing("--wd-ease-view-switch")
+      }
+    );
+    animation.finished.catch(()=>{}).finally(()=>{
+      content.style.removeProperty("grid-template-columns");
+      content.style.removeProperty("transform");
+      content.style.removeProperty("transform-origin");
+      pageScroll.sync();
+      treeScroll.sync();
+      detailScroll.sync();
+    });
   }
 
   async function refreshSelectedCompany() {
@@ -629,10 +841,38 @@ export function createOrganisationPage({
     const form = text("form", "plants-device-dialog-form organisation-dialog-form");
     form.noValidate = true;
     const body = text("div", "plants-device-dialog-body organisation-dialog-body");
+    let avatarValue = selectedCompany.avatar || "";
+    const logoRow = text("div", "organisation-dialog-logo-row");
+    const logoMount = text("div", "organisation-dialog-logo-mount");
+    const logoCopy = text("div", "organisation-dialog-logo-copy");
+    const uploadInput = document.createElement("input");
+    uploadInput.type = "file";
+    uploadInput.accept = "image/jpeg,image/png";
+    uploadInput.hidden = true;
+    const upload = createStandardButton({
+      label: avatarValue ? "Change logo" : "Upload logo"
+    });
+    upload.type = "button";
+    const renderLogo = companyName => {
+      logoMount.replaceChildren(companyMark(
+        {
+          name: String(companyName || selectedCompany.name || ""),
+          avatar: avatarValue
+        },
+        {size:72, className:"organisation-dialog-logo"}
+      ));
+    };
+    renderLogo(selectedCompany.name);
+    logoCopy.append(
+      upload,
+      uploadInput
+    );
+    logoRow.append(logoMount,logoCopy);
     const name = createDialogField({
       label: "Company name",
       value: selectedCompany.name,
-      maxLength: 128
+      maxLength: 128,
+      required: true
     });
     const website = createDialogField({
       label: "Website",
@@ -642,7 +882,8 @@ export function createOrganisationPage({
     const address = createDialogField({
       label: "Address",
       value: selectedCompany.address || "",
-      maxLength: 300
+      maxLength: 300,
+      required: true
     });
     const error = text("p", "organisation-dialog-error");
     error.hidden = true;
@@ -652,7 +893,7 @@ export function createOrganisationPage({
     const save = createStandardButton({label: "Save changes", variant: "primary"});
     save.type = "submit";
     actions.append(cancel, save);
-    body.append(name.group, website.group, address.group, error);
+    body.append(logoRow,name.group, website.group, address.group, error);
     form.append(body, actions);
     content.append(form);
     const modal = createModalDialog({
@@ -665,16 +906,62 @@ export function createOrganisationPage({
     });
     modal.registerSurface(cancel, 18);
     modal.registerSurface(save, 18);
+    modal.registerSurface(upload,18);
     cancel.addEventListener("click", () => modal.close());
+    upload.addEventListener("click",()=>uploadInput.click());
+    name.input.addEventListener("input",()=>{
+      if(!avatarValue)renderLogo(name.input.value);
+    });
+    const validateWebsite=()=>{
+      const message=companyWebsiteError(website.input.value);
+      website.setError(message);
+      return !message;
+    };
+    website.input.addEventListener("blur",validateWebsite);
+    website.input.addEventListener("input",validateWebsite);
+    uploadInput.addEventListener("change",async()=>{
+      const file=uploadInput.files?.[0];
+      if(!file)return;
+      error.hidden=true;
+      upload.disabled=true;
+      const label=upload.querySelector(".wd-control-label");
+      upload.setAttribute("aria-label","Uploading…");
+      upload.title="Uploading…";
+      if(label)label.textContent="Uploading…";
+      try{
+        if(typeof repository.uploadAvatar!=="function"){
+          throw new Error("Company logo upload is not available.");
+        }
+        const url=await repository.uploadAvatar(file);
+        if(!url)throw new Error("Company logo upload returned no image URL.");
+        avatarValue=url;
+        renderLogo(name.input.value);
+        if(label)label.textContent="Change logo";
+        upload.setAttribute("aria-label","Change logo");
+        upload.title="Change logo";
+        toast("Company logo uploaded.");
+      }catch(uploadError){
+        error.textContent=uploadError?.message||"Company logo could not be uploaded.";
+        error.hidden=false;
+      }finally{
+        uploadInput.value="";
+        upload.disabled=false;
+        if(label&&label.textContent==="Uploading…"){
+          label.textContent=avatarValue?"Change logo":"Upload logo";
+          upload.setAttribute("aria-label",label.textContent);
+          upload.title=label.textContent;
+        }
+      }
+    });
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const companyName = name.input.value.trim();
       const websiteValue = website.input.value.trim();
       const addressValue = address.input.value.trim();
       name.setError(companyName ? "" : "Company name is required.");
-      website.setError("");
+      const websiteValid=validateWebsite();
       address.setError(addressValue ? "" : "Address is required.");
-      if (companyName === "" || addressValue === "") return;
+      if (companyName === "" || addressValue === "" || !websiteValid) return;
       save.disabled = true;
       error.hidden = true;
       try {
@@ -685,7 +972,7 @@ export function createOrganisationPage({
           address: addressValue,
           region: selectedCompany.region,
           regionName: selectedCompany.regionName,
-          avatar: selectedCompany.avatar,
+          avatar: avatarValue,
           longitude: selectedCompany.longitude,
           latitude: selectedCompany.latitude
         });
@@ -693,7 +980,8 @@ export function createOrganisationPage({
           ...selectedCompany,
           name: companyName,
           website: websiteValue || null,
-          address: addressValue
+          address: addressValue,
+          avatar: avatarValue
         });
         renderDetail();
         modal.close();
@@ -724,7 +1012,8 @@ export function createOrganisationPage({
     const name = createDialogField({
       label: "Name",
       value: user.name,
-      maxLength: 32
+      maxLength: 32,
+      required: true
     });
     const email = createDialogField({
       label: "Email",
@@ -775,7 +1064,7 @@ export function createOrganisationPage({
       error.hidden = true;
       try {
         await repository.updateUser(user.id, {
-          sex: user.raw?.sex ?? 1,
+          sex: user.gender ?? user.raw?.sex ?? 1,
           name: nameValue,
           email: user.email || "",
           position: position.input.value.trim(),
@@ -786,7 +1075,8 @@ export function createOrganisationPage({
             ...item,
             name: nameValue,
             position: position.input.value.trim() || null,
-            mobile: mobile.input.value.trim() || null
+            mobile: mobile.input.value.trim() || null,
+            gender: user.gender
           })
           : item
         );
@@ -821,17 +1111,45 @@ export function createOrganisationPage({
         "plants-device-action-icon"
       ),
       onConfirm: () => void repository.resetUserPassword(user.id)
-        .then(() => setTimeout(()=>openPasswordResetSuccess(user),480))
+        .then(() => setTimeout(()=>openAccountCredentials(user),480))
         .catch(error => toast(error?.message || "Password could not be reset."))
     });
   }
 
-  function openPasswordResetSuccess(user){
+  function openAccountCreatedSuccess(user){
+    openAccountCredentials(user,{
+      title:"Account created",
+      description:"Copy and share these sign-in details with the new team member.",
+      iconURL:assetURL("icons/account/add-user.svg")
+    });
+  }
+
+  function openVisitorCreatedSuccess(user){
+    openAccountCredentials(user,{
+      title:"Visitor created",
+      description:"Copy and share these sign-in details with the new visitor.",
+      iconURL:opaqueMaskURL("user.svg")
+    });
+  }
+
+  function openVisitorPasswordResetSuccess(user){
+    openAccountCredentials(user,{
+      title:"Visitor password reset",
+      description:"Copy and share these sign-in details with the visitor.",
+      iconURL:assetURL("icons/account/modify-password.svg")
+    });
+  }
+
+  function openAccountCredentials(user,{
+    title="Password reset successful",
+    description="Copy and share these sign-in details with the account user.",
+    iconURL=assetURL("icons/account/modify-password.svg")
+  }={}){
     const content=text("div","site-v2-account-credentials");
     const body=text("div","site-v2-account-credentials-body");
     const details=text("dl","site-v2-account-credentials-list");
     const rows=[
-      ["Account",user.name||user.email],
+      ["Account",displayPersonName(user)||user.email],
       ["Email",user.email||"--"],
       ["Default password","Watt4freedom!"],
       ["Login","https://www.wattdesk.com"]
@@ -852,9 +1170,9 @@ export function createOrganisationPage({
     content.append(body,actions);
     const modal=createModalDialog({
       glass,
-      title:"Password reset successful",
-      description:"Copy and share these sign-in details with the account user.",
-      titleIcon:createDialogTitleIcon(assetURL("icons/account/modify-password.svg")),
+      title,
+      description,
+      titleIcon:createDialogTitleIcon(iconURL),
       content,
       className:"site-v2-account-dialog site-v2-account-credentials-dialog",
       closeOnBackdrop:false
@@ -939,14 +1257,10 @@ export function createOrganisationPage({
           button.classList.toggle("is-granted",row.displayStatus===1);
           const main=text("span","site-v2-account-permission-main");
           if(row.icon){
-            const icon=document.createElement("img");
-            icon.className="site-v2-account-permission-icon";
-            icon.src=row.icon;
-            icon.alt="";
-            icon.loading="lazy";
-            icon.decoding="async";
-            icon.setAttribute("aria-hidden","true");
-            main.append(icon);
+            main.append(createMaskedIcon(
+              row.icon,
+              "site-v2-account-permission-icon organisation-permission-icon"
+            ));
           }
           main.append(text("span","site-v2-account-permission-name",row.permitGroupName||"Access group","Footnote/Medium"));
           button.append(main,text("span","site-v2-account-permission-check"));
@@ -998,14 +1312,21 @@ export function createOrganisationPage({
         run:()=>isSelf&&onEditCurrentUser?onEditCurrentUser():openUserEditDialog(user)
       });
     }
-    if(access?.canManageAuthority){
+    if(isSelf&&onModifyCurrentPassword){
+      actions.push({
+        label:"Modify password",
+        icon:menuGlyph("icons/account/modify-password.svg"),
+        run:onModifyCurrentPassword
+      });
+    }
+    if(!isSelf&&access?.canManageAuthority){
       actions.push({
         label:"Manage access",
         icon:menuGlyph("icons/settings/operation-control.svg"),
         run:()=>openUserPermissions(user)
       });
     }
-    if(access?.canResetPassword){
+    if(!isSelf&&access?.canResetPassword){
       actions.push({
         label:"Reset password",
         icon:menuGlyph("icons/account/modify-password.svg"),
@@ -1041,10 +1362,125 @@ export function createOrganisationPage({
     });
   }
 
+  function confirmVisitorPasswordReset(visitor){
+    createConfirmDialog({
+      glass,
+      title:"Reset visitor password?",
+      description:`${visitor.name||visitor.email}'s password will be reset to Watt4freedom!.`,
+      confirmLabel:"Reset password",
+      confirmVariant:"danger-solid",
+      danger:true,
+      icon:createMaskedIcon(
+        assetURL("icons/account/modify-password.svg"),
+        "plants-device-action-icon"
+      ),
+      onConfirm:()=>void repository.resetVisitorPassword(visitor.id)
+        .then(()=>setTimeout(()=>openVisitorPasswordResetSuccess(visitor),480))
+        .catch(error=>toast(error?.message||"Visitor password could not be reset."))
+    });
+  }
+
+  function confirmVisitorStatusChange(visitor){
+    const nextStatus=visitor.active?0:1;
+    createConfirmDialog({
+      glass,
+      title:visitor.active?"Disable visitor?":"Recover visitor?",
+      description:visitor.active
+        ? `${visitor.name||visitor.email} will no longer be able to sign in.`
+        : `${visitor.name||visitor.email} will regain access to assigned plants.`,
+      confirmLabel:visitor.active?"Disable":"Recover",
+      confirmVariant:visitor.active?"danger-solid":"primary",
+      danger:visitor.active,
+      icon:createMaskedIcon(
+        assetURL("icons/settings/reset-recovery.svg"),
+        "plants-device-action-icon"
+      ),
+      onConfirm:()=>void repository.setVisitorStatus(visitor.id,nextStatus)
+        .then(async()=>{
+          await loadVisitors(selectedId);
+          toast(visitor.active?"Visitor disabled.":"Visitor recovered.");
+        })
+        .catch(error=>toast(error?.message||"Visitor status could not be updated."))
+    });
+  }
+
+  function confirmVisitorDelete(visitor){
+    createConfirmDialog({
+      glass,
+      title:"Delete visitor?",
+      description:`${visitor.name||visitor.email} will be removed from this company.`,
+      confirmLabel:"Delete visitor",
+      confirmVariant:"danger-solid",
+      danger:true,
+      icon:createMaskedIcon(
+        assetURL("plants/devices/actions/delete.svg"),
+        "plants-device-action-icon"
+      ),
+      onConfirm:()=>void repository.deleteVisitor(visitor.id)
+        .then(async()=>{
+          await loadVisitors(selectedId);
+          toast("Visitor deleted.");
+        })
+        .catch(error=>toast(error?.message||"Visitor could not be deleted."))
+    });
+  }
+
+  function openVisitorActions(anchor,visitor){
+    const actions=[];
+    if(access?.canEditVisitor){
+      actions.push({
+        label:"Edit visitor",
+        icon:menuGlyph("icons/account/edit-profile.svg"),
+        run:()=>openEditVisitorDialog(visitor)
+      });
+    }
+    if(access?.canResetVisitorPassword){
+      actions.push({
+        label:"Reset password",
+        icon:menuGlyph("icons/account/modify-password.svg"),
+        run:()=>confirmVisitorPasswordReset(visitor)
+      });
+    }
+    if(access?.canControlVisitor){
+      actions.push({
+        label:visitor.active?"Disable visitor":"Recover visitor",
+        icon:menuGlyph("icons/settings/reset-recovery.svg"),
+        run:()=>confirmVisitorStatusChange(visitor)
+      });
+    }
+    if(access?.canDeleteVisitor){
+      actions.push({
+        label:"Delete visitor",
+        icon:menuGlyph("plants/devices/actions/delete.svg"),
+        run:()=>confirmVisitorDelete(visitor)
+      });
+    }
+    if(!actions.length)return;
+    toggle(anchor,()=>{
+      const panel=text("div","popover popover--menu organisation-account-menu");
+      const list=menuList();
+      for(const action of actions){
+        const row=menuRow(action.label,{iconNode:action.icon,showCheck:false});
+        if(action.label==="Delete visitor")row.classList.add("is-danger");
+        row.addEventListener("click",()=>{
+          close(true);
+          action.run();
+        });
+        list.append(row);
+      }
+      mountMenu(panel,{label:`Actions for ${visitor.name}`,children:[list]});
+      return registerPanel(panel,anchor,{
+        label:`Actions for ${visitor.name}`,
+        radius:24,
+        width:210,
+        align:"end"
+      });
+    });
+  }
+
   function createMap(selectedCompany){
     if(!selectedCompany)return null;
     const address=selectedCompany.address||`${selectedCompany.regionName||""}`;
-    const country=selectedCompany.regionName||parseCountry(address);
     mapPin=createStandardButton({
       label:`${selectedCompany.name} location`,
       iconOnly:true,
@@ -1068,36 +1504,11 @@ export function createOrganisationPage({
       locationControl:mapPin,
       entityLabel:selectedCompany.name
     });
-    if(address){
-      const copy=text("div","site-v2-map-copy organisation-map-copy");
-      const row=text("div","site-v2-map-address-row");
-      row.append(createMaskedIcon(
-        assetURL("plants/detail/location-solid.svg"),
-        "site-v2-map-address-icon"
-      ));
-      const addressCopy=text("div","site-v2-map-address-copy");
-      const addressButton=text(
-        "button",
-        "site-v2-map-address wd-control-state",
-        address,
-        "Footnote/Emphasized"
-      );
-      addressButton.type="button";
-      addressButton.title=address;
-      addressButton.addEventListener("click",()=>copyAddress(address,toast));
-      addressCopy.append(
-        text("span","site-v2-map-country",country||"Country not set","Caption1/Regular"),
-        addressButton
-      );
-      row.append(addressCopy);
-      copy.append(row);
-      handle.element.querySelector(".site-v2-map-media")?.append(copy);
-    }
     return handle;
   }
 
   function createHero(selectedCompany,map){
-    const hero=text("section","organisation-hero wd-discussion-card");
+    const hero=text("section","organisation-hero");
     hero.append(map.element);
     const intro=text("div","organisation-hero-copy");
     const actions=text("div","organisation-hero-actions");
@@ -1131,28 +1542,48 @@ export function createOrganisationPage({
     );
     identity.append(companyMark(selectedCompany,{size:64}),copy);
     const metrics=text("div","organisation-metrics");
-    const leftMetrics=text("div","organisation-metric-column");
-    const rightMetrics=text("div","organisation-metric-column");
-    leftMetrics.append(
-      createInfoMetric("Total plants",String(selectedCompany.plantCount)),
-      createInfoMetric("End users",String(selectedCompany.ownerCount)),
-      createInfoMetric("Country",selectedCompany.regionName||parseCountry(selectedCompany.address)||"--")
-    );
-    rightMetrics.append(
+    metrics.append(
+      createInfoMetric(
+        "Total plants",
+        `${selectedCompany.plantCount} ${selectedCompany.plantCount===1?"plant":"plants"}`,
+        {
+          iconURL:assetURL("asset-6.svg")
+        }
+      ),
       createInfoMetric("Superior company",selectedCompany.parentName||"--",{
+        iconFile:"organisation.svg",
         onOpen:selectedCompany.parentId
           ?()=>openSuperiorCompany(selectedCompany.parentId)
           :null
       }),
+      createInfoMetric(
+        "End users",
+        `${selectedCompany.ownerCount} ${selectedCompany.ownerCount===1?"end user":"end users"}`,
+        {
+          iconFile:"user.svg"
+        }
+      ),
       createInfoMetric("Website",selectedCompany.website||"--",{
+        iconURL:assetURL("icons/settings/networking.svg"),
         onCopy:value=>copyLabelledValue(value,"Company website",toast)
       }),
       createInfoMetric(
         "Created",
-        companyCreatedLabel(selectedCompany.createdAt)
+        companyCreatedRelativeLabel(selectedCompany.createdAt),
+        {
+          iconFile:"imgBoldTimeCalendar.svg",
+          title:companyCreatedLabel(selectedCompany.createdAt)
+        }
+      ),
+      createInfoMetric(
+        "Company address",
+        selectedCompany.address||selectedCompany.regionName||"--",
+        {
+          iconURL:assetURL("plants/detail/location-solid.svg"),
+          onCopy:value=>copyLabelledValue(value,"Company address",toast)
+        }
       )
     );
-    metrics.append(leftMetrics,rightMetrics);
     intro.append(identity,metrics);
     hero.append(actions,intro);
     return hero;
@@ -1160,42 +1591,96 @@ export function createOrganisationPage({
 
   let cardSequence=0;
 
-  function createDataCard({title,count,summary,className="",content=[]}){
-    const card=text("section",["organisation-data-card","wd-discussion-card",className].filter(Boolean).join(" "));
+  function createDataCard({title,count,summary,className="",content=[],action=null}){
+    const card=text("section",["organisation-data-card",className].filter(Boolean).join(" "));
     const cardId=`organisation-card-${++cardSequence}`;
     const heading=text("button","organisation-card-heading wd-control-state");
     heading.type="button";
     heading.setAttribute("aria-expanded","true");
     heading.setAttribute("aria-controls",`${cardId}-content`);
     const copy=text("div","organisation-card-heading-copy");
+    const titleRow=text("span","organisation-card-title-row");
     const headingTitle=text("span","organisation-card-title",title,"Headline/Regular");
     headingTitle.setAttribute("role","heading");
     headingTitle.setAttribute("aria-level","2");
-    copy.append(
-      headingTitle,
-      text("span","organisation-card-subtitle",`${count} ${summary}`,"Footnote/Regular")
-    );
     const disclosure=createMaskedIcon(
       opaqueMaskURL("asset-14.svg"),
-      "organisation-card-disclosure wd-disclosure-icon"
+      "organisation-card-disclosure wd-disclosure-icon wd-disclosure-glyph"
     );
-    heading.append(copy,disclosure);
+    titleRow.append(headingTitle,disclosure);
+    copy.append(
+      titleRow,
+      text("span","organisation-card-subtitle",`${count} ${summary}`,"Footnote/Regular")
+    );
+    heading.append(copy);
     const body=text("div","organisation-card-body");
     body.id=`${cardId}-content`;
     body.append(...content);
     bindDisclosure(heading,body);
-    card.append(heading,body);
+    card.append(heading);
+    if(action)card.append(action);
+    card.append(body);
     return card;
   }
 
-  function createContactCopy(value,label){
+  function createContactCopy(value,label,{hideWhenEmpty=false}={}){
     const normalized=String(value||"").trim();
-    if(!normalized)return text("span","organisation-contact-line","--","Footnote/Regular");
+    if(!normalized){
+      return hideWhenEmpty
+        ?null
+        :text("span","organisation-contact-line","--","Footnote/Regular");
+    }
     const copy=text("button","organisation-contact-line organisation-contact-copy",normalized,"Footnote/Regular");
     copy.type="button";
-    copy.title=`Copy ${label}`;
+    copy.title=normalized;
+    copy.setAttribute("aria-label",`Copy ${label}: ${normalized}`);
     copy.addEventListener("click",()=>copyLabelledValue(normalized,label,toast));
     return copy;
+  }
+
+  function createContact(value,mobile){
+    const contact=text("div","organisation-contact");
+    const email=createContactCopy(value,"Email");
+    const phone=createContactCopy(mobile,"Phone number",{hideWhenEmpty:true});
+    if(phone)contact.append(email,phone);
+    else{
+      contact.classList.add("is-single");
+      contact.append(email);
+    }
+    return contact;
+  }
+
+  function bindTruncatedNameTooltip(nameNode){
+    let panel=null;
+    const closeTooltip=()=>{
+      if(!panel)return;
+      toggle(nameNode,()=>null);
+      panel=null;
+    };
+    const openTooltip=()=>{
+      if(panel?.isConnected)return;
+      if(nameNode.scrollWidth<=nameNode.clientWidth)return;
+      const tooltip=text(
+        "div",
+        "popover organisation-person-name-popover",
+        nameNode.textContent,
+        nameNode.dataset.typeStyle||"Subheadline/Regular"
+      );
+      const nameStyle=getComputedStyle(nameNode);
+      for(const property of [
+        "font-family","font-size","font-weight","font-style","font-stretch",
+        "line-height","letter-spacing","font-variation-settings","font-optical-sizing"
+      ]){
+        tooltip.style.setProperty(property,nameStyle.getPropertyValue(property));
+      }
+      panel=toggle(nameNode,()=>registerPanel(tooltip,nameNode,{
+        label:"Full name",
+        radius:12,
+        align:"start"
+      }));
+    };
+    nameNode.addEventListener("pointerenter",openTooltip);
+    nameNode.addEventListener("pointerleave",closeTooltip);
   }
 
   function createTeamRow(user){
@@ -1203,16 +1688,26 @@ export function createOrganisationPage({
     row.dataset.status=user.active?"active":"disabled";
     row.setAttribute("role","listitem");
     const identity=text("div","organisation-person-identity");
-    identity.append(createAvatar(initials(user.name),{size:40,src:user.avatar||""}));
+    identity.append(createAvatar(initials(user.name),{size:32,src:user.avatar||""}));
     const identityCopy=text("div","organisation-person-copy");
-    const name=text("strong","organisation-person-name",user.name,"Subheadline/Emphasized");
-    const caption=text("span","organisation-person-caption");
-    if(user.isAdmin)caption.append(text("span","organisation-admin-badge","ADMIN","Caption2/Emphasized"));
-    caption.append(document.createTextNode(user.position||"Position not set"));
-    identityCopy.append(name,caption);
+    const nameGroup=text("span","organisation-person-name-group");
+    const displayName=displayPersonName(user);
+    const name=text("strong","organisation-person-name",displayName,"Subheadline/Regular");
+    name.title=displayName;
+    bindTruncatedNameTooltip(name);
+    nameGroup.append(name);
+    if(user.isAdmin||(Array.isArray(user.roleNames)&&user.roleNames.includes("ADMIN"))){
+      nameGroup.append(text("span","organisation-admin-badge","ADMIN","Caption2/Emphasized"));
+    }
+    identityCopy.append(nameGroup);
+    const positionValue=String(user.position||"").trim();
+    if(positionValue){
+      identityCopy.append(
+        text("span","organisation-person-position",positionValue,"Footnote/Regular")
+      );
+    }
     identity.append(identityCopy);
-    const contact=text("div","organisation-contact");
-    contact.append(createContactCopy(user.email,"Email"),createContactCopy(user.mobile,"Phone number"));
+    const contact=createContact(user.email,user.mobile);
     const roles=new Set(access?.roleNames||[]);
     const isSelf=user.id===access?.userId;
     const canManage=isSelf||
@@ -1226,7 +1721,7 @@ export function createOrganisationPage({
       access?.canResetPassword||
       access?.canControlUser
     );
-    row.append(identity,contact,timeNode(user.createdAt),statusPill(user.active));
+    row.append(identity,contact);
     if(hasActions){
       const options=createStandardButton({
         label:`Actions for ${user.name}`,
@@ -1237,7 +1732,7 @@ export function createOrganisationPage({
           "organisation-person-options-icon"
         )
       });
-      observeActionButton(options);
+      bindRowActionGlass(row,options);
       options.addEventListener("click",()=>openUserActions(options,user));
       row.append(options);
     }else{
@@ -1246,10 +1741,32 @@ export function createOrganisationPage({
     return row;
   }
 
-  function openPlantAccess(anchor,list){
-    toggle(anchor,()=>{
+  function bindPlantAccessHover(anchor,list){
+    let panel=null;
+    let closeTimer=0;
+    const cancelClose=()=>{
+      if(!closeTimer)return;
+      clearTimeout(closeTimer);
+      closeTimer=0;
+    };
+    const closePanel=()=>{
+      cancelClose();
+      if(!panel?.isConnected){
+        panel=null;
+        return;
+      }
+      toggle(anchor,()=>null);
+      panel=null;
+    };
+    const scheduleClose=()=>{
+      cancelClose();
+      closeTimer=setTimeout(closePanel,120);
+    };
+    const openPanel=()=>{
+      cancelClose();
+      if(panel?.isConnected)return;
+      panel=toggle(anchor,()=>{
       const panel=text("div","popover organisation-plant-access-popover");
-      const heading=text("div","organisation-plant-access-heading","Plant access","Caption1/Emphasized");
       const plants=text("div","organisation-plant-access-list");
       for(const plant of list){
         const button=text("button","organisation-plant-access-row wd-control-state");
@@ -1264,8 +1781,27 @@ export function createOrganisationPage({
         });
         plants.append(button);
       }
-      panel.append(heading,plants);
+      panel.append(plants);
+      panel.addEventListener("pointerenter",cancelClose);
+      panel.addEventListener("pointerleave",scheduleClose);
+      panel.addEventListener("focusin",cancelClose);
+      panel.addEventListener("focusout",event=>{
+        if(panel.contains(event.relatedTarget)||event.relatedTarget===anchor)return;
+        scheduleClose();
+      });
       return registerPanel(panel,anchor,{label:"Plant access",radius:18,width:260});
+      });
+    };
+    anchor.addEventListener("pointerenter",openPanel);
+    anchor.addEventListener("pointerleave",scheduleClose);
+    anchor.addEventListener("focus",openPanel);
+    anchor.addEventListener("blur",event=>{
+      if(panel?.contains(event.relatedTarget))return;
+      scheduleClose();
+    });
+    anchor.addEventListener("click",event=>{
+      event.preventDefault();
+      openPanel();
     });
   }
 
@@ -1274,15 +1810,22 @@ export function createOrganisationPage({
     row.dataset.status=visitor.active?"active":"disabled";
     row.setAttribute("role","listitem");
     const identity=text("div","organisation-person-identity");
-    identity.append(createAvatar(initials(visitor.name),{size:40}));
+    identity.append(createAvatar(initials(visitor.name),{size:32}));
     const identityCopy=text("div","organisation-person-copy");
+    const visitorName=displayPersonName(visitor);
+    const name=text("strong","organisation-person-name",visitorName,"Subheadline/Regular");
+    name.title=visitorName;
+    bindTruncatedNameTooltip(name);
     identityCopy.append(
-      text("strong","organisation-person-name",visitor.name,"Subheadline/Emphasized"),
-      text("span","organisation-person-caption","Visitor access","Footnote/Regular")
+      (()=>{
+        const group=text("span","organisation-person-name-group");
+        group.append(name);
+        return group;
+      })(),
+      text("span","organisation-person-position","Visitor access","Footnote/Regular")
     );
     identity.append(identityCopy);
-    const contact=text("div","organisation-contact");
-    contact.append(createContactCopy(visitor.email,"Email"),createContactCopy(visitor.mobile,"Phone number"));
+    const contact=createContact(visitor.email,visitor.mobile);
     const plantCell=text("div","organisation-plant-access");
     if(visitor.plants.length){
       const button=text(
@@ -1293,26 +1836,493 @@ export function createOrganisationPage({
       );
       button.type="button";
       button.title=visitor.plants.map(plant=>plant.name).join(", ");
-      button.addEventListener("click",()=>openPlantAccess(button,visitor.plants));
+      bindPlantAccessHover(button,visitor.plants);
       plantCell.append(button);
     }else{
-      plantCell.append(text("span","organisation-plant-access-empty","No plant access","Footnote/Regular"));
+      plantCell.append(text("span","organisation-plant-access-empty","--","Footnote/Regular"));
     }
     row.append(
       identity,
       contact,
-      plantCell,
-      timeNode(visitor.createdAt),
-      statusPill(visitor.active),
-      text("span","organisation-person-options-spacer")
+      plantCell
     );
+    const hasActions=Boolean(
+      access?.canEditVisitor||
+      access?.canResetVisitorPassword||
+      access?.canControlVisitor||
+      access?.canDeleteVisitor
+    );
+    if(hasActions){
+      const options=createStandardButton({
+        label:`Actions for ${visitor.name}`,
+        iconOnly:true,
+        className:"organisation-person-options",
+        icon:createMaskedIcon(
+          opaqueMaskURL("asset-70.svg"),
+          "organisation-person-options-icon"
+        )
+      });
+      bindRowActionGlass(row,options);
+      options.addEventListener("click",()=>openVisitorActions(options,visitor));
+      row.append(options);
+    }else{
+      row.append(text("span","organisation-person-options-spacer"));
+    }
     return row;
+  }
+
+  function canAddTeamMember(){
+    if(!access?.canAddUser||!company)return false;
+    const roles=new Set(access.roleNames||[]);
+    return roles.has("ADMIN")||
+      roles.has("MOREACTION")||
+      String(access.companyId||"")!==String(company.id||"");
+  }
+
+  function openAddTeamMemberDialog(){
+    if(!company)return;
+    let gender="1";
+    const content=text("div","organisation-dialog");
+    const form=text("form","plants-device-dialog-form organisation-dialog-form");
+    form.noValidate=true;
+    const body=text("div","plants-device-dialog-body organisation-dialog-body");
+    const nameRow=text("div","organisation-dialog-name-row");
+    const genderField=text("div","organisation-dialog-field organisation-dialog-gender-field");
+    const genderLabel=text(
+      "span",
+      "organisation-dialog-field-label",
+      "Gender",
+      "Footnote/Regular"
+    );
+    const genderSelect=createSelectControl({
+      label:"Gender",
+      value:gender,
+      options:GENDERS,
+      variant:"adaptive",
+      className:"organisation-dialog-select",
+      chooseLabel:"Choose gender",
+      registerPanel,
+      close,
+      toggle,
+      onChange:value=>{gender=String(value);}
+    });
+    const requiredMark=text("span","organisation-required-mark","*","Footnote/Regular");
+    requiredMark.setAttribute("aria-hidden","true");
+    genderLabel.append(requiredMark);
+    genderSelect.element.setAttribute("aria-required","true");
+    genderField.append(genderLabel,genderSelect.element);
+    const name=createDialogField({
+      label:"Name",
+      value:"",
+      maxLength:32,
+      required:true
+    });
+    nameRow.append(genderField,name.group);
+    const email=createDialogField({
+      label:"Email",
+      value:"",
+      maxLength:64,
+      type:"email",
+      required:true
+    });
+    const position=createDialogField({
+      label:"Position",
+      value:"",
+      maxLength:40
+    });
+    const mobile=createDialogField({
+      label:"Mobile",
+      value:"",
+      maxLength:16,
+      type:"tel"
+    });
+    const note=text(
+      "p",
+      "organisation-dialog-password-note",
+      "Default password: Watt4freedom!",
+      "Footnote/Regular"
+    );
+    const error=text("p","organisation-dialog-error");
+    error.hidden=true;
+    error.setAttribute("role","alert");
+    const actions=text("div","wd-dialog-actions organisation-dialog-actions");
+    const cancel=createStandardButton({label:"Cancel"});
+    const save=createStandardButton({label:"Add member",variant:"primary"});
+    save.type="submit";
+    actions.append(cancel,save);
+    body.append(nameRow,email.group,position.group,mobile.group,note,error);
+    form.append(body,actions);
+    content.append(form);
+    const modal=createModalDialog({
+      glass,
+      title:"Add team member",
+      titleIcon:createDialogTitleIcon(assetURL("icons/account/add-user.svg")),
+      content,
+      className:"organisation-user-edit-dialog plants-device-dialog--form",
+      closeOnBackdrop:false,
+      onClose:()=>genderSelect.destroy()
+    });
+    modal.registerSurface(cancel,18);
+    modal.registerSurface(save,18);
+    const validate=()=>{
+      const nameValue=name.input.value.trim();
+      const emailValue=email.input.value.trim();
+      name.setError(nameValue?"":"Name is required.");
+      email.setError(
+        !emailValue
+          ?"Email is required."
+          :/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)
+            ?""
+            :"Enter a valid email address."
+      );
+      position.setError(
+        position.input.value.trim().length>40
+          ?"Position must be 40 characters or fewer."
+          :""
+      );
+      mobile.setError(
+        mobile.input.value.trim().length>16
+          ?"Mobile must be 16 characters or fewer."
+          :""
+      );
+      return !name.error.hidden||!email.error.hidden||!position.error.hidden||!mobile.error.hidden
+        ?null
+        :{
+          name:nameValue,
+          email:emailValue,
+          position:position.input.value.trim(),
+          mobile:mobile.input.value.trim()
+        };
+    };
+    const sync=()=>{
+      save.disabled=!name.input.value.trim()||!email.input.value.trim();
+    };
+    save.disabled=true;
+    for(const input of [name.input,email.input,position.input,mobile.input]){
+      input.addEventListener("input",()=>{
+        sync();
+        error.hidden=true;
+      });
+    }
+    cancel.addEventListener("click",()=>modal.close());
+    save.addEventListener("click",event=>{
+      event.preventDefault();
+      form.requestSubmit();
+    });
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const draft=validate();
+      if(!draft)return;
+      save.disabled=true;
+      error.hidden=true;
+      try{
+        const created=await repository.createUser({
+          companyId:company.id,
+          sex:Number(gender),
+          name:draft.name,
+          email:draft.email,
+          position:draft.position,
+          mobile:draft.mobile
+        });
+        await loadTeam(selectedId);
+        modal.close();
+        toast("Team member added.");
+        openAccountCreatedSuccess({
+          ...draft,
+          id:created?.id||created?.userId||"",
+          gender:Number(gender)
+        });
+      }catch(createError){
+        error.textContent=createError?.message||"The team member could not be added.";
+        error.hidden=false;
+        save.disabled=false;
+      }
+    });
+  }
+
+  function canAddVisitor(){
+    return Boolean(access?.canAddVisitor&&company);
+  }
+
+  function openVisitorDialog(visitor=null){
+    if(!company)return;
+    const isEdit=Boolean(visitor?.id);
+    let gender=String(visitor?.gender??1);
+    const selectedPlants=new Set((visitor?.plants||[]).map(plant=>String(plant.id)));
+    let plantOptions=[];
+    const content=text("div","organisation-dialog");
+    const form=text("form","plants-device-dialog-form organisation-dialog-form");
+    form.noValidate=true;
+    const body=text("div","plants-device-dialog-body organisation-dialog-body");
+    const nameRow=text("div","organisation-dialog-name-row");
+    const genderField=text("div","organisation-dialog-field organisation-dialog-gender-field");
+    const genderLabel=text(
+      "span",
+      "organisation-dialog-field-label",
+      "Gender",
+      "Footnote/Regular"
+    );
+    const genderMark=text("span","organisation-required-mark","*","Footnote/Regular");
+    genderMark.setAttribute("aria-hidden","true");
+    genderLabel.append(genderMark);
+    const genderSelect=createSelectControl({
+      label:"Gender",
+      value:gender,
+      options:GENDERS,
+      variant:"adaptive",
+      className:"organisation-dialog-select",
+      chooseLabel:"Choose gender",
+      registerPanel,
+      close,
+      toggle,
+      onChange:value=>{gender=String(value);}
+    });
+    genderSelect.element.setAttribute("aria-required","true");
+    genderField.append(genderLabel,genderSelect.element);
+    const name=createDialogField({
+      label:"Name",
+      value:visitor?.name||"",
+      maxLength:32,
+      required:true
+    });
+    nameRow.append(genderField,name.group);
+    const email=createDialogField({
+      label:"Email",
+      value:visitor?.email||"",
+      maxLength:64,
+      type:"email",
+      required:true,
+      disabled:isEdit
+    });
+    const mobile=createDialogField({
+      label:"Mobile",
+      value:visitor?.mobile||"",
+      maxLength:16,
+      type:"tel"
+    });
+    const plantSection=text("section","organisation-visitor-plant-section");
+    const plantHeading=text("div","organisation-visitor-plant-heading");
+    plantHeading.append(
+      text("span","","Plant access","Footnote/Emphasized"),
+      text("span","organisation-visitor-plant-count","0 selected","Caption1/Regular")
+    );
+    const plantSearch=text("label","organisation-visitor-plant-search wd-edit-field wd-edit-field--adaptive");
+    const plantSearchInput=document.createElement("input");
+    plantSearchInput.type="search";
+    plantSearchInput.placeholder="Search plants";
+    plantSearchInput.autocomplete="off";
+    plantSearchInput.setAttribute("aria-label","Search plants");
+    plantSearch.append(plantSearchInput);
+    const plantPicker=text("div","organisation-visitor-plant-picker");
+    const plantScrollHost=text("div","organisation-visitor-plant-scroll-host");
+    const plantScrollViewport=text("div","organisation-visitor-plant-scroll");
+    const plantList=text("div","organisation-visitor-plant-list");
+    plantScrollViewport.append(plantList);
+    plantScrollHost.append(plantScrollViewport);
+    plantPicker.append(plantScrollHost);
+    const plantStatus=text("p","organisation-visitor-plant-status","Loading plants…","Footnote/Regular");
+    const plantRetry=createStandardButton({
+      label:"Retry",
+      className:"organisation-visitor-plant-retry"
+    });
+    plantRetry.hidden=true;
+    glass?.addSurface?.({host:plantRetry,radius:18});
+    const plantStatusWrap=text("div","organisation-visitor-plant-status-wrap");
+    plantStatusWrap.setAttribute("aria-live","polite");
+    plantStatusWrap.append(plantStatus,plantRetry);
+    plantPicker.append(plantStatusWrap);
+    plantSection.append(plantHeading,plantSearch,plantPicker);
+    const note=text(
+      "p",
+      "organisation-dialog-password-note",
+      "Default password: Watt4freedom!",
+      "Footnote/Regular"
+    );
+    const error=text("p","organisation-dialog-error");
+    error.hidden=true;
+    error.setAttribute("role","alert");
+    const actions=text("div","wd-dialog-actions organisation-dialog-actions");
+    const cancel=createStandardButton({label:"Cancel"});
+    const save=createStandardButton({
+      label:isEdit?"Save changes":"Add visitor",
+      variant:"primary"
+    });
+    save.type="submit";
+    actions.append(cancel,save);
+    body.append(nameRow,email.group,mobile.group,plantSection,note,error);
+    plantSection.hidden=isEdit;
+    note.hidden=isEdit;
+    form.append(body,actions);
+    content.append(form);
+    const plantScroll=createScrollFeedback({
+      host:plantScrollHost,
+      viewport:plantScrollViewport,
+      content:plantList,
+      railGutter:4,
+      visibility:"hover",
+      bottomInset:8
+    });
+    const modal=createModalDialog({
+      glass,
+      title:isEdit?"Edit visitor":"Add visitor",
+      titleIcon:createDialogTitleIcon(opaqueMaskURL("user.svg")),
+      content,
+      className:"organisation-visitor-edit-dialog plants-device-dialog--form",
+      closeOnBackdrop:false,
+      onClose:()=>{
+        genderSelect.destroy();
+        plantScroll.destroy();
+      }
+    });
+    modal.registerSurface(cancel,18);
+    modal.registerSurface(save,18);
+    const syncCount=()=>{
+      plantHeading.querySelector(".organisation-visitor-plant-count").textContent=
+        `${selectedPlants.size} selected`;
+    };
+    const showStatus=(message,showRetry=false)=>{
+      plantStatus.textContent=message;
+      plantStatus.hidden=!message;
+      plantRetry.hidden=!showRetry;
+      plantStatusWrap.hidden=!message;
+    };
+    const renderPlants=()=>{
+      const query=normalizeSearch(plantSearchInput.value);
+      const rows=plantOptions.filter(plant=>
+        !query||normalizeSearch(plant.name).includes(query)
+      );
+      if(!rows.length){
+        plantList.replaceChildren();
+        showStatus(plantOptions.length?"No matching plants":"No plants are available");
+        return;
+      }
+      showStatus("");
+      plantList.replaceChildren(...rows.map(plant=>{
+        const row=text("button","organisation-visitor-plant-option wd-control-state");
+        row.type="button";
+        row.setAttribute("role","checkbox");
+        const selected=selectedPlants.has(plant.id);
+        row.setAttribute("aria-checked",String(selected));
+        row.classList.toggle("is-selected",selected);
+        const check=text("span","organisation-visitor-plant-check");
+        row.append(check,text("span","organisation-visitor-plant-name",plant.name,"Footnote/Regular"));
+        row.addEventListener("click",()=>{
+          const next=!selectedPlants.has(plant.id);
+          if(next)selectedPlants.add(plant.id);
+          else selectedPlants.delete(plant.id);
+          row.setAttribute("aria-checked",String(next));
+          row.classList.toggle("is-selected",next);
+          syncCount();
+        });
+        return row;
+      }));
+      plantScroll.sync();
+    };
+    const loadPlants=async()=>{
+      showStatus("Loading plants…");
+      try{
+        plantOptions=[...await repository.listVisitorPlants(company.id)];
+        renderPlants();
+      }catch(loadError){
+        showStatus(loadError?.message||"Plants could not be loaded.",true);
+      }
+    };
+    const validate=()=>{
+      const nameValue=name.input.value.trim();
+      const emailValue=email.input.value.trim();
+      name.setError(nameValue?"":"Name is required.");
+      email.setError(
+        !emailValue
+          ?"Email is required."
+          :/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)
+            ?""
+            :"Enter a valid email address."
+      );
+      mobile.setError(
+        mobile.input.value.trim().length>16
+          ?"Mobile must be 16 characters or fewer."
+          :""
+      );
+      return !name.error.hidden||!email.error.hidden||!mobile.error.hidden
+        ?null
+        :{
+          name:nameValue,
+          email:emailValue,
+          mobile:mobile.input.value.trim()
+        };
+    };
+    const sync=()=>{
+      save.disabled=!name.input.value.trim()||!email.input.value.trim();
+    };
+    save.disabled=true;
+    for(const input of [name.input,email.input,mobile.input]){
+      input.addEventListener("input",()=>{
+        sync();
+        error.hidden=true;
+      });
+    }
+    plantSearchInput.addEventListener("input",renderPlants);
+    plantRetry.addEventListener("click",()=>void loadPlants());
+    cancel.addEventListener("click",()=>modal.close());
+    save.addEventListener("click",event=>{
+      event.preventDefault();
+      form.requestSubmit();
+    });
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const draft=validate();
+      if(!draft)return;
+      save.disabled=true;
+      error.hidden=true;
+      try{
+        const created=isEdit
+          ? await repository.updateVisitor(visitor.id,{
+            sex:Number(gender),
+            name:draft.name,
+            mobile:draft.mobile
+          })
+          : await repository.createVisitor({
+            companyId:company.id,
+            gender:Number(gender),
+            name:draft.name,
+            email:draft.email,
+            mobile:draft.mobile,
+            plantIds:[...selectedPlants]
+          });
+        await loadVisitors(selectedId);
+        modal.close();
+        if(isEdit){
+          toast("Visitor updated.");
+        }else{
+          toast("Visitor added.");
+          openVisitorCreatedSuccess({
+            ...draft,
+            id:created?.id||created?.visitorId||"",
+            gender:Number(gender)
+          });
+        }
+      }catch(createError){
+        error.textContent=createError?.message||"The visitor could not be added.";
+        error.hidden=false;
+        save.disabled=false;
+      }
+    });
+    syncCount();
+    if(!isEdit)void loadPlants();
+  }
+
+  function openAddVisitorDialog(){
+    openVisitorDialog();
+  }
+
+  function openEditVisitorDialog(visitor){
+    openVisitorDialog(visitor);
   }
 
   function createTeamCard(){
     if(!access?.canViewTeam)return null;
     if(teamError){
-      const card=text("section","organisation-data-card wd-discussion-card organisation-team-card");
+      const card=text("section","organisation-data-card organisation-team-card");
       const heading=text("header","organisation-card-heading is-static");
       const copy=text("div","organisation-card-heading-copy");
       copy.append(
@@ -1330,32 +2340,38 @@ export function createOrganisationPage({
       card.append(error);
       return card;
     }
-    const head=text("div","organisation-team-column-head");
-    head.setAttribute("aria-hidden","true");
-    head.append(
-      text("span","","Member","Caption1/Regular"),
-      text("span","","Contact","Caption1/Regular"),
-      text("span","","Created","Caption1/Regular"),
-      text("span","","Status","Caption1/Regular"),
-      text("span","","","Caption1/Regular")
-    );
     const list=text("div","organisation-person-list organisation-team-list");
     list.setAttribute("role","list");
     if(users.length)list.append(...users.map(createTeamRow));
     else list.append(text("p","organisation-card-empty","No team members yet.","Footnote/Regular"));
+    let addMember=null;
+    if(canAddTeamMember()){
+      addMember=createStandardButton({
+        label:"Add team member",
+        iconOnly:true,
+        className:"organisation-card-add",
+        icon:createMaskedIcon(
+          assetURL("plants/plus.svg"),
+          "organisation-card-add-icon"
+        )
+      });
+      glass?.addSurface?.({host:addMember,radius:18});
+      addMember.addEventListener("click",openAddTeamMemberDialog);
+    }
     return createDataCard({
       title:"Team management",
       count:users.length,
       summary:`${users.length===1?"person":"people"} with access`,
       className:"organisation-team-card",
-      content:[head,list]
+      content:[list],
+      action:addMember
     });
   }
 
   function createVisitorCard(){
     if(!access?.canViewVisitors)return null;
     if(visitorError){
-      const card=text("section","organisation-data-card wd-discussion-card organisation-visitor-card");
+      const card=text("section","organisation-data-card organisation-visitor-card");
       const heading=text("header","organisation-card-heading is-static");
       const copy=text("div","organisation-card-heading-copy");
       copy.append(
@@ -1373,37 +2389,49 @@ export function createOrganisationPage({
       card.append(error);
       return card;
     }
-    const head=text("div","organisation-visitor-column-head");
-    head.setAttribute("aria-hidden","true");
-    head.append(
-      text("span","","Visitor","Caption1/Regular"),
-      text("span","","Contact","Caption1/Regular"),
-      text("span","","Plant access","Caption1/Regular"),
-      text("span","","Created","Caption1/Regular"),
-      text("span","","Status","Caption1/Regular"),
-      text("span","","","Caption1/Regular")
-    );
     const list=text("div","organisation-person-list organisation-visitor-list");
     list.setAttribute("role","list");
     if(visitors.length)list.append(...visitors.map(createVisitorRow));
-    else list.append(text("p","organisation-card-empty","No visitor accounts for this company.","Footnote/Regular"));
+    let addVisitor=null;
+    if(canAddVisitor()){
+      addVisitor=createStandardButton({
+        label:"Add visitor",
+        iconOnly:true,
+        className:"organisation-card-add",
+        icon:createMaskedIcon(
+          assetURL("plants/plus.svg"),
+          "organisation-card-add-icon"
+        )
+      });
+      glass?.addSurface?.({host:addVisitor,radius:18});
+      addVisitor.addEventListener("click",openAddVisitorDialog);
+    }
     return createDataCard({
       title:"Visitor management",
       count:visitors.length,
       summary:`${visitors.length===1?"visitor account":"visitor accounts"} with plant-scoped access`,
       className:"organisation-visitor-card",
-      content:[head,list]
+      content:[list],
+      action:addVisitor
     });
   }
 
   function renderDetail(){
     resetActionSurfaces();
-    mapHandle?.destroy?.();
-    if(mapPin)glass.removeSurface(mapPin);
+    const previousCompanyId=detail.dataset.companyId||"";
+    cancelDetailViewTransition();
+    const previousMapHandle=mapHandle;
+    const previousMapPin=mapPin;
+    const disposePreviousMap=()=>{
+      previousMapHandle?.destroy?.();
+      if(previousMapPin)glass.removeSurface(previousMapPin);
+    };
     mapHandle=null;
     mapPin=null;
     if(!company){
-      detail.replaceChildren();
+      disposePreviousMap();
+      detailViewport.replaceChildren();
+      detail.dataset.companyId="";
       setDetailVisible(false);
       return;
     }
@@ -1411,19 +2439,61 @@ export function createOrganisationPage({
     const nodes=[createHero(company,mapHandle)];
     const team=createTeamCard();
     const visitor=createVisitorCard();
-    if(team)nodes.push(team);
-    if(visitor)nodes.push(visitor);
-    detail.replaceChildren(...nodes);
+    const sections=text("div","organisation-sections");
+    if(team)sections.append(team);
+    if(visitor)sections.append(visitor);
+    if(sections.childElementCount)nodes.push(sections);
+    const page=text("div","organisation-detail-page");
+    page.append(...nodes);
+    const outgoingPage=detailViewport.querySelector(":scope > .organisation-detail-page");
+    const switchingCompany=Boolean(
+      outgoingPage&&
+      previousCompanyId&&
+      previousCompanyId!==company.id&&
+      !detail.hidden
+    );
+    detail.dataset.companyId=company.id;
+    if(switchingCompany){
+      outgoingPage.classList.add("is-leaving");
+      outgoingPage.inert=true;
+      outgoingPage.setAttribute("aria-hidden","true");
+      detailViewport.scrollTop=0;
+      detailViewport.append(page);
+      animateDetailSwitch(page,outgoingPage,disposePreviousMap);
+    }else{
+      if(!previousCompanyId)detailViewport.scrollTop=0;
+      detailViewport.replaceChildren(page);
+      disposePreviousMap();
+      if(!previousCompanyId)animateDetailEnter(page);
+    }
     detail.removeAttribute("aria-busy");
     requestAnimationFrame(()=>{
       pageScroll.sync();
       treeScroll.sync();
+      detailScroll.sync();
     });
+  }
+
+  function syncCurrentUser(updated){
+    if(!updated||!users.length)return;
+    const latest={
+      ...updated,
+      userId:updated.userId||updated.id||access?.userId||"",
+    };
+    users=sortByAccountPriority(
+      mergeCurrentUserRow(users,latest),
+      access?.userId
+    );
+    teamError=null;
+    renderDetail();
   }
 
   async function loadCompanyDetails(id,{companyOverride=null}={}){
     if(!id)return;
-    setDetailVisible(true);
+    setDetailVisible(true,{animate:!detailViewport.querySelector(".organisation-detail-page")});
+    if(!detailViewport.querySelector(".organisation-detail-page, .organisation-detail-skeleton")){
+      renderDetailSkeleton();
+    }
     const generation=++selectionGeneration;
     detail.setAttribute("aria-busy","true");
     const [companyResult,usersResult,visitorsResult]=await Promise.allSettled([
@@ -1433,6 +2503,7 @@ export function createOrganisationPage({
     ]);
     if(destroyed||generation!==selectionGeneration||id!==selectedId)return;
     if(companyResult.status==="rejected"||!companyResult.value){
+      cancelDetailViewTransition();
       company=null;
       users=[];
       visitors=[];
@@ -1456,13 +2527,18 @@ export function createOrganisationPage({
       glass.addSurface({host:retry,radius:18});
       retry.addEventListener("click",()=>void loadCompanyDetails(id));
       error.append(retry);
-      detail.replaceChildren(error);
+      detailViewport.replaceChildren(error);
+      detail.dataset.companyId="";
       detail.removeAttribute("aria-busy");
       return;
     }
     company=companyResult.value;
-    users=usersResult.status==="fulfilled"?[...usersResult.value]:[];
-    visitors=visitorsResult.status==="fulfilled"?[...visitorsResult.value]:[];
+    users=usersResult.status==="fulfilled"
+      ?sortByAccountPriority(usersResult.value,access?.userId)
+      :[];
+    visitors=visitorsResult.status==="fulfilled"
+      ?sortByAccountPriority(visitorsResult.value,access?.userId)
+      :[];
     teamError=usersResult.status==="rejected"?usersResult.reason:null;
     visitorError=visitorsResult.status==="rejected"?visitorsResult.reason:null;
     renderDetail();
@@ -1474,7 +2550,7 @@ export function createOrganisationPage({
     try{
       const rows=await repository.listUsers(id);
       if(generation!==selectionGeneration||id!==selectedId)return;
-      users=[...rows];
+      users=sortByAccountPriority(rows,access?.userId);
       teamError=null;
     }catch(error){
       if(generation!==selectionGeneration||id!==selectedId)return;
@@ -1489,7 +2565,7 @@ export function createOrganisationPage({
     try{
       const rows=await repository.listVisitors(id);
       if(generation!==selectionGeneration||id!==selectedId)return;
-      visitors=[...rows];
+      visitors=sortByAccountPriority(rows,access?.userId);
       visitorError=null;
     }catch(error){
       if(generation!==selectionGeneration||id!==selectedId)return;
@@ -1519,7 +2595,7 @@ export function createOrganisationPage({
           )
         );
         treeList.replaceChildren();
-        detail.replaceChildren(restricted);
+        detailViewport.replaceChildren(restricted);
         setDetailVisible(true);
         settleLoadingStates();
         loaded=true;
@@ -1554,7 +2630,7 @@ export function createOrganisationPage({
       renderTree();
       if(selectedId)await loadCompanyDetails(selectedId);
       else{
-        detail.replaceChildren();
+        detailViewport.replaceChildren();
         setDetailVisible(false);
       }
       pendingRestore=null;
@@ -1579,7 +2655,7 @@ export function createOrganisationPage({
         ),
         retry
       );
-      detail.replaceChildren(state);
+      detailViewport.replaceChildren(state);
       setDetailVisible(true);
     }finally{
       loading=false;
@@ -1605,6 +2681,7 @@ export function createOrganisationPage({
       if(pendingScrollTop)viewport.scrollTop=pendingScrollTop;
       pageScroll.sync();
       treeScroll.sync();
+      detailScroll.sync();
     });
   }
 
@@ -1617,7 +2694,9 @@ export function createOrganisationPage({
       selectedId:ownCompanyView?"":selectedId,
       query,
       expandedIds:[...expandedIds],
-      scrollTop:viewport.scrollTop
+      scrollTop:content.classList.contains("is-detail-visible")
+        ?detailViewport.scrollTop
+        :viewport.scrollTop
     };
   }
 
@@ -1646,22 +2725,26 @@ export function createOrganisationPage({
       company=null;
       users=[];
       visitors=[];
-      detail.replaceChildren();
+      detailViewport.replaceChildren();
       setDetailVisible(false);
     }
     requestAnimationFrame(()=>{
-      viewport.scrollTop=pendingScrollTop;
+      if(selectedId)detailViewport.scrollTop=pendingScrollTop;
+      else viewport.scrollTop=pendingScrollTop;
       pageScroll.sync();
+      detailScroll.sync();
     });
   }
 
   function destroy(){
     destroyed=true;
     selectionGeneration++;
+    cancelDetailViewTransition();
     mapHandle?.destroy?.();
     if(mapPin)glass.removeSurface(mapPin);
     pageScroll.destroy();
     treeScroll.destroy();
+    detailScroll.destroy();
     treeSkeleton?.destroy?.();
     detailSkeleton?.destroy?.();
     resetActionSurfaces();
@@ -1671,6 +2754,7 @@ export function createOrganisationPage({
     element,
     show,
     hide,
+    syncCurrentUser,
     snapshot,
     restore,
     destroy,

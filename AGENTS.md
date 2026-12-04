@@ -12,6 +12,122 @@
 - 线上源码与测试响应冲突时，先用测试环境只读响应或已保存 fixture 校准 DTO；仍无法确认时明确标为待确认，不得猜字段、枚举或写操作。
 - 默认仍只接测试环境。生产 API 只有用户明确执行 API-10 后才能访问；线上参考代码、测试接口和本地实现都不构成正式环境授权。
 
+## 2026-12-04 日终规则归档
+
+本节只依据当前可访问对话、当前 worktree、运行代码、专项测试和已落盘文档整理；
+无法访问的并行对话未纳入。发生冲突时，本节优先于下方 2026-12-03 及更早的
+Organisation / Your teams 中间状态；页面完整细节继续以 Organisation README 为准。
+
+本节只把跨任务仍适用的最终约束升格为长期规则。`214px / 226px / 338px` 等中间
+邮箱宽度、`20px / 32px` 等中间联系方式内留白、按组 hover、状态列、创建时间列、
+Own company 内层详情滚动与 `1090px` 断点都只是一次性或已撤回试验，不得从
+CHANGELOG、历史章节或旧代码恢复。当前有效值统一为：联系方式内留白 `52px`、邮箱
+`190px` 且整体右移 `16px`、电话 `112px`、邮箱/电话列间距 `58px`、视觉间隔约
+`75px`、响应式主从切换断点 `1359px`。
+
+### 路由、主从布局与响应式
+
+- `/organisation` 展示当前登录公司自身，不显示公司树；`/teams` 展示下级公司。
+  两页都排除当前公司根节点的列表选择语义，不得恢复 Coming soon、卡片式 Hero 或
+  线上旧表格外观。
+- `/teams` 未选择公司时，公司列表占满与 `/organisation` 相同的 `800px` 页面列，
+  不自动选公司、不请求或渲染右侧详情。首次选择后，索引贴工作区左缘并使用
+  `clamp(272px, 18vw, 320px)`；右侧详情固定 `800px`，在索引后的剩余空间中居中。
+  `1359px` 以下改为上下布局，`760px` 以下人员行两列堆叠。
+- 公司索引与详情各自滚动并延伸到工作区底部。索引越过搜索标题后启用共享 `24px`
+  顶部渐隐；详情滚动条固定在整页最右侧，滚动视口左右保留 `24px` 阴影槽位。
+  索引末尾不得保留多余空带。
+- 公司行点击同时展开直接下级，选中行使用左右全圆角胶囊底。后续切换公司保留旧详情
+  直到新数据返回，再用共享 `animateSettingsPageTransition()` 做 `260ms` 同层透明度
+  交叉淡变；首次详情使用共享 `animateSettingsPageEnter()`。旧页绝对定位，不得造成
+  纵向回流；晚到旧响应或旧地图不得覆盖当前公司。
+- Own company 只能由外层页面滚动。不得创建内层详情纵向滚动，也不得在成员行 hover
+  时由内层 `overscroll-behavior:contain` 截获滚轮；详情内层需保持
+  `height:auto / overflow:visible / overscroll-behavior:auto`。
+
+### Hero、目录与人员行
+
+- 页面保持 Linear 式无容器结构：Hero 与 Team / Visitor 目录透明，不使用明显卡面、
+  外描边、容器圆角或投影。桌面 Hero 顶部 / 底部留白 `100 / 80px`，Hero 与目录共用
+  `12px` 横向内距，Company ID 到信息组 `40px`。
+- Hero 复用 `createMapboxStaticMap()` 的深浅 map bank、定位玻璃点和地址复制；
+  地图向左右底融入页面，地址移入两列三行信息组的右列第三行。信息组固定
+  `Plants / Parent`、`Users / Website`、`Created / Address`，列距 `24px`、行距
+  `12px`，每项使用 16px 图标和 Secondary 单行文字。
+- Team / Visitor 没有人员列标题行和成员行分隔线，section 间距 `24px`。标题和
+  hover 面同宽、同内距、`10px` 圆角；折叠箭头紧接标题，向下基准 `1px`、右向再
+  上移 `1px`，使用共享 disclosure glyph transition。
+- 人员头像 `32px`、描边 `.5px`；姓名 `14/510`，Gender 称谓与完整姓名正常大小写，
+  ADMIN 同线，职位在姓名下方且空值隐藏。超长姓名在身份列内省略，hover / focus
+  使用内容自适应 Glass 浮层，最大宽度 `360px`，文本排版直接继承触发姓名。
+- Team / Visitor 行不渲染 Active / Disabled 状态列，也不渲染成员 / 访客创建时间列；
+  排序仍用原始时间戳。稳定排序固定为 ADMIN、本人、Active、Disabled，同等级保持接口
+  原顺序。
+- 桌面姓名列固定 `210px`。Team 联系方式左侧内留白 `52px`，与列间距共同让邮箱列
+  起点距姓名列 `60px`；邮箱列固定 `190px`，文本保持统一左缘并整体右移 `16px`；
+  电话固定 `112px` 子列并从列首左对齐。邮箱与电话列间距 `58px`，文本视觉间隔约
+  `75px`。无电话时隐藏电话，不显示 `--`，邮箱仍保持 `190px` 区域并省略超长地址。
+- 邮箱和电话默认字体、字号、字重、行高、字距、颜色一致；hover / focus 必须独立，
+  只能高亮当前触发的邮箱或电话，不得整组同时变深。电话复制失败不得影响邮箱。
+- Visitor Plant access 数量列为 `64px`，`white-space:nowrap`，数量与单位必须单行。
+  无 Plant access 显示 `--`；有电站时 hover 或键盘 focus 直接打开浮层，不要求点击。
+  浮层隐藏 `Plant access` 标题，只显示电站列表；指针从触发文字进入浮层时保持打开，
+  离开后短暂延迟关闭。
+
+### 操作、弹窗与写后同步
+
+- Options 默认只显示 18px 三点图标，整行 hover / keyboard focus 时才挂载 36px 共享
+  Glass Surface。自己的菜单只有 `Edit profile / Modify password`；Modify password
+  必须复用左下角账户中心同一密码弹窗。其他成员按权限提供 Edit account、
+  Manage access、Reset password、Disable/Recover。
+- 成员删除入口按线上源码保持隐藏，不得恢复被注释掉的删除调用、UI、代理白名单或
+  测试。Visitor 的 Edit / Reset password / Disable-Recover / Delete 仍按四项权限
+  提供。
+- 成员新增、访客新增 / 编辑和账户资料编辑的称谓字段统一使用 `Gender` 标签与
+  `Choose gender` 可访问名称，不得继续显示 `Title`。Title 字段的旧描述全部废弃。
+- Edit profile 成功后，Account Center 返回的最新姓名、Gender、职位、手机和头像必须
+  合并到 `/organisation` 与 `/teams` 已加载的成员数据并立即重绘对应行，不需要手动刷新。
+  若返回对象没有 userId，使用当前登录用户 ID 匹配；不得整页 reload。
+- Manage access 复用 Site details Owner 权限弹窗与 currentColor 图标，图标颜色和
+  透明度与文字一致。密码重置成功后打开 Account / Email / Default password / Login
+  凭据弹窗并支持 Copy all。
+- 公司编辑复用共享 640px 表单和 `.wd-dialog-actions`。Company name 必填 / ≤128，
+  Address 必填 / ≤300，Website 可选 / ≤200 且必须为 HTTP(S) 或带域名地址。Logo
+  使用 72px 圆角矩形、缩写回退和居中上传区，不显示冗余标签；`PUT /company` 保存
+  名称、Website、地址、`avatar` 并保留经纬度。
+- Visitor 新增从 `POST /v2/plant/available/list/{companyId}` 读取电站，选项用 18px
+  圆形勾选，不渲染原生 checkbox。列表视口固定 `210px`，Loading / 空态 / 错误 /
+  Retry 在内部覆盖，异步返回不得改变弹窗高度或造成跳卡。提交 `POST /visitor/save`，
+  成功后刷新并打开可复制凭据弹窗。
+
+### 共享骨架、时间与验证
+
+- 共享 skeleton profile 集合必须保留 `chart / status / links / text / service-card /
+  table / organisation / organisation-tree`。Organisation 详情与公司树必须使用后两者，
+  不得回退通用 `status` / `text`。
+- `organisation` 骨架对齐 64px Logo、标题 / Company ID、三项两列元数据、Team 标题、
+  56px 人员行、190px 邮箱区、电话、Plant access 和 Options；`organisation-tree`
+  对齐 34px 树行。骨架不得改变页面尺寸、圆角、材质或滚动范围。
+- Company Hero 的 Created 使用共享 `formatRelativeTime()` 输出
+  `Created N ... ago`，绝对时间保留在 `<time title>`；通用 `formatTimestamp()` 的
+  7 天后绝对时间规则不变。页面不得私写日 / 月 / 年换算。成员和访客创建时间不显示。
+- 默认只接测试环境。公司、成员、访客、权限、密码和 Logo 写入只在受控测试链路或
+  stub / mock 验证；生产 API、正式权限与真实共享账户 / 访客写操作未授权。
+- 页面局部调整默认运行 `npm run check`、`npm run verify:organisation`、相关共享
+  消费方专项、`npm run build:site:public`、`git diff --check`，并提供真实浏览器截图。
+  若其他并行套件因独立布局改动失败，不得表述为本次通过，也不得在无法确认时修改
+  其业务规则。
+
+### 明确废弃，不得恢复
+
+- 明显卡片式公司 Hero、卡片容器边界、旧线上表格列头、成员分割线。
+- `1090px` 上下布局断点、Own company 内层详情滚动、成员行 hover 截获滚轮。
+- Active / Disabled 列、成员 / 访客创建时间列、无电话时的 `--` 占位。
+- 邮箱列 338px / 214px 等中间值、邮箱整组随 hover 一起变色、右侧参差对齐。
+- `No plant access`、Plant access 浮窗标题、必须点击才展开的电站浮层。
+- `Title / Choose title` 称谓、成员删除入口、成员新增表单右侧空白。
+- 通用 `status / text` Organisation 骨架、需要手动刷新的本人资料编辑。
+
 ## 2026-12-01 Fault & warning 弹窗入口
 
 - 从 Plants Overview 的 `Fault & warning` 卡进入时，必须保留当前 Overview 并在其上打开 route-backed Modal；不得替换成独立整页。点击具体事件时规范 URL 为 `/plants/:id/faults?faultId=...` 并直接恢复该详情，点击卡片背景时为无 `faultId` 的列表。刷新恢复同一状态，关闭、Escape 或点击遮罩后返回原 Overview 并清除 `faultId`，同时保留 `device / subsystem`。
@@ -267,59 +383,77 @@
 - 该规则只修正“激活项属于折叠分组”的情况，不改变各分组的默认展开状态。Home 等
   不位于折叠分组的页面刷新后，Teams 仍按默认规则保持折叠。
 
-### Your teams
+### Your teams（2026-12-04 最终）
 
-- `/organisation` 是当前登录公司的真实只读页面，不得恢复 Coming soon；它不显示
-  公司树，直接展示当前公司 Hero、Mapbox、Team management 与 Visitor management。
-- `/teams` 是下级公司的真实只读页面，不得恢复 Coming soon；默认只显示公司列表，
-  点击公司后才显示对应详情。线上功能来源为
-  `src/views/organization/Organization.vue`，视觉统一使用 WattDesk 共享页头、
-  讨论卡、搜索、滚动、语义色和响应式。
-- 首次进入默认只显示左侧公司列表；`GET /company/tree` 返回的当前登录公司根节点
-  不显示，不得自动选中公司、请求公司详情或渲染右侧 Hero / 成员 / 访客。只有点击
-  公司行后才显示详情。
-- 当前接口为 `GET /company/current`、`GET /company/tree`、`GET /company/v2?companyId=`、
-  `GET /user/v2/list?companyId=`、`POST /visitor/company/list/{companyId}`；权限为
-  `view/organization`、`view/organization/team_manage`、
-  `view/organization/visitor_manage`。公司编辑、成员编辑 / 重置密码 / 启停状态按
-  测试接口接入；访客写入仍未接入，自动化不提交真实公司或账户写操作。
-- 公司地图必须直接复用 Plant info 的 `createMapboxStaticMap()`，保留
-  `dark-v11 / light-v11` 主题 bank、定位玻璃按钮、地址复制与深浅主题交叉淡变；
-  不得另做占位地图或页面私有图片卡。
-- 公司信息采用左侧短字段、右侧长字段：左侧为 Total plants / End users /
-  Superior company / Country，右侧为 Website / Created，六项使用同一 Label / Value
-  格式。满足 `Edit_company_info` 时 Hero 右上显示共享玻璃 `Edit`，通过
-  `PUT /company` 更新公司名、Website 与地址，并保留 logo / 经纬度。
-- 地图地址整体向左移动约 `24–32px`，地址字号从 `13px` 提升为 `14px / 20px`；
-  移动端仍使用全宽底部地址层。
-- Team / Visitor 卡标题是整行折叠按钮，右端使用实心箭头；总数写入副标题，
-  不再显示数量胶囊。卡头文字与人员行内容同轴，卡头分割线通开整卡。箭头为
-  `18px`、默认 Labels/Tertiary，hover / focus 再提升。
-- 折叠使用共享高度生长动画。折叠后卡片底内距归零且隐藏标题底部 border，不能
-  保留空白或多出一条分割线。人员行 hover / focus 灰底左右通开整卡，内部所有
-  分割线与卡头一样从卡片左缘通到右缘。
-- Team 每行右侧提供 `36px` 共享玻璃 Options；本人菜单提供 Edit profile、
-  Manage access、Reset password，其他成员按权限提供 Edit account、
-  Manage access、Reset password 和 Disable / Recover。
-- 公司 / 账户编辑使用共享 640px `plants-device-dialog` 表单、标题图标和
-  `.wd-dialog-actions`；公司标题图标使用公司语义图标，账户使用用户语义图标。
-- Manage access 必须复用电站 Owner 权限弹窗结构：`16–18px` 权限图标与名称左侧、
-  18px 圆形勾选在右，选中行使用 `Fills/Quaternary`，标题图标使用锁；不得使用
-  自定义描边卡片。密码重置危险确认图标使用共享 28px confirm glyph。
-- 重置密码成功后必须再打开账户凭据成功弹窗，展示 Account / Email /
-  Default password (`Watt4freedom!`) / Login，并提供 Copy all 与 Done；不能只用
-  toast 结束流程。
-- 页面滚动使用共享 `createScrollFeedback()`；滚动宿主占满工作区，轨道位于工作区
-  最右侧并保留外缘留白，中央内容列仍最大 `1180px`。
-- 长成员列表不得使用 `content-visibility:auto` 估算工作区行高，页面滚动反馈使用
-  `elastic:false`，不得对整页内容执行越界 transform。成员行 Option 只在交叠视口
-  附近挂载 Glass Surface，离开视口即移除，避免数百个材质层拖慢滚动。
-- `/organisation` 上 Quick search 必须打开可聚焦全屏搜索并在 Escape 后完全卸载；
-  该路径纳入页面专项回归。
-- 公司选择后重新请求当前公司、成员和访客；单个列表失败只在自身卡片显示 Retry，
-  不得清空已成功的公司概览和地图。访客 plant 列表通过共享浮层进入既有 plant-tab。
-- 桌面公司树 sticky，内容列最大 `1180px`；`1090px` 以下上下布局，`760px` 以下
-  人员行两列堆叠，`520px` 保持无横向溢出。完整契约见页面 README。
+- 本节只依据当前可访问对话、worktree、运行代码和专项文档；不可访问的并行对话
+  未纳入。页面唯一行为契约继续以
+  [organisation/README.md](./design-preview/src/pages/organisation/README.md) 为准。
+- `/organisation` 展示当前登录公司自身，不显示公司树；`/teams` 展示当前公司下级
+  公司并排除根节点。两页都包含无容器公司 Hero、Mapbox、Team 与 Visitor 目录，
+  不得恢复 Coming soon、明显卡片壳或线上旧表格外观。
+- 默认 `/teams` 先显示占满 `800px` 内容列的公司列表，不自动选中、请求详情或渲染
+  右侧内容。首次选择公司时列表移动到工作区左侧并变为
+  `clamp(272px, 18vw, 320px)` 索引，右侧详情固定为 `800px` 内容列，并居中于索引
+  后的剩余空间；`1359px` 以下改为上下布局。
+- 点击公司同时选中并展开其直接下级。选中行使用左右完全半圆；索引和详情各自滚动，
+  画板/索引延伸到工作区底部，末尾不留空带。索引越过搜索标题后使用 `24px` 顶部
+  透明渐隐；详情滚动条固定在整页最右侧，不能在详情内容右缘。
+- 首次布局切换要完成“整列列表左移收窄 + 详情出现”；后续换公司保留旧详情直到
+  新数据返回，再复用 `animateSettingsPageTransition()` 的 `260ms` 透明度交叉淡变。
+  新旧详情必须同层绝对覆盖，晚到旧响应、旧地图和旧滚动不得覆盖当前公司。
+- 详情复用 `animateSettingsPageEnter()` 或同一共享 transition；滚动视口左右保留
+  `24px` 阴影槽位。任何列表、搜索、字段或控件阴影不得被内容/索引边缘裁切。
+- 公司 Hero 直接复用 `createMapboxStaticMap()`、深浅主题 bank、定位玻璃按钮和地址
+  复制。Logo 独占上方一行，桌面顶/底留白 `100 / 80px`，Hero 与目录共用 `12px`
+  横向内距，Company ID 到信息组 `40px`。公司信息为两列三行：
+  `Plants / Parent`、`Users / Website`、`Created / Address`；Country 不单独显示。
+  列距 `24px`、行距 `12px`，各值使用 16px 图标和 Secondary 单行文本。
+- 公司编辑复用共享 640px 表单和 `.wd-dialog-actions`；名称必填且最多 128，地址
+  必填且最多 300，Website 可选且必须为 HTTP(S)/带域名地址。Logo 使用 72px 圆角
+  矩形、缩写回退和居中上传区，不显示冗余标签，Save 时通过 `PUT /company` 提交
+  `avatar` 并保留经纬度。
+- Team / Visitor 是无持久卡底、无表头、无行分隔线的连续目录；section 间用 `24px`
+  留白，折叠箭头紧接标题，向下状态 `1px` 光学位置、右向净位置 `0`。折叠标题和
+  行 hover 同宽、同内距、`10px` 圆角；浅色主题副标题和职称使用 Secondary。
+- 人员行使用 32px、`.5px` 描边头像；姓名 14/510，正常大小写 Gender 称谓、完整
+  姓名和 ADMIN 同线，职位在下方且空值隐藏。超长姓名单行省略，hover/focus 使用内容
+  自适应 Glass 浮层并继承原姓名排版。状态列和创建时间列都不渲染。
+- Team 联系方式使用 `52px` 内留白形成约 `60px` 姓名到邮箱起点间隔；邮箱固定
+  `190px`、统一右移 `16px`，电话固定 `112px` 左对齐，列间距 `58px`，视觉间隔约
+  `75px`。无电话时邮箱保持固定视口。邮箱与电话默认排版一致，但 hover/focus 只能
+  高亮当前项。Visitor 的 Plant access 数量列 `64px` 且不换行；无电站显示 `--`，
+  有电站时 hover/focus 直接打开无标题浮层，并能移入浮层继续浏览。
+- Team / Visitor 稳定排序为 ADMIN、本人、Active、Disabled，同级保持接口顺序。
+  Options 默认只有 18px 三点图标，整行 hover/focus 才挂载 36px Glass。本人菜单
+  只有 Edit profile / Modify password；Modify password 复用账户中心弹窗。他人按
+  权限提供 Edit account、Manage access、Reset password、Disable/Recover；成员删除
+  继续隐藏。Manage access 复用电站 Owner 权限行，图标与文字同色。
+- `Add_company_account` 且满足线上角色时显示成员新增按钮，提交 `POST /user`；
+  `Add_visitor` 时显示访客新增按钮，通过
+  `POST /v2/plant/available/list/{companyId}` 读取电站并提交
+  `POST /visitor/save`。新增/编辑/重置/启停/删除访客分别使用测试仓库中
+  `POST /visitor/update`、`POST /visitor/password/reset/{id}`、
+  `PUT /visitor/status/update`、`POST /visitor/delete/{id}`。成功后的凭据弹窗必须
+  显示 Account / Email / Default password / Login，并支持 Copy all。
+- Visitor 表单 Gender / Name / Email 必填，称谓统一标签 `Gender`、可访问名称
+  `Choose gender`；Plant access 使用 18px 圆形勾选，不显示原生 checkbox。列表
+  视口固定 `210px`，Loading/空态/错误/Retry 都在内部覆盖，异步返回不得改变弹窗
+  高度。Visitor 列表为空时保留 section 标题和数量副标题，不显示解释性空句。
+- Edit profile 成功后，Account Center 返回的最新姓名、Gender、职位、手机和头像
+  必须同步到 `/organisation`、`/teams` 已加载成员数据并立即原位重绘，不需要刷新。
+- Team / Visitor 的创建时间不显示，但排序仍使用原始 timestamp。Company Hero 的
+  Created 使用共享 `formatRelativeTime()` 输出 `Created N ... ago`，原文绝对时间
+  放入 `<time title>`；不得页面私写月份/年份换算。
+- 公司/成员/访客加载失败必须局部 Retry；一个接口失败不能清空已成功的 Hero、
+  地图或另一个列表。公司索引搜索保留命中节点及祖先并高亮命中文本；方向键、
+  Enter/Space、折叠状态和无障碍名称必须持续可用。
+- 长列表禁用 `content-visibility` 高度估算和整页弹性 transform；Own company
+  只能由外层页面滚动，内层详情不得截获滚轮。Options Glass 只在视口附近挂载。
+  `/organisation` 的 Quick search 必须打开可聚焦全屏搜索并在 Escape 后完整卸载。
+- `page → adapter → repository → client` 分层不得绕过；页面不得直接请求测试 API。
+  默认只接测试环境，生产 API、正式权限和真实共享账户/访客写操作未授权。
+- 专项至少运行 `npm run verify:organisation`、`npm run check`；共享动效变化再运行
+  `npm run audit:motion`，发布构建变化使用 `npm run build:site:public`。
 
 ### Cell balance 任务中心
 
@@ -618,7 +752,8 @@
 - 视觉修改后的真实浏览器验收必须覆盖用户当前实际打开的预览标签，不能只验证另一个测试标签。若 DOM 中缺少本次新增的类、token 或计算样式，先刷新实际标签并重新进入对应页面；在确认页面已加载最新实现前，不得宣告“已落地”。代码存在、测试页通过和用户当前窗口已更新是三个不同证据。
 - 一次性视觉微调默认只影响当前范围；只有用户明确表达长期偏好或同类问题复现时，才升级为全局规则。规则只保留最终确认方案，已推翻的旧要求不再作为有效规则。
 - `Cell balance` 的固定规则以页面 README 和 `2026-12-03` 日终归档为准：Ongoing / Finished 使用同一列的 36px 可折叠浅色分组标题，正文无表头、默认透明，任务行 hover / focus 才显示 10px 圆角填充；Ongoing 不得单独卡片化，唯一差异是末列操作。内容区最大 `1180px` 并居中，但页面标题保持原全宽 `24px` 内距；BMS SN 完整显示，Plant 右侧保留 `36px`，Actions 左对齐且 Pause / Continue / End 统一 `80px`；状态胶囊文字为 `12 / 590`。加载骨架与真实列表共用 group-content 并保留 `4px` 间距；End 使用共享 `danger-solid` 与危险确认。不得恢复三项汇总、空表头、原版视觉直译或网络失败时未经确认的本地样例回退。
-- 账户入口使用左下角向上展开的 Glass Surface 浮窗：宽约 `272px`、24px 圆角，与触发按钮左缘对齐，内容整体左对齐。身份区只显示 `48px` 头像、`17px` 姓名与 `13px` 邮箱，不显示角色行；姓名、邮箱、头像和底部职称读取 `/user/current` 的 `name / email / avatar / position`，职称只取 `position`，不得再用 `roleNameList[0]`。有头像图片时直接显示圆形 `<img>`、1px 描边和外阴影并隐藏首字母；无图片或加载失败时才回退共享填色 Avatar 与英文首字母。浮层头像使用共享 `.wd-avatar--elevated`；底部账户按钮内缩写保持原字号。条目固定为 `Edit Profile / Download APP / Modify Password / Logout`，使用 36px 共享菜单行、13px 文字和 20px 左侧实心语义图标盒。Edit Profile 与 Modify Password 使用 `520px` 共享 `.wd-modal-panel--narrow`；资料弹窗包含头像、称谓、姓名、职位、只读邮箱和手机，Title Select 必须可用，称谓与姓名间距约 8px，头像与 Change photo 居中上下排列，保存调用 `PUT /user/current` 后重新读取用户。头像经测试 `GET /oss/token` + 同源 `/dev/avatar-upload` 完成 OSS V4 `public-read` 上传。密码弹窗校验至少 6 位且含大小写字母和数字，保存 `PUT /user/password` 成功后退出重登。Download APP 复用二维码弹窗；Logout 必须先打开共享危险确认，Cancel / Escape / 遮罩关闭均保留会话，只有确认后调用测试 `GET /logout` 并清理会话。Language 只在右上角，使用 22px `Aa` 图标盒，不重复放进账户浮窗；弹窗内 Select 等浮层由 `#overlays` 的 1300 层级承接，必须显示在 1200 层级 Modal 之上，toast 为 1310。
+- 账户入口使用左下角向上展开的 Glass Surface 浮窗：宽约 `272px`、24px 圆角，与触发按钮左缘对齐，内容整体左对齐。身份区只显示 `48px` 头像、`17px` 姓名与 `13px` 邮箱，不显示角色行；姓名、邮箱、头像和底部职称读取 `/user/current` 的 `name / email / avatar / position`，职称只取 `position`，不得再用 `roleNameList[0]`。有头像图片时直接显示圆形 `<img>`、1px 描边和外阴影并隐藏首字母；无图片或加载失败时才回退共享填色 Avatar 与英文首字母。浮层头像使用共享 `.wd-avatar--elevated`；底部账户按钮内缩写保持原字号。条目固定为 `Edit Profile / Download APP / Modify Password / Logout`，使用 36px 共享菜单行、13px 文字和 20px 左侧实心语义图标盒。Edit Profile 与 Modify Password 使用 `520px` 共享 `.wd-modal-panel--narrow`；资料弹窗包含头像、Gender、姓名、职位、只读邮箱和手机，Gender Select 必须可用，Gender 与姓名间距约 8px，头像与 Change photo 居中上下排列，保存调用 `PUT /user/current` 后重新读取用户。头像经测试 `GET /oss/token` + 同源 `/dev/avatar-upload` 完成 OSS V4 `public-read` 上传。密码弹窗校验至少 6 位且含大小写字母和数字，保存 `PUT /user/password` 成功后退出重登。Download APP 复用二维码弹窗；Logout 必须先打开共享危险确认，Cancel / Escape / 遮罩关闭均保留会话，只有确认后调用测试 `GET /logout` 并清理会话。Language 只在右上角，使用 22px `Aa` 图标盒，不重复放进账户浮窗；弹窗内 Select 等浮层由 `#overlays` 的 1300 层级承接，必须显示在 1200 层级 Modal 之上，toast 为 1310。
+- `2026-12-04` 覆盖账户资料与组织表单中的旧 `Title`：Account Center、新增成员、新增/编辑访客统一使用 `Gender` 标签和 `Choose gender` 可访问名称。资料保存成功后，最新本人字段还须同步到已加载的 Organisation / Your teams 成员行。
 - 通知入口使用左下角铃铛：未读数来自 `GET /plant/messageCenter/unread`，列表来自 `POST /plant/messageCenter/page`，已读使用 `PUT /plant/messageCenter/read`（空数组表示全部已读）。点击打开约 380px 宽、列表视口 500px 的共享 Glass Surface，固定高度避免异步内容增高后覆盖触发按钮。`Mark all as read` 使用共享中性玻璃按钮；类型筛选使用 `64px + 1fr + 1fr`，`All` 紧凑，`Service ticket` 与 `Firmware update` 平分剩余宽度，不能三列等宽。行头像为 32px；未读行保持完整对比度并显示蓝点，已读行整体透明度 `.68`、hover / keyboard focus `.88`。通知是可浏览列表，必须用 `createScrollFeedback({host,viewport,content,visibility:"hover"})` 默认弹性模式，验证顶部和底部 pull surface；只有固定选项区与非列表编辑器可关闭弹性。列表宿主 `overflow:hidden` 并使用 24px 底角，视口 / 内容使用 23px 内圆角，末行 hover 不得露出直角。自定义内容根节点必须赋给 `panel._wdFade`，关闭时正文、玻璃 fill 与 optics 同步退场。RelationType 固定为 `0 Mentioned / 1 Reply ticket / 2 Reply comment / 3 Update success / 4 Update failure / 5 Publish ticket`；工单通知进入 `/service/:id`，固件通知进入对应 Plants Devices，操作后刷新列表和未读角标。
 - 铃铛蓝色未读角标内的数字在默认、hover、focus 和展开状态都必须保持白色；不能让共享 `.wd-control-label` 的 hover 主文字色把数字改成黑色。
 - `Mark all as read` 使用共享中性玻璃按钮及其默认文字色，不得单独写成蓝色；hover / focus 继续由共享中性按钮状态控制。
@@ -798,7 +933,7 @@
 - 点击浮层可轻微缩放和淡入淡出，采用非线性缓动；不等待动画结束才响应输入。
 - 刷新仅在点击后让图标转一圈，期间防重复触发，容器不旋转。图表首次进入可视区轻量载入，坐标轴、标题、数值不跳动，不循环或伪装成实时数据。
 - CSS 和 JavaScript 动画均遵循 `prefers-reduced-motion`；不得留下不可见数据或阻塞操作。
-- 载入占位是共享组件能力：只给真实等待的区域挂 `data-skeleton`，由 `components/skeleton.js` 统一挂载；侧栏、顶栏、标签与已可用内容直接显示。当前命名 profile 为 `chart / status / text / service-card / table`；复杂卡片必须使用与真实内容坐标匹配的专用 profile，不能把零起点 `text` 直接覆盖到有内距和多种槽位的卡片。`140ms` 内就绪不得绘制骨架，超时后单次扫光并平滑换回内容；骨架不得改变圆角、描边、玻璃或布局，减少动态效果保留静态骨架但不扫光。禁止页面逐卡写骨架、循环 Loading 或伪造进度。
+- 载入占位是共享组件能力：只给真实等待的区域挂 `data-skeleton`，由 `components/skeleton.js` 统一挂载；侧栏、顶栏、标签与已可用内容直接显示。当前命名 profile 为 `chart / status / links / text / service-card / table / organisation / organisation-tree`；复杂卡片必须使用与真实内容坐标匹配的专用 profile，不能把零起点 `text` 直接覆盖到有内距和多种槽位的卡片。`140ms` 内就绪不得绘制骨架，超时后单次扫光并平滑换回内容；骨架不得改变圆角、描边、玻璃或布局，减少动态效果保留静态骨架但不扫光。禁止页面逐卡写骨架、循环 Loading 或伪造进度。
 - 深浅主题统一通过 `theme-controller.js` 切换：620ms 非线性整页交叉淡入，包括 SVG、渐变和材质；首次载入不播放，连续切换以最后一次操作为准。减少动态效果时立即切换，旧引擎使用有限的颜色过渡；禁止全页反色或 `transition: all`。
 
 ## 交付检查

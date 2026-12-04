@@ -78,6 +78,7 @@ export function mapOrganisationUser(record = {}) {
     email: optionalText(record.email),
     mobile: optionalText(record.mobile),
     position: optionalText(record.position),
+    gender: finiteNumber(record.gender ?? record.sex),
     avatar: optionalText(record.avatar),
     companyId: optionalText(record.companyId),
     companyName: optionalText(record.companyName),
@@ -131,5 +132,18 @@ export function mapOrganisationVisitors(records = []) {
     (Array.isArray(records) ? records : [])
       .filter(record => record && typeof record === 'object')
       .map(mapOrganisationVisitor),
+  );
+}
+
+export function mapOrganisationVisitorPlantOptions(records = []) {
+  return Object.freeze(
+    (Array.isArray(records) ? records : [])
+      .filter(record => record && typeof record === 'object')
+      .map(record => Object.freeze({
+        id: normalizeText(record.plantId ?? record.id),
+        name: normalizeText(record.plantName ?? record.name) || 'Unnamed plant',
+        raw: Object.freeze({...record}),
+      }))
+      .filter(plant => plant.id),
   );
 }

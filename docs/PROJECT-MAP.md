@@ -99,8 +99,8 @@ API、Fault、Service Ticket、Site details 与其他共享组件规则继续有
 | `/cell-balance` | 已完成 stub / test 接入 | 同一列模板的 Ongoing / Finished 可折叠任务组、无表头透明行、详情，以及 Battery 设备行多簇电芯任务创建；内容区最大 `1180px`，页头保持全宽原位；读取、创建与状态写入边界见页面 README，写操作只经 stub / mock 验证 |
 | `/module-balance` | 已完成 stub / test 接入 | 同一列模板的 Ongoing / Finished module balance plan、无表头透明行、模块详情与 End；Plants → Devices 的 Battery 可读取模块并创建手动计划。读取、停止和创建接口见页面 README，写命令只经 mock 验证 |
 | `/device-track` | 已完成 stub / test 只读接入 | 同时按 product / logger SN 搜索；结果展示通信、型号、固件、硬件、双 SN 与关联电站，支持复制和电站跳转；错误 Retry、权限拒绝和响应式状态见页面 README |
-| `/organisation` | 已完成 stub / test 部分读写接入 | 展示当前登录公司自身，无公司树；读取公司、成员、访客和权限并使用 Plant info 同款 Mapbox；测试边界支持公司 / 账户编辑、密码重置、启停和权限维护，访客写入与生产 API 未接入 |
-| `/teams` | 已完成 stub / test 只读接入 | 默认只显示公司列表，不显示当前公司根节点或右侧详情；点击公司后读取公司概览、Plant info 同款 Mapbox、Team management 和 Visitor management。访客电站可进入既有 plant-tab；完整边界见页面 README |
+| `/organisation` | 已完成 stub / test 接入 | 展示当前登录公司自身，无公司树；读取公司、成员、访客和权限并使用 Plant info 同款 Mapbox。固定 `800px` 内容列、无容器 Hero、Team / Visitor 连续目录、稳定排序和共享写入流程以页面 README 为准；生产 API 未授权 |
+| `/teams` | 已完成 stub / test 接入 | 默认只显示公司列表，不显示当前公司根节点或右侧详情；点击公司后读取公司概览、Plant info 同款 Mapbox、Team management 和 Visitor management。宽屏使用左侧索引 + 居中 800px 详情，索引/详情独立滚动并延伸到工作区底部；公司、成员和访客测试写入按页面 README 执行，生产 API 未授权 |
 | Statistics 等其余侧栏路由 | Coming soon | 共享页头与原始空状态图标 |
 
 默认数据源仍是 `stub`。已有多组测试 API 的登录、权限、读取、上传和页面写入接入，

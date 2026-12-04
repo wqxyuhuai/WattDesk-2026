@@ -54,14 +54,50 @@
   一套高度、间距或对话框宽高。
 - `2026-12-03` Wattsonic Technology 与 Your teams 已接入：前者直接展示当前登录
   公司且不显示公司树；后者默认只显示下级公司列表并排除当前公司根节点，点击后
-  才显示详情。两页共用 Plant info 的 Mapbox Hero、玻璃定位点、成员 / 访客卡。
-  公司六项信息固定两个纵向列：Plants / Users / Country 与 Parent / Website /
-  Created；左列按内容宽度收紧并仅保留 36px 列距，Parent 有 `parentId` 时进入
-  对应公司详情。Company ID、Website、地址、邮箱和电话点击复制。成员行分割线
-  从内容左缘开始、只向右通到卡边；卡头线与 hover 灰底仍通开。折叠圆角和底边线
-  必须在共享生长动画结束后才切换，不能点击首帧跳到最终态。内容列最大
-  `1180px`，`1090px` 以下上下布局，`760px` 以下人员行两列堆叠；不得另做页面
-  私有地图或线上旧表格外观。
+  才显示详情。两页共用 Plant info 的 Mapbox Hero、玻璃定位点、成员 / 访客目录。
+  `2026-12-04` 新增访客的 Plant access 列表使用与 Site details Owner 权限一致的
+  18px 圆形勾选语义，不显示原生方形 checkbox；列表视口固定 `210px`，Loading、
+  空态、错误与 Retry 都在同一视口内覆盖，异步电站列表返回时不得改变弹窗高度或
+  出现一次性的布局跳卡。Team / Visitor 行不显示成员和访客创建时间；公司 Hero 的
+  创建时间保留。
+  成员新增、访客新增 / 编辑和账户资料编辑中的称谓选择统一使用 `Gender` 标签与
+  `Choose gender` 可访问名称，不得继续显示误导性的 `Title`。
+  Visitor 行没有 Plant access 时显示 `--`；存在电站时由 hover 或键盘 focus
+  直接打开浮窗，不要求点击。浮窗隐藏 `Plant access` 标题，只显示可进入的电站行；
+  指针移入浮窗时保持展开，离开后短暂延迟再关闭。
+  公司 Logo 独占上方一行，名称与 Company ID 在其下；信息按
+  Plants / Parent、Users / Website 排成前两行，第三行左侧显示 `Created on …`，
+  右侧显示完整地址；地址使用统一 `16px` 图标和 Secondary 文本，点击可复制。
+  Country 不再单独显示或叠加到地图上。列距 `24px`、行距 `12px`。Parent 有
+  `parentId` 时进入对应公司详情。六项均使用左侧 `16px` 图标和右侧
+  Secondary/Tertiary 单行内容，不直接使用纯黑信息值；Plants 必须复用侧栏
+  `asset-6.svg` 几何，但通过中性遮罩渲染，不显示彩色。Company ID、Website、
+  地址、邮箱和电话点击复制。桌面公司
+  Logo 上留白为 `100px`，底部留白为 `80px`；Hero 与人员目录共用 `12px` 横向
+  内距，Company ID 到信息组为 `40px`。Edit 与 Logo 顶部对齐，定位点与 Company ID
+  垂直居中。公司编辑提供 `72px` 圆角矩形
+  Logo 上传与缩写回退，上传区采用联系人资料弹窗同款居中纵向结构，不显示冗余
+  `Company logo` 标签和格式说明，按钮位于预览下方，保存时提交 Logo URL。成员行
+  不绘制行分隔线；折叠标题与
+  成员行 hover 面使用同一整行宽度和 `10px` 圆角。人员列标题整行不渲染。成员姓名
+  使用 14/510，展示正常大小写的性别称谓和完整姓名；ADMIN 与姓名同线，职称放在
+  姓名下方且空值隐藏。`2026-12-04` 新版进一步改为无容器
+  上下结构：顶部公司地图信息区不使用卡片背景、描边、圆角或投影，地图贴顶缘
+  并向左、下、右融入页面；底部 Team / Visitor 合并为连续透明目录，只用细线、
+  留白和行级 hover。标题折叠使用共享生长动画，不得恢复明显卡片壳或边缘通开的
+  旧表面。内容列固定收窄为 `800px`，
+  `/teams` 未选择公司时公司列表占满该列；首次选择后列表移动到工作区最左侧，
+  宽屏使用 `clamp(272px, 18vw, 320px)` 的公司索引，右侧 `800px` 详情居中于索引之后
+  的剩余空间。选中态关闭外层页面滚动，公司索引与详情各自滚动，画板和轨道延伸到
+  工作区底部；索引列表越过搜索标题后使用 `24px` 顶部透明渐隐，详情滚动条固定在
+  工作区最右侧。详情滚动视口保留 `24px` 阴影槽位，不得裁切搜索框或控件阴影。
+  点击公司同时展开其直接下级，选中行使用左右全圆角；索引末尾不保留空带。空
+  Visitor 目录只保留标题与数量副标题，不显示解释性空态句。
+  公司间切换保留旧详情至新数据返回，并直接复用 Inverter settings 的
+  `260ms` 内容透明度交叉淡变；左右两页必须同层覆盖，不得先纵向堆叠。窄屏上下布局中的
+  人员行将身份、联系方式与 Plant access 分层排列，禁止联系方式压住姓名。
+  `1359px` 以下上下布局，`760px` 以下人员行两列
+  堆叠；不得另做页面私有地图或线上旧表格外观。
 - 侧栏激活路由若位于默认折叠分组内，首次加载、深链接或刷新时必须自动展开该分组，
   使选中 tab 可见；没有折叠分组内激活路由时继续保持各分组默认折叠状态。
 - 工作区标签按规范页面位置识别；产品设备轨按实际实例与 `subsystem` 定位。
@@ -129,7 +165,7 @@
 | 主题、语义色、字体、字号、间距、圆角、动效节奏 | `design-preview/src/foundations/tokens.css` | 引用 token，不重复定义同义值 |
 | 通用语义 DOM | `design-preview/src/foundations/dom.js` | `createTextElement()` 统一元素、文本和完整 type style 绑定；不写布局 |
 | 组件级共享动效契约 | `design-preview/src/foundations/motion.css` | `shared.css` 自动加载；组件只声明默认与激活视觉值，不写局部 transition 时长 |
-| 可见时间节点 | `design-preview/src/foundations/time.js` / `src/components/time-label.js` | 格式化函数只处理时间值；`createTimeLabel()` 统一 `<time datetime>`、绝对 `title` 和可见文案 |
+| 可见时间节点 | `design-preview/src/foundations/time.js` / `src/components/time-label.js` | 格式化函数只处理时间值；`formatTimestamp()` 最多显示 7 天相对时间后回退绝对时间，`formatRelativeTime()` 用于需要长期相对年龄的实体（当前为 Organisation Created），页面不得私写月份/年份换算；`createTimeLabel()` 统一 `<time datetime>`、绝对 `title` 和可见文案 |
 | 滚动反馈 | `design-preview/src/components/scroll-feedback.js` / `.css` | 自定义滑块样式、hover / 拖动；需要回弹的列表传入滚动内容节点并启用默认弹性，固定滚动区显式用 `elastic:false`；颜色可用 `--wd-scroll-feedback-thumb-color` / `--wd-scroll-feedback-thumb-hover-color` 映射 |
 | Figma 文字样式源与生成 token | `design-preview/design/figma/figma-type-source.json` / `src/foundations/type.css` | `npm run sync:type` 生成；`typography.js` 将节点或语义组件绑定至命名 style |
 | 全局连续圆角与分隔线宽度 | `design-preview/src/foundations/geometry.css` / `geometry.js` | 保留半径、尺寸；普通圆角矩形平滑，原稿圆形和胶囊形保持 round |
@@ -327,7 +363,9 @@
 
 真正 disabled 必须有业务或状态依据并阻止操作；未选中不是 disabled。每个交互控件同时检查默认、hover、focus、选中和禁用/加载（适用时）。
 
-账户浮窗复用标准 Glass Surface 与 `.wd-menu` 内胆：宽约 272px、24px 圆角，从左下角账户按钮向上展开并与触发按钮左缘对齐。姓名、邮箱、头像和底部职称读取 `/user/current`：姓名使用 `name`、邮箱使用 `email`、两处头像使用 `avatar`、职称只使用 `position`；字段缺失时才回退预览值，`roleNameList[0]` 不得作为职称。头像必须使用互斥分支：有图片时直接显示圆形 `<img>`、1px 描边和外阴影并隐藏首字母；无图片或加载失败时才使用共享填色 Avatar + 英文首字母。浮窗内容整体左对齐，身份区使用 48px Avatar、`17px` 姓名和 13px 邮箱，不显示角色行；账户浮窗大头像使用共享 `.wd-avatar--elevated` 的 `0 0 4px rgba(0,0,0,.16)` 轻阴影。命令项使用 36px 共享菜单行、13px 菜单字阶和 20px 左侧实心语义图标盒。条目固定为 `Edit Profile / Download APP / Modify Password / Logout`；Edit Profile 与 Modify Password 使用 `520px` 共享 `.wd-modal-panel--narrow`、Adaptive 字段和 `.wd-dialog-actions`。资料弹窗包含称谓、姓名、职位、只读邮箱、手机和头像；头像与 Change photo 居中上下排列，称谓与姓名间距约 8px，Title Select 可展开且必须高于 Modal，移除上传说明文字；操作栏分隔线通栏，操作区贴齐弹窗底边。头像通过测试 `GET /oss/token` + 同源 `/dev/avatar-upload` 上传，资料保存 `PUT /user/current` 后重新读取用户。密码校验与线上一致并提交 `PUT /user/password`，成功后退出重登；Logout 使用共享危险确认，只有确认后调用 `GET /logout`。Language 只保留右上角入口并使用 `Aa` 语言图标，图标盒为 22px，但按钮外框和其他顶栏图标尺寸不变。Download APP 复用共享二维码弹窗。
+账户浮窗复用标准 Glass Surface 与 `.wd-menu` 内胆：宽约 272px、24px 圆角，从左下角账户按钮向上展开并与触发按钮左缘对齐。姓名、邮箱、头像和底部职称读取 `/user/current`：姓名使用 `name`、邮箱使用 `email`、两处头像使用 `avatar`、职称只使用 `position`；字段缺失时才回退预览值，`roleNameList[0]` 不得作为职称。头像必须使用互斥分支：有图片时直接显示圆形 `<img>`、1px 描边和外阴影并隐藏首字母；无图片或加载失败时才使用共享填色 Avatar + 英文首字母。浮窗内容整体左对齐，身份区使用 48px Avatar、`17px` 姓名和 13px 邮箱，不显示角色行；账户浮窗大头像使用共享 `.wd-avatar--elevated` 的 `0 0 4px rgba(0,0,0,.16)` 轻阴影。命令项使用 36px 共享菜单行、13px 菜单字阶和 20px 左侧实心语义图标盒。条目固定为 `Edit Profile / Download APP / Modify Password / Logout`；Edit Profile 与 Modify Password 使用 `520px` 共享 `.wd-modal-panel--narrow`、Adaptive 字段和 `.wd-dialog-actions`。资料弹窗包含 Gender、姓名、职位、只读邮箱、手机和头像；头像与 Change photo 居中上下排列，Gender 与姓名间距约 8px，Gender Select 可展开且必须高于 Modal，移除上传说明文字；操作栏分隔线通栏，操作区贴齐弹窗底边。头像通过测试 `GET /oss/token` + 同源 `/dev/avatar-upload` 上传，资料保存 `PUT /user/current` 后重新读取用户。密码校验与线上一致并提交 `PUT /user/password`，成功后退出重登；Logout 使用共享危险确认，只有确认后调用 `GET /logout`。Language 只保留右上角入口并使用 `Aa` 语言图标，图标盒为 22px，但按钮外框和其他顶栏图标尺寸不变。Download APP 复用共享二维码弹窗。
+
+- `2026-12-04` 覆盖上述账户资料段的旧称谓：Account Center、Organisation 成员、新增访客和编辑访客统一显示 `Gender` 标签与 `Choose gender` 可访问名称，不再显示 `Title`。资料保存成功后，最新本人姓名、Gender、职位、手机和头像还须同步到已加载的 Organisation / Your teams 成员行。
 
 基础控件统一使用 `control-states.css` / `control-states.js`：容器挂 `.wd-control-state`，文字挂 `.wd-control-label`，中性图标使用原始 SVG 的不透明状态遮罩。hover / 键盘 `:focus-visible` 时文字与图标一起变为 Labels/Primary，深色下为纯白；鼠标点击留下的普通 DOM 焦点不持续呈现 hover，离开指针后恢复默认色。日期选择器（Last 7 days）、搜索、导航、图标按钮和主题切换按钮都遵循该规则；主题按钮点击后不得残留主色，普通焦点为 Labels/Secondary，键盘 `:focus-visible` 才保持 Labels/Primary。不要给统计数值或整张图表套用控件文字规则。沿用共享 hover 进入 `240ms` / 离开 `360ms` 的渐入渐出，不改变位置。
 原生 input / textarea 的 placeholder 颜色过渡由 `foundations/motion.css` 统一提供，使用宿主当前的 `--wd-hover-duration` / `--wd-hover-ease`；进入与离开分别继承共享 `240 / 360ms`，调用方只声明默认与激活颜色，不写局部 transition。
@@ -483,7 +521,7 @@ Economic Schedule 与 ToU 的 info hover / focus 浮窗统一使用共享 `bindH
 ### 载入状态
 
 - 载入占位只覆盖真正等待远端或派生数据的区域；静态外壳（侧栏、顶栏、工作区标签、已装配的搜索与快捷入口）立即显示，不等待字体或卡片数据。没有真实等待时不制造 Loading，不伪造进度或延迟。
-- 区域通过 `data-skeleton="chart|status|text|service-card|table"` 标记，由共享 `components/skeleton.js` 的 `mountSkeletons()` 统一挂载；页面不另写骨架条、扫光或逐卡计时。复杂卡片必须使用与其真实内容坐标匹配的命名 profile，不能用从宿主 `0,0` 开始的通用 `text` 轮廓近似；Service Ticket 的 `service-card` profile 固定在真实 `18px` 内距与标题 / 摘要 / 分隔线 / Footer 坐标。多区域在同一帧进入 pending，使用一个共享 stagger，避免各自错峰显得嘈杂。
+- 区域通过 `data-skeleton="chart|status|links|text|service-card|table|organisation|organisation-tree"` 标记，由共享 `components/skeleton.js` 的 `mountSkeletons()` 统一挂载；页面不另写骨架条、扫光或逐卡计时。复杂卡片必须使用与其真实内容坐标匹配的命名 profile，不能用从宿主 `0,0` 开始的通用 `text` 轮廓近似；Service Ticket 的 `service-card` profile 固定在真实 `18px` 内距与标题 / 摘要 / 分隔线 / Footer 坐标。Organisation 使用 `organisation` / `organisation-tree`：前者对齐 64px Logo、标题 / Company ID、六项元数据、Team 标题与人员行，后者对齐 34px 公司树行；不得恢复 `status` / `text`。多区域在同一帧进入 pending，使用一个共享 stagger，避免各自错峰显得嘈杂。
 - 内容在 `--wd-motion-skeleton-delay`（当前 `140ms`）内就绪时绝不绘制骨架；超过阈值才让骨架与原内容在同一重算中切换。快速加载不得闪骨架，也不因为字体晚到而延长骨架。
 - 骨架层绝对覆盖宿主，继承真实圆角、描边、玻璃与尺寸，只替换内容可见性；不改变卡片边界、布局槽位或滚动高度，淡出后内容不跳动。骨架内的条形只描述结构，不逐条动画。
 - 扫光为每区域一次、直线单次通过（`--wd-motion-skeleton-sheen:1400ms`、延迟 `200ms`），不循环、不逐条闪动。退出与内容淡入用 `--wd-motion-skeleton-out` / `-in` 与共享缓动；时长集中在 `foundations/motion.css` / `tokens.css`，组件和页面不写局部 transition。
@@ -614,13 +652,52 @@ Economic Schedule 与 ToU 的 info hover / focus 浮窗统一使用共享 `bindH
 - 侧栏折叠分组中的激活 tab 必须在刷新恢复时自动展开所属分组；其他情况下不得改变
   Teams 等分组的默认折叠状态。展开同步维护 `aria-expanded`、`hidden` 与 `inert`。
 - 公司 / 团队页滚动轨道使用共享滚动反馈并位于工作区最右槽位，四周保留安全留白；
-  中央内容列最大 `1180px`，滚动宿主不得缩成内容列宽度。
-- Organisation / Your teams 的公司信息分两列：左侧四项短字段，Website / Created
-  作为右侧长字段并复用同一标签 / 值排版。地图地址左移约 `24–32px`，地址字号
-  提升为 `14px / 20px`。
-- Team / Visitor 卡使用整行折叠标题、右端 `18px` 默认 Tertiary 箭头和副标题总数；
-  展开 / 折叠复用共享高度生长动画。标题文字与人员行内容同轴，标题线、人员行
-  hover 灰底和所有内部线均通开卡片。折叠后移除正文、底内距和标题底边线。
+  `/organisation` 固定 `800px` 内容列并由外层页面滚动。`/teams` 选中态的公司索引
+  与详情独立滚动，详情轨道固定在整页最右侧。
+- Organisation / Your teams 的公司信息固定两列三行：
+  `Total plants / Superior company`、`End users / Website`、`Created on … / Company
+  address`。所有值复用左侧 16px 图标与 Secondary 单行排版，Country 不单独显示，
+  地址不再叠加在地图上。
+- Team / Visitor 使用整行折叠标题和副标题总数；`18px` 折叠箭头紧接标题右侧，
+  展开 / 折叠复用共享高度生长动画，箭头通过共享 disclosure glyph transition
+  平滑旋转；向下状态使用 `1px` 基准，右向状态再额外上移 `1px`。区块之间不使用分隔线，
+  改用 `24px` 留白。标题、列图标和人员行共用同一左右内距，标题
+  hover 面与成员行 hover 面等宽同圆角。人员表头整行不渲染；身份区使用 32px 头像，
+  姓名行显示正常大小写的性别称谓、完整姓名和 ADMIN，职称在姓名下方且空值隐藏；
+  超长姓名在身份列内单行省略，hover 使用共享 Glass 浮层展示完整姓名；
+  浮层按内容自适应宽度并设置合理最大宽度，字体与触发姓名完全一致；Team / Visitor
+  桌面列间距统一收紧为 `8px`，姓名列 `210px`，状态列和创建时间列移除，电话固定
+  `112px`，Team 邮箱固定 `190px`；Active / Disabled 状态列不渲染，成员/访客创建时间列也不渲染，
+  空电话完全隐藏，Plant access 使用 `64px` 单行列；被空间限制截断的联系方式在
+  hover 时显示完整原值；Team 联系方式左侧使用 `52px` 内留白，形成 `60px` 列起点间隔，邮箱
+  固定 `190px`、保持统一左缘并整体右移 `16px`，电话固定 `112px` 子列并左对齐；
+  Team 邮箱与电话列间距为 `58px`，文本视觉间隔约 `75px`；无电话时邮箱保持固定区域
+  并省略超长值；默认字体和颜色一致，hover / focus 独立；
+  Own company 不得创建内层详情滚动，hover 成员行时滚轮仍驱动页面外层滚动；
+  Team / Visitor 按 ADMIN、本人、Active、Disabled 的稳定优先级排序。
+  成员行不画分隔线，向下状态使用 `1px` 光学位置，
+  右向状态净位置为 `0px`。
+  浅色主题的 section 副标题与成员职称提升为 Secondary，保证可读性。
+  Options 默认只有 18px 三点图标，只有整行 hover / keyboard focus 时才挂载 36px
+  共享 Glass Surface。自己的菜单仅 Edit profile / Modify password，Modify password
+  复用账户中心同一弹窗；Manage access、Reset password 和状态操作只用于他人。
+  成员删除菜单按线上保持隐藏。
+  Edit profile 保存成功后，账户中心返回的最新成员字段必须同步到 Organisation /
+  Your teams 已加载的 Team 列表并立即原位重绘，不得要求刷新整个页面。
+  权限弹窗左侧图标使用 currentColor，与同行文字同色。新增成员按钮只在 `Add_company_account` 权限满足线上角色条件
+  时显示，固定在行尾并与 Options 共用同一垂直中心线；提交 `POST /user`，成功后
+  刷新成员并打开账户凭据弹窗。新增成员表单的 Gender / Name / Email 必填并显示星号，
+  Gender 列使用紧凑内容宽度，不留右侧空白；测试代理必须允许 `POST /user`。
+  Gender 字段和表单容器必须保留可见 overflow，不能裁切选择器阴影。
+- `Add_visitor` 权限满足时，Visitor 标题右侧显示与 Team 同轴的加号。弹窗读取
+  `POST /v2/plant/available/list/{companyId}` 的可选电站并支持搜索多选，提交
+  `POST /visitor/save`；成功后刷新访客并打开可 Copy all 的 `Visitor created`
+  凭据弹窗。编辑、重置密码、启停和删除分别使用测试接口
+  `POST /visitor/update`、`POST /visitor/password/reset/{id}`、
+  `PUT /visitor/status/update`、`POST /visitor/delete/{id}`。测试代理必须显式允许
+  这些接口。
+- Visitor 行按四项访客权限显示统一 Options：编辑、重置密码、禁用/恢复和删除。
+  禁用访客仍排在列表末尾，不能插入活跃访客之间。
 - 公司 / 账户编辑弹窗复用共享 640px 设备弹窗表单、标题图标与操作栏；公司、
   账户、Manage access 和密码确认分别使用公司、用户、锁和密码 28px 语义图标。
 - Manage access 复用 Site details Owner 权限弹窗；重置密码成功后必须打开账户

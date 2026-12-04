@@ -55,6 +55,89 @@ const BARS = {
       {x:pad,y:h-Math.round(pad*.9)-4,w:Math.round(w*.60),h:4,r:4,soft:true}
     ];
   },
+  // Organisation detail mirrors the real no-container page: 64px logo,
+  // title / Company ID stack, three two-column metadata rows, the Team
+  // heading and the first four directory rows. The 800px desktop content
+  // column keeps every skeleton slot on the same X/Y axis as the live view.
+  organisation(host){
+    const w=Math.max(0,host.clientWidth);
+    const compact=w<700;
+    const inset=compact?8:12;
+    const top=compact?80:100;
+    const titleWidth=Math.max(180,Math.min(448,Math.round(w*.56)));
+    const metricX=compact?inset:Math.min(182,Math.round(w*.23));
+    const metricY=top+173;
+    const cardTop=compact?600:447;
+    const rowTop=cardTop+69;
+    const identity=compact?Math.max(170,w-96):210;
+    const rowGap=8;
+    const contactInset=compact?32:52;
+    const contactX=inset+identity+rowGap;
+    const contactW=compact
+      ?Math.max(120,w-contactX-inset-36)
+      :412;
+    const rows=[
+      {part:"organisation-map",x:Math.round(w*.50),y:top+54,w:Math.max(140,Math.round(w*.43)),h:150,r:0,line:true},
+      {part:"organisation-logo",x:inset,y:top,w:64,h:64,r:12,soft:true},
+      {part:"organisation-edit",x:Math.max(inset,w-inset*2-56),y:top,w:56,h:36,r:18,soft:true},
+      {part:"organisation-title",x:inset,y:top+82,w:titleWidth,h:28,r:6,soft:true},
+      {part:"organisation-code",x:inset,y:top+116,w:Math.min(133,Math.round(titleWidth*.52)),h:5,r:5,soft:true},
+      {part:"organisation-map-pin",x:Math.max(inset,w-84),y:top+119,w:18,h:18,round:true,soft:true},
+      {part:"organisation-directory-title",x:inset,y:cardTop+12,w:150,h:16,r:5,soft:true},
+      {part:"organisation-directory-subtitle",x:inset,y:cardTop+34,w:184,h:5,r:5,soft:true},
+      {part:"organisation-directory-add",x:Math.max(inset,w-48),y:cardTop+16,w:36,h:36,round:true,soft:true}
+    ];
+    for(let index=0;index<3;index+=1){
+      const y=metricY+index*32;
+      rows.push(
+        {part:"organisation-metric-icon",x:inset,y:y+2,w:16,h:16,r:4,soft:true},
+        {part:"organisation-metric-text",x:inset+26,y:y+7,w:Math.min(104,Math.max(58,Math.round(w*.13))),h:5,r:5,soft:true},
+        {part:"organisation-metric-icon",x:metricX,y:y+2,w:16,h:16,r:4,soft:true},
+        {part:"organisation-metric-text",x:metricX+26,y:y+7,w:Math.max(72,Math.min(170,w-metricX-inset-26)),h:5,r:5,soft:true}
+      );
+    }
+    for(let index=0;index<4;index+=1){
+      const y=rowTop+index*56;
+      if(compact){
+        rows.push(
+          {part:"organisation-row-avatar",x:inset,y:y+12,w:32,h:32,round:true,soft:true},
+          {part:"organisation-row-name",x:inset+40,y:y+14,w:Math.max(92,w-inset*2-104),h:14,r:5,soft:true},
+          {part:"organisation-row-position",x:inset+40,y:y+34,w:68,h:5,r:5,soft:true},
+          {part:"organisation-row-options",x:Math.max(inset,w-inset-36),y:y+10,w:36,h:36,round:true,soft:true},
+          {part:"organisation-row-email",x:inset+32,y:y+58,w:Math.max(120,w-inset*2-96),h:5,r:5,soft:true},
+          {part:"organisation-row-phone",x:inset+32,y:y+77,w:88,h:5,r:5,soft:true}
+        );
+        continue;
+      }
+      rows.push(
+        {part:"organisation-row-avatar",x:inset,y:y+12,w:32,h:32,round:true,soft:true},
+        {part:"organisation-row-name",x:inset+40,y:y+14,w:Math.min(148,identity-48),h:14,r:5,soft:true},
+        {part:"organisation-row-position",x:inset+40,y:y+34,w:68,h:5,r:5,soft:true},
+        {part:"organisation-row-email",x:contactX+contactInset+16,y:y+20,w:174,h:5,r:5,soft:true},
+        {part:"organisation-row-phone",x:contactX+contactInset+248,y:y+20,w:88,h:5,r:5,soft:true},
+        {part:"organisation-row-options",x:Math.max(inset,w-inset-36),y:y+10,w:36,h:36,round:true,soft:true}
+      );
+    }
+    return rows;
+  },
+  // Company tree list: each 34px row begins with the same 18px disclosure /
+  // company mark slot and a 13px label line. Indentation is limited to the
+  // first four levels so the skeleton remains calm rather than noisy.
+  "organisation-tree"(host){
+    const w=Math.max(0,host.clientWidth);
+    const h=Math.max(0,host.clientHeight);
+    const rows=[];
+    const count=Math.max(1,Math.floor((h-8)/36));
+    for(let index=0;index<count;index+=1){
+      const y=4+index*36;
+      const indent=Math.min(3,index%4)*12;
+      rows.push(
+        {part:"organisation-tree-mark",x:8+indent,y:y+8,w:16,h:16,r:4,soft:true},
+        {part:"organisation-tree-name",x:32+indent,y:y+13,w:Math.max(64,Math.round(w*(.48+((index%3)*.08)))),h:5,r:5,soft:true}
+      );
+    }
+    return rows;
+  },
   // Service ticket card: ticket number, right status, title/summary lines,
   // full-bleed divider and footer placeholders use the card's actual 18px
   // content inset and fixed vertical rhythm.
@@ -152,7 +235,10 @@ function buildLayer(profile, host){
   return layer;
 }
 
-const PROFILES=new Set(["chart","status","links","text","service-card","table"]);
+const PROFILES=new Set([
+  "chart","status","links","text","service-card","table",
+  "organisation","organisation-tree"
+]);
 
 /* Discover marked hosts once, then let the page settle them together. A page
  * only writes data-skeleton="chart" (etc.) on the region that is genuinely

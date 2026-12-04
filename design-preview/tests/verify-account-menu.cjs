@@ -371,13 +371,13 @@ const assert=require('node:assert/strict');
   assert.equal(await profileDialog.getByLabel('Name').count(),1);
   assert.equal(await profileDialog.getByLabel('Position').count(),1);
   assert.equal(await profileDialog.getByLabel('Mobile').count(),1);
-  assert.equal(await profileDialog.getByRole('button',{name:'Title'}).count(),1);
-  const title=profileDialog.getByRole('button',{name:/Title: Mx/});
-  await title.click();
-  const titleMenu=page.getByRole('listbox',{name:'Choose title'});
-  await titleMenu.waitFor({state:'visible'});
+  assert.equal(await profileDialog.getByRole('button',{name:'Gender'}).count(),1);
+  const gender=profileDialog.getByRole('button',{name:/Gender: Mx/});
+  await gender.click();
+  const genderMenu=page.getByRole('listbox',{name:'Choose gender'});
+  await genderMenu.waitFor({state:'visible'});
   await page.getByRole('option',{name:'Ms.'}).click();
-  await profileDialog.getByRole('button',{name:/Title: Ms/}).waitFor({state:'visible'});
+  await profileDialog.getByRole('button',{name:/Gender: Ms/}).waitFor({state:'visible'});
   assert.equal(
    await profileDialog.locator('input[type="file"]').getAttribute('accept'),
    'image/jpeg,image/png'
