@@ -85,7 +85,7 @@ prototype still uses the older `Feed-in & Import Limits` wording.
 | Topology hint | `Operate both connected batteries as one bank. Turn it off to configure each battery separately` | Explains both the combined state and how to reach independent settings |
 | Brand row | `Battery Brand` | Matches the supplied reference and remains shared by both bank cards |
 | Protocol row | Removed | The user explicitly removed the duplicated row from settings and every individual battery card |
-| BMS row | `BMS Communication` | Makes `BMS1_Enable_Set / BMS2_Enable_Set` explicit and controls the Protocol lock |
+| BMS row | `BMS Communication` | Makes `BMS1_Enable_Set / BMS2_Enable_Set` explicit; the separate Protocol row is no longer rendered |
 | Current rows | `Max. Charge Current`, `Max. Discharge Current` | Preserve the source labels and distinguish the two electrical limits |
 | SOC cards | `Grid-tied SOC`, `Off-grid SOC` | Replace the older charge-cut-off/discharge-floor model with explicit upper/lower ranges |
 | SOC hints | `Operating range while connected to the grid.`, `Operating range during an outage.` | Keep each range's operating context visible without switching to modal help |

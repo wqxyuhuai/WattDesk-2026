@@ -1,11 +1,13 @@
 # 用户明确要求与修正记录
 
-更新：2026-12-03。保存当前有效要求，避免新对话恢复被否定的旧方案。全站共享参数见 [设计规范](../DESIGN-SYSTEM.md)，Inverter settings 的完整页面契约见 [逆变器设置页面契约](./INVERTER-SETTINGS.md)；后续明确反馈优先，并替换冲突条目。
+更新：2026-12-04。保存当前有效要求，避免新对话恢复被否定的旧方案。全站共享参数见 [设计规范](../DESIGN-SYSTEM.md)，Inverter settings 的完整页面契约见 [逆变器设置页面契约](./INVERTER-SETTINGS.md)；后续明确反馈优先，并替换冲突条目。
 
-## 2026-12-03 Standalone inverter settings
+## 2026-12-03 Inverter settings 最终锁定
 
 - 独立 `https://inverter.carlwang.cn/settings` 页面必须保留设置窗口右上角共享关闭 X；按钮位置、尺寸、玻璃、hover、按压和焦点反馈与主站设置窗口一致，但点击只保留视觉交互，不关闭当前窗口，也不跳回 Plants / Devices 列表。
 - `/settings`、`/setup/20kw`、`/setup/50kw` 是本地样例预览，必须强制使用 bundled stub 数据，不受主站 test 数据源偏好影响；不得等待不存在的 `p25` live 数据而显示空白。
+- CT Detection 保留 `Current Mode / Direction check`，删除旧 `L1 / L2 / L3 / Last check` 表。最近成功和最近失败上下显示为内容自适应结果卡，失败支持多个错误标签；历史每页 5 条、最多 50 条，状态与时间使用共享格式。旧结果表、固定等高卡和横排结果卡均不得恢复。
+- Battery 不显示重复的 `Battery Protocol`。并联开关来自 live `pcsVo.batParallelSwitch`；关闭并联后，每个 Battery #1 / #2 卡片各自提供 `Battery Enabled`，关闭某一簇后该卡只保留使能行，另一簇和共享 SOC 不受影响。设置页与初始化向导必须同步此规则。
 
 ## 2026-12-03 Your teams
 
@@ -21,10 +23,39 @@
 - 公司地图卡必须参考 Plant info 的地图层级：使用同一个 Mapbox Static Images
   组件、深色 `dark-v11` / 浅色 `light-v11`、定位玻璃按钮、主题交叉淡变和地址
   点击复制，不另做一张普通占位卡。
+- 公司六项信息保持一个整体，固定两个纵向字段列：左列为
+  `Total plants / End users / Country`，右列为
+  `Superior company / Website / Created`，六项复用相同标签 / 值格式；左列按内容
+  宽度收紧，两列仅保留 36px 间距，不保留等宽半列形成的空白。Hero 右上恢复公司
+  Edit 按钮。Superior company 有上级公司时点击进入对应详情，并支持
+  `/teams?companyId=` 直接恢复。地图地址需左移一点并略微增大字号。
+- Company ID、Website、完整地址、邮箱和电话都是点击复制控件；默认不使用常驻
+  下划线，hover / focus 时显示复制反馈。
+- Team management 总数写在标题下副标题中，例如 `202 people with access`；
+  Team / Visitor 卡支持右侧箭头折叠，箭头需更大且默认更淡，展开 / 收起复用生长
+  动画。卡头线左右通开，成员行 hover 灰底左右通开；成员行分割线从内容左缘开始，
+  左侧不通到卡边，右侧继续通到卡边。卡头文字与下方成员内容同轴；折叠后不能留下
+  底部空白或底边分割线。
+- 卡片收起时不能先切出圆角再播放内容关闭动画；应保持直角和底边线，直到内容完全
+  收起后才变圆角。展开时同样保持圆角到内容完全展开，再恢复直角和底边线。
+- 每个成员行右侧必须有 `36px` Options 按钮，并提供本人资料编辑或其他成员的账户
+  编辑、Manage access、重置密码、禁用 / 恢复等关联操作。
+- Manage access 必须参考电站联系人里的权限控制弹窗，不能使用当前描边卡片样式；
+  标题使用锁图标。密码重置确认图标不能过小，确认成功后必须再显示账户、邮箱、
+  默认密码和登录地址的凭据弹窗，并提供复制操作。
+- 折叠后的 Team / Visitor 卡不能保留标题下空白；人员行 hover / focus 灰底必须左右
+  通开卡片。公司和账户编辑弹窗必须使用整站共享弹窗表单设计，公司标题图标不能
+  继续使用账户铅笔图标。
+- 页面滚动条使用共享样式与交互，位于工作区最右侧并保留外缘留白，不能停在内容
+  列右缘。
+- `/organisation` 上 Quick search 必须正常打开全屏搜索、聚焦输入并在 Escape 后
+  完全退出。
+- 长成员列表向下滚动时不得出现果冻位移、卡顿、滚动失控或内容空白/残留按钮。
+  页面滚动应保持与输入同步；成员行不进行离屏高度估算，行内材质只在视口附近存在。
 - 公司树选择后必须真实读取公司、成员和访客；当前测试环境从自身公司下读取 124 个
   可见公司节点，点击子节点后重新请求对应数据与地图。
-- 本阶段只接测试只读数据；公司编辑、新增 / 编辑成员、权限维护、访客新增 / 删除
-  和正式环境均未授权，不得显示伪成功入口。
+- 当前只接测试环境。公司编辑、成员编辑、权限维护、重置密码和启停状态已按测试
+  接口接入；访客写入和正式环境仍未授权。自动化不得提交真实公司或账户写操作。
 
 ## 2026-12-03 全屏浮窗背景动画
 
@@ -58,6 +89,33 @@
 - 常驻分割线继续由每张卡片 pseudo 绘制，保留左右各 `64px` 渐隐、首行隐藏、
   拖动占位符交接和 `220ms` opacity 过渡；视觉线使用 `border-top` 绘制，
   不得恢复为 `1px` 高背景层。
+
+## 2026-12-03 工作区标签最终规则
+
+- Plants 列表只能存在一个标签。新开 Plants 命中已有 Plants 时直接定位并激活原
+  标签，不新增重复项；从临时 Home 进入已有 Plants 后，目标标签被激活，临时 Home
+  同时关闭，最终不能留下两个 Home 或两个 Plants。
+- 已有 Home 时 `Add` 只激活原 Home，只有没有 Home 时才创建临时 Home。侧栏普通
+  导航只切当前标签的内容，不因重复点击制造多个同名标签。
+- 同一电站的 Overview、Devices、Site details、设置页和不同 `subsystem` 是不同
+  页面，可分别保留。标签标题在重名时必须显示页面类型上下文；空间不足时优先保留
+  页面后缀。命中已有标签使用轻量 `Already open` toast；带明确业务参数的入口在
+  激活已有 Plants 后仍应用新筛选。
+- 刷新恢复以 URL 优先，按规范页面去重并合并活动快照。切换、键盘切换或关闭存在
+  未保存修改的标签时必须统一使用 `Discard / Stay`；Stay 保持当前标签、滚动和焦点。
+
+## 2026-12-03 本地预览与发布边界
+
+- 默认仍是 local-only，只有用户明确说“发布 / 上线 / 推送”后才允许更新远端和
+  线上。发布后以目标地址与 Cloudflare check 为准，不能只凭构建成功判定上线完成。
+- 本地固定 stub 入口是 `http://127.0.0.1:4175`，由计划任务
+  `WattDesk Preview Stub 4175` 自动启动并守护；不得用一次性进程替代，以免对话结束
+  或终端关闭后服务停止。
+- `design-preview/tests/output/` 是可重新生成的测试截图 / 视频输出，可整体清理；
+  `verify-*`、`run.cjs`、`runtime.cjs` 与 `fixtures/` 必须保留。测试中断后检查明确
+  的残留测试进程；历史恢复快照放在 Source 外 `Backups/`，不进入站点仓库。
+- 当前 `tests/run.cjs` 注册 54 个套件。日常仍按风险运行 `npm run check` 和专项，
+  只有用户明确要求完整回归时才运行全量 `npm test`。
 
 ## 2026-12-03 Cell balance 最终收口
 
@@ -1376,7 +1434,7 @@
 - Operation Log 中的操作人必须与通过 Check code 操作这台设备的登录账户关联并持久化。Check code 只标识设备，不能单独证明操作人身份。
 - 设置点位最终必须由后端返回 `label / unit / min / max / step / enumList`，前端不得把本地 preview 范围当成固件元数据。当前本地范围只作为未接后端时的 fallback。
 - CT Detection 的 `Run check` 必须使用共享蓝色玻璃主按钮，不能继续使用页面私有按钮。Inverter settings 内同类普通命令按钮一并收口：主操作使用共享 primary，`Power off / Restart` 使用共享 warning 橙红玻璃，`Reset all settings` 使用共享 danger 红色玻璃，安全或次要操作使用 shared neutral。Operation Control 的 `Power off / Clear faults / Restart` 与 `Reset all settings` 同宽 `144px`。特殊色按钮必须共用轻量默认描边和阴影，默认保留橙红 / 红色文字；hover / focus 使用同 hue 的高饱和叠加层，不得混黑，文字在深浅主题都变白，并且叠加层必须渐入渐出。异步文案不能清空整个按钮，必须只改 `.wd-control-label` 与 `aria-label`。
-- CT Detection 必须在 Result 前增加 `CT Self-check` 分组。`Current Mode` 对应 `Grid_Current_Mode_Set`，只提供 `Meter Current / CT Current`（`0 / 1`），不得把 `100 A CT / 50 A CT` 做成选项；`Run check` 对应独立的 `CT_SCAN_ENABLE`。Current Mode 进入 Save / Cancel、dirty 和 Operation Log，运行检查状态与检测结果继续保持瞬态。
+- CT Detection 的 `CT Self-check` 分组位于 `Self-check status / Self-check history` 之前。`Current Mode` 对应 `Grid_Current_Mode_Set`，只提供 `Meter Current / CT Current`（`0 / 1`），不得把 `100 A CT / 50 A CT` 做成选项；`Run check` 对应独立的 `CT_SCAN_ENABLE`。Current Mode 进入 Save / Cancel、dirty 和 Operation Log，运行检查状态与检测结果继续保持瞬态。
 - Operation Control 的 Factory reset 入口改为 `Reset & Recovery` 嵌套浮窗。浮窗提供 `Reset by category` 与 `Clear all settings & reset setup` 两条路径；分类路径下保留 Operation Settings / Safety-Locked Parameters / Network Recovery 三个独立入口，分别映射 `Reset_operation`、`Reset_gridparameters`、`Reset_network`，不得合并。Full reset 映射 `Reset_allcustomersettings`，业务效果覆盖前三类恢复并回到初始 Setup，说明和最终确认必须与交互稿一致。每次恢复先显示具体影响说明，再使用共享最终确认；当前不增加关机前置或额外 Check code。
 - Reset & Recovery 底部按钮组居中并压缩操作页底部留白；Landing 页面的左右和底部统一为 `22px`。按钮不得自定义尺寸或材质，Cancel 直接复用共享 neutral 玻璃，Continue / Reset 复用共享 `danger-solid` 实心红玻璃，沿用蓝按钮结构并保持白色文字。分类选择页保留风险提示；详情 Warning 图标与标题垂直居中且收紧间距；分类箭头增大到 `18px`，默认保留浅色层级，普通和危险行 hover 都必须有明显变化，危险行 hover 不得把红色文字变成黑色，箭头在 hover / focus 时必须变为完全不透明的实心当前语义色。
 - Networking 增加 `Wi-Fi` 分组，顺序为 `Connection → Wi-Fi → Address → Modbus TCP`。热点开关、SSID、Password 分别对应 `WIFI_Mode_AP_Switch`、`Wifi_Mode_Open_AP_SSID`、`Wifi_Mode_Open_AP_Password`；热点关闭仍保留配置。SSID/Password 必须复用设置页通用编辑字段的填充、描边、阴影、hover 与 focus，仅把宽度收紧为 `220px`；密码默认隐藏并支持眼睛按钮显隐，眼睛图标为 `16px`，闭合态向下校正 `0.5px`。热点说明直接作为标题下标准 hint，不使用 info 图标或浮窗。三个字段进入 Save / Cancel、dirty 与 Operation Log，日志中的密码必须脱敏。
@@ -1425,7 +1483,7 @@
 
 本节的优先级高于本文件后续同日期的逐轮批注记录。若后文出现旧版本描述，以本节、当前运行代码和对应专项测试为准；后文仅保留为迭代历史。
 
-- **验证与进程**：页面局部 CSS / DOM / 视觉微调默认运行 `npm run check`、对应页面专项和真实浏览器截图，不自动运行 24 套件 `npm test`。共享基础、通用组件、玻璃、动效和主题改动按受影响页面的多个专项、构建和截图验证；只有用户明确要求完整回归时才运行全量。连续批注先完成，再做一次最终验证；全量运行后代码变化时旧结果作废。
+- **验证与进程**：页面局部 CSS / DOM / 视觉微调默认运行 `npm run check`、对应页面专项和真实浏览器截图，不自动运行 54 套件 `npm test`。共享基础、通用组件、玻璃、动效和主题改动按受影响页面的多个专项、构建和截图验证；只有用户明确要求完整回归时才运行全量。连续批注先完成，再做一次最终验证；全量运行后代码变化时旧结果作废。
 - **设置 / 确认弹窗**：统一使用 `createModalDialog()` / `createConfirmDialog()` 与 **Depth Reveal（景深浮现）**。当前入场为遮罩 `220ms`、内容清晰化 `300ms`、窗口落位 `360ms`；最终 blur/tint 首帧固定，遮罩只淡入 `opacity`，禁止动画滤镜层。窗口从 `translateZ(64px)` 单调收拢，内容 blur 连续归零；退场窗口、内容与背景共用 `420ms` 且同时开始结束。Add / Rename / Replace `640px`，Settings `1160px`，确认层 `480px`；禁止原生 `confirm / alert / prompt`。
 - Route-backed 设置窗需要再次确认时，确认层必须通过共享 modal 栈叠在上方，不得关闭或替换设置窗。父窗在子层打开时暂时 `inert`，子层关闭后恢复父窗与焦点。
 - **浮层开合**：所有点击型锚定浮层使用共享 `toggle(anchor, open)`。同一触发器第一次打开、第二次只收起、第三次再打开，`aria-expanded` 与可见状态同步。Recent activity、顶栏菜单、日期/图表菜单、Plants 筛选与列菜单、设备更多菜单、Site details 下拉与 Owner actions、Statistics 周期、Service Ticket 状态/电站/工单/回复均遵守。
@@ -1452,7 +1510,7 @@
 - 用用户的 Logo、原始图标和本地字体，不近似替代。缺少关键素材/业务信息应询问，能判断的直接执行。
 - Liquid Glass、Linear / Cloudflare 作为风格和交互参考，最终以本稿及最新标注为准。
 - 简单或明确的需求优先最小改动：先复述用户操作路径、直接目标和验收点；只改导致问题的共享路径，不扩大为页面重做、额外功能或替代性视觉调整。一次性的视觉微调不自动升级为全局规则。
-- 验证范围必须与改动风险匹配。单个页面或板块的局部视觉微调默认使用 `npm run check`、对应专项脚本和浏览器截图；不得每轮运行 `npm test`。全量 24 套件只在共享基础 / 组件 / 玻璃 / 动效 / 主题、跨页面修改、发布合并或用户明确要求时执行。连续批注应先批量完成，再做一次最终验证。
+- 验证范围必须与改动风险匹配。单个页面或板块的局部视觉微调默认使用 `npm run check`、对应专项脚本和浏览器截图；不得每轮运行 `npm test`。全量 54 套件只在共享基础 / 组件 / 玻璃 / 动效 / 主题、跨页面修改、发布合并或用户明确要求完整回归时执行。连续批注应先批量完成，再做一次最终验证。
 - 规则归档以最终确认方案为准；已被后续反馈推翻的要求不保留为有效规则，临时需求不升级为全局约束。
 - 未标注范围的条目为全站共享规则；标注“首页专用”的条目只影响当前首页，不自动扩展到其他页面。一次性视觉修正只记录已执行范围，不升级为全局约束。
 - 新增组件或动态挂载的 DOM 应自动继承共享动效与玻璃反馈，不要求在每次新增控件时手工补动画；只有共享层无法识别的特殊交互，才在组件内声明并记录原因。

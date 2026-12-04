@@ -232,13 +232,26 @@ const VISITORS = Object.freeze({
   'company-north': Object.freeze([]),
 });
 
+const permissionTemplates = () => [
+  {permitGroupId:'plants',permitGroupName:'Plants',displayStatus:1},
+  {permitGroupId:'service',permitGroupName:'Service tickets',displayStatus:1},
+  {permitGroupId:'energy',permitGroupName:'Energy analytics',displayStatus:0},
+  {permitGroupId:'reports',permitGroupName:'Reports and exports',displayStatus:0},
+];
+
 export function createStubOrganisationStore() {
+  const companyOverrides = new Map();
+  const userOverrides = new Map();
+  const companyFor = companyId => companyOverrides.get(companyId) || COMPANIES[companyId];
+  const usersFor = companyId => (USERS[companyId] || USERS['company-mtec'])
+    .map(user => userOverrides.get(user.id) || user);
+
   return Object.freeze({
     listTree() {
       return TREE;
     },
     getCompany(companyId) {
-      const direct = COMPANIES[companyId];
+      const direct = companyFor(companyId);
       if (direct) return direct;
       const fallback = COMPANIES['company-mtec'];
       return Object.freeze({
@@ -255,13 +268,53 @@ export function createStubOrganisationStore() {
       });
     },
     getCurrentCompany() {
-      return COMPANIES['company-wattdesk'];
+      return companyFor('company-wattdesk');
     },
     listUsers(companyId) {
-      return USERS[companyId] || USERS['company-mtec'];
+      return usersFor(companyId);
     },
     listVisitors(companyId) {
       return VISITORS[companyId] || Object.freeze([]);
+    },
+    updateCompany(payload) {
+      const current = companyFor(payload.id || payload.companyId || 'company-wattdesk');
+      const updated = Object.freeze({
+        ...current,
+        ...payload,
+        id: payload.id || payload.companyId || current.id,
+        name: payload.companyName || payload.name || current.name,
+      });
+      companyOverrides.set(updated.id, updated);
+      return updated;
+    },
+    updateUser(userId, payload) {
+      const base = usersFor(payload.companyId || 'company-wattdesk')
+        .find(user => user.id === userId);
+      const updated = Object.freeze({
+        ...base,
+        ...payload,
+        id: userId,
+      });
+      userOverrides.set(userId, updated);
+      return updated;
+    },
+    resetUserPassword() {
+      return true;
+    },
+    setUserStatus(userId, status) {
+      const companyId = [...Object.keys(USERS)].find(id =>
+        usersFor(id).some(user => user.id === userId)
+      ) || 'company-wattdesk';
+      const base = usersFor(companyId).find(user => user.id === userId);
+      const updated = Object.freeze({...base, active: Number(status) !== 0, status});
+      userOverrides.set(userId, updated);
+      return true;
+    },
+    getUserPermissions() {
+      return permissionTemplates().map(item=>({...item}));
+    },
+    updateUserPermissions(rows) {
+      return Array.isArray(rows);
     },
   });
 }

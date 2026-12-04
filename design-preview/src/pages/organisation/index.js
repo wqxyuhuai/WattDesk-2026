@@ -12,6 +12,13 @@ import {createScrollFeedback} from "../../components/scroll-feedback.js";
 import {createAvatar} from "../../components/avatar.js";
 import {createSkeleton} from "../../components/skeleton.js";
 import {createMapboxStaticMap} from "../../components/mapbox-static-map.js";
+import {bindDisclosure} from "../../components/disclosure.js";
+import {
+  createDialogTitleIcon,
+  createModalDialog,
+} from "../../components/modal-dialog.js";
+import {createConfirmDialog} from "../../components/confirm-dialog.js";
+import {menuList,mountMenu,menuRow} from "../../components/menu-popover.js";
 
 function initials(value,length=2){
   return String(value||"?")
@@ -96,6 +103,26 @@ function fallbackCopy(value,callback){
   callback(copied);
 }
 
+async function copyPlainText(value){
+  try{
+    if(navigator.clipboard?.writeText){
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  }catch{}
+  return new Promise(resolve=>fallbackCopy(value,resolve));
+}
+
+async function copyLabelledValue(value,label,toast){
+  const normalized=String(value||"").trim();
+  if(!normalized){
+    toast?.(`No ${label.toLocaleLowerCase("en")} is available.`);
+    return;
+  }
+  const copied=await copyPlainText(normalized);
+  toast?.(copied?`${label} copied`:`Could not copy ${label.toLocaleLowerCase("en")}`);
+}
+
 function companyMark(company,{size=56,className=""}={}){
   const mark=text("span",["organisation-company-mark",className].filter(Boolean).join(" "));
   mark.style.setProperty("--organisation-mark-size",`${size}px`);
@@ -136,15 +163,38 @@ function highlightName(name,query){
   return copy;
 }
 
-function createInfoMetric(label,value,{iconFile="",className=""}={}){
+function createInfoMetric(label,value,{iconFile="",className="",onCopy=null,onOpen=null}={}){
   const metric=text("div",["organisation-metric",className].filter(Boolean).join(" "));
   if(iconFile){
     metric.append(createMaskedIcon(opaqueMaskURL(iconFile),"organisation-metric-icon"));
   }
   const copy=text("span","organisation-metric-copy");
+  const displayValue=String(value??"").trim()||"--";
+  const actionable=onCopy||onOpen;
+  const valueNode=actionable&&displayValue!=="--"
+    ?text(
+      "button",
+      [
+        "organisation-metric-value",
+        "organisation-metric-action",
+        onCopy?"is-copy":"is-link"
+      ].join(" "),
+      displayValue,
+      "Subheadline/Emphasized"
+    )
+    :text("strong","organisation-metric-value",value||"--","Subheadline/Emphasized");
+  if(onCopy&&displayValue!=="--"){
+    valueNode.type="button";
+    valueNode.title=`Copy ${label.toLocaleLowerCase("en")}`;
+    valueNode.addEventListener("click",()=>onCopy(displayValue));
+  }else if(onOpen&&displayValue!=="--"){
+    valueNode.type="button";
+    valueNode.title=`Open ${label.toLocaleLowerCase("en")}`;
+    valueNode.addEventListener("click",()=>onOpen(displayValue));
+  }
   copy.append(
     text("span","organisation-metric-label",label,"Caption1/Regular"),
-    text("strong","organisation-metric-value",value||"--","Subheadline/Emphasized")
+    valueNode
   );
   metric.append(copy);
   return metric;
@@ -168,14 +218,53 @@ function timeNode(value,className="organisation-time",typeStyle="Footnote/Regula
   return node;
 }
 
+function createDialogField({
+  label,
+  value="",
+  type="text",
+  maxLength=160,
+  disabled=false
+}={}){
+  const group=text("label","plants-device-field organisation-dialog-field");
+  const surface=text("span","plants-device-field-control wd-edit-field wd-edit-field--adaptive organisation-dialog-field-surface");
+  const input=document.createElement("input");
+  input.type=type;
+  input.className="plants-device-input";
+  input.value=String(value??"");
+  input.placeholder=label;
+  input.maxLength=maxLength;
+  input.disabled=disabled;
+  input.autocomplete="off";
+  input.setAttribute("aria-label",label);
+  const error=text("span","plants-device-form-error organisation-dialog-field-error");
+  error.hidden=true;
+  surface.append(input);
+  group.append(text("span","plants-device-field-label organisation-dialog-field-label",label,"Footnote/Regular"),surface,error);
+  return {
+    group,
+    surface,
+    input,
+    setError(message=""){
+      const invalid=Boolean(message);
+      surface.classList.toggle("is-invalid",invalid);
+      input.setAttribute("aria-invalid",String(invalid));
+      error.textContent=message;
+      error.hidden=!invalid;
+    }
+  };
+}
+
 export function createOrganisationPage({
   glass,
   repository,
   mode="teams",
+  close=()=>{},
+  onEditCurrentUser=null,
   toast=()=>{},
   registerPanel=()=>{},
   toggle=()=>{},
   onOpenPlant=()=>{},
+  onOpenCompany=()=>{},
   onAccessChange=()=>{},
 }){
   const ownCompanyView=mode==="current"||mode==="own";
@@ -234,17 +323,17 @@ export function createOrganisationPage({
     host:treeScrollHost,
     viewport:treeViewport,
     content:treeList,
+    elastic:false,
     visibility:"always",
     railGutter:4,
-    preserveBottomOnShrink:true,
     bottomInset:10
   });
   const pageScroll=createScrollFeedback({
     host:scrollHost,
     viewport,
     content,
+    elastic:false,
     visibility:"always",
-    preserveBottomOnShrink:true,
     bottomInset:10
   });
 
@@ -264,13 +353,50 @@ export function createOrganisationPage({
   let access=null;
   let selectionGeneration=0;
   let pendingRestore=null;
+  let pendingRouteCompanyId="";
   let mapHandle=null;
   let mapPin=null;
   let treeSkeleton=null;
   let detailSkeleton=null;
   let pendingScrollTop=0;
+  let actionGlassObserver=null;
+  const observedActionButtons=new Set();
+  const mountedActionButtons=new Set();
 
   treePanel.classList.add("wd-discussion-card");
+
+  function resetActionSurfaces(){
+    actionGlassObserver?.disconnect();
+    actionGlassObserver=null;
+    for(const button of mountedActionButtons)glass.removeSurface(button);
+    mountedActionButtons.clear();
+    observedActionButtons.clear();
+  }
+
+  function observeActionButton(button){
+    if(!glass)return;
+    observedActionButtons.add(button);
+    if(typeof IntersectionObserver!=="function"){
+      glass.addSurface({host:button,radius:18});
+      mountedActionButtons.add(button);
+      return;
+    }
+    if(!actionGlassObserver){
+      actionGlassObserver=new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          const target=entry.target;
+          if(entry.isIntersecting&&!mountedActionButtons.has(target)){
+            glass.addSurface({host:target,radius:18});
+            mountedActionButtons.add(target);
+          }else if(!entry.isIntersecting&&mountedActionButtons.has(target)){
+            glass.removeSurface(target);
+            mountedActionButtons.delete(target);
+          }
+        }
+      },{root:viewport,rootMargin:"120px 0px"});
+    }
+    actionGlassObserver.observe(button);
+  }
 
   function renderTreeSkeleton(message="Loading companies"){
     treeSkeleton?.settle?.(true);
@@ -328,6 +454,23 @@ export function createOrganisationPage({
     void loadCompanyDetails(id).then(()=>{
       if(focus)treeList.querySelector(`.organisation-tree-row[data-company-id="${CSS.escape(id)}"]`)?.focus();
     });
+  }
+
+  function expandCompanyPath(node,id){
+    if(!node)return false;
+    if(node.id===id)return true;
+    for(const child of node.children||[]){
+      if(!expandCompanyPath(child,id))continue;
+      if(node.id!==tree?.id)expandedIds.add(node.id);
+      return true;
+    }
+    return false;
+  }
+
+  function openSuperiorCompany(companyId){
+    if(!companyId)return;
+    if(ownCompanyView)onOpenCompany(companyId);
+    else selectCompany(companyId);
   }
 
   function toggleCompany(id){
@@ -471,6 +614,433 @@ export function createOrganisationPage({
     treePanel.classList.toggle("is-detail-hidden",!isVisible);
   }
 
+  async function refreshSelectedCompany() {
+    const latest = ownCompanyView
+      ? await repository.getCurrentCompany()
+      : await repository.getCompany(selectedId);
+    if (!latest?.id || latest.id !== selectedId) return null;
+    company = latest;
+    renderDetail();
+    return latest;
+  }
+
+  function openCompanyEditDialog(selectedCompany) {
+    const content = text("div", "organisation-dialog");
+    const form = text("form", "plants-device-dialog-form organisation-dialog-form");
+    form.noValidate = true;
+    const body = text("div", "plants-device-dialog-body organisation-dialog-body");
+    const name = createDialogField({
+      label: "Company name",
+      value: selectedCompany.name,
+      maxLength: 128
+    });
+    const website = createDialogField({
+      label: "Website",
+      value: selectedCompany.website || "",
+      maxLength: 200
+    });
+    const address = createDialogField({
+      label: "Address",
+      value: selectedCompany.address || "",
+      maxLength: 300
+    });
+    const error = text("p", "organisation-dialog-error");
+    error.hidden = true;
+    error.setAttribute("role", "alert");
+    const actions = text("div", "wd-dialog-actions organisation-dialog-actions");
+    const cancel = createStandardButton({label: "Cancel"});
+    const save = createStandardButton({label: "Save changes", variant: "primary"});
+    save.type = "submit";
+    actions.append(cancel, save);
+    body.append(name.group, website.group, address.group, error);
+    form.append(body, actions);
+    content.append(form);
+    const modal = createModalDialog({
+      glass,
+      title: "Edit company information",
+      titleIcon: createDialogTitleIcon(opaqueMaskURL("organisation.svg")),
+      content,
+      className: "organisation-company-edit-dialog plants-device-dialog--form",
+      closeOnBackdrop: false
+    });
+    modal.registerSurface(cancel, 18);
+    modal.registerSurface(save, 18);
+    cancel.addEventListener("click", () => modal.close());
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const companyName = name.input.value.trim();
+      const websiteValue = website.input.value.trim();
+      const addressValue = address.input.value.trim();
+      name.setError(companyName ? "" : "Company name is required.");
+      website.setError("");
+      address.setError(addressValue ? "" : "Address is required.");
+      if (companyName === "" || addressValue === "") return;
+      save.disabled = true;
+      error.hidden = true;
+      try {
+        await repository.updateCompany({
+          companyId: selectedCompany.id,
+          companyName,
+          website: websiteValue,
+          address: addressValue,
+          region: selectedCompany.region,
+          regionName: selectedCompany.regionName,
+          avatar: selectedCompany.avatar,
+          longitude: selectedCompany.longitude,
+          latitude: selectedCompany.latitude
+        });
+        company = Object.freeze({
+          ...selectedCompany,
+          name: companyName,
+          website: websiteValue || null,
+          address: addressValue
+        });
+        renderDetail();
+        modal.close();
+        toast("Company information updated.");
+        void refreshSelectedCompany().catch(() => {});
+      } catch (updateError) {
+        error.textContent = updateError?.message || "Company information could not be updated.";
+        error.hidden = false;
+      } finally {
+        save.disabled = false;
+      }
+    });
+  }
+
+  function canEditCompany(selectedCompany){
+    if(!access?.canEditCompany||!selectedCompany)return false;
+    const roles=new Set(access.roleNames||[]);
+    return roles.has("ADMIN")||
+      roles.has("MOREACTION")||
+      String(access.companyId||"")!==String(selectedCompany.id||"");
+  }
+
+  function openUserEditDialog(user) {
+    const content = text("div", "organisation-dialog");
+    const form = text("form", "plants-device-dialog-form organisation-dialog-form");
+    form.noValidate = true;
+    const body = text("div", "plants-device-dialog-body organisation-dialog-body");
+    const name = createDialogField({
+      label: "Name",
+      value: user.name,
+      maxLength: 32
+    });
+    const email = createDialogField({
+      label: "Email",
+      value: user.email || "",
+      maxLength: 64,
+      type: "email",
+      disabled: true
+    });
+    const position = createDialogField({
+      label: "Position",
+      value: user.position || "",
+      maxLength: 40
+    });
+    const mobile = createDialogField({
+      label: "Mobile",
+      value: user.mobile || "",
+      maxLength: 16,
+      type: "tel"
+    });
+    const error = text("p", "organisation-dialog-error");
+    error.hidden = true;
+    error.setAttribute("role", "alert");
+    const actions = text("div", "wd-dialog-actions organisation-dialog-actions");
+    const cancel = createStandardButton({label: "Cancel"});
+    const save = createStandardButton({label: "Save changes", variant: "primary"});
+    save.type = "submit";
+    actions.append(cancel, save);
+    body.append(name.group, email.group, position.group, mobile.group, error);
+    form.append(body, actions);
+    content.append(form);
+    const modal = createModalDialog({
+      glass,
+      title: "Edit account information",
+      titleIcon: createDialogTitleIcon(opaqueMaskURL("user.svg")),
+      content,
+      className: "organisation-user-edit-dialog plants-device-dialog--form",
+      closeOnBackdrop: false
+    });
+    modal.registerSurface(cancel, 18);
+    modal.registerSurface(save, 18);
+    cancel.addEventListener("click", () => modal.close());
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const nameValue = name.input.value.trim();
+      name.setError(nameValue ? "" : "Name is required.");
+      if (!nameValue) return;
+      save.disabled = true;
+      error.hidden = true;
+      try {
+        await repository.updateUser(user.id, {
+          sex: user.raw?.sex ?? 1,
+          name: nameValue,
+          email: user.email || "",
+          position: position.input.value.trim(),
+          mobile: mobile.input.value.trim()
+        }, {current: user.id === access?.userId});
+        users = users.map(item => item.id === user.id
+          ? Object.freeze({
+            ...item,
+            name: nameValue,
+            position: position.input.value.trim() || null,
+            mobile: mobile.input.value.trim() || null
+          })
+          : item
+        );
+        if (user.id === access?.userId) onEditCurrentUser?.({
+          ...user,
+          name: nameValue,
+          position: position.input.value.trim(),
+          mobile: mobile.input.value.trim()
+        });
+        renderDetail();
+        modal.close();
+        toast("Account information updated.");
+      } catch (updateError) {
+        error.textContent = updateError?.message || "Account information could not be updated.";
+        error.hidden = false;
+      } finally {
+        save.disabled = false;
+      }
+    });
+  }
+
+  function confirmPasswordReset(user) {
+    createConfirmDialog({
+      glass,
+      title: "Reset password?",
+      description: `${user.name || user.email}'s password will be reset to Watt4freedom!.`,
+      confirmLabel: "Reset password",
+      confirmVariant: "danger-solid",
+      danger: true,
+      icon: createMaskedIcon(
+        assetURL("icons/account/modify-password.svg"),
+        "plants-device-action-icon"
+      ),
+      onConfirm: () => void repository.resetUserPassword(user.id)
+        .then(() => setTimeout(()=>openPasswordResetSuccess(user),480))
+        .catch(error => toast(error?.message || "Password could not be reset."))
+    });
+  }
+
+  function openPasswordResetSuccess(user){
+    const content=text("div","site-v2-account-credentials");
+    const body=text("div","site-v2-account-credentials-body");
+    const details=text("dl","site-v2-account-credentials-list");
+    const rows=[
+      ["Account",user.name||user.email],
+      ["Email",user.email||"--"],
+      ["Default password","Watt4freedom!"],
+      ["Login","https://www.wattdesk.com"]
+    ];
+    for(const [label,value] of rows){
+      const row=text("div","site-v2-account-credential-row");
+      row.append(
+        text("dt","",label,"Caption1/Regular"),
+        text("dd","",value,"Footnote/Medium")
+      );
+      details.append(row);
+    }
+    const actions=text("div","wd-dialog-actions");
+    const copy=createStandardButton({label:"Copy all"});
+    const done=createStandardButton({label:"Done",variant:"primary"});
+    actions.append(copy,done);
+    body.append(details);
+    content.append(body,actions);
+    const modal=createModalDialog({
+      glass,
+      title:"Password reset successful",
+      description:"Copy and share these sign-in details with the account user.",
+      titleIcon:createDialogTitleIcon(assetURL("icons/account/modify-password.svg")),
+      content,
+      className:"site-v2-account-dialog site-v2-account-credentials-dialog",
+      closeOnBackdrop:false
+    });
+    modal.registerSurface(copy,18);
+    modal.registerSurface(done,18);
+    copy.addEventListener("click",async()=>{
+      const copied=await copyPlainText(rows.map(([label,value])=>`${label}: ${value}`).join("\n"));
+      toast(copied?"Account details copied":"Could not copy account details");
+    });
+    done.addEventListener("click",()=>modal.close());
+  }
+
+  function confirmUserStatusChange(user) {
+    const nextStatus = user.active ? 0 : 1;
+    createConfirmDialog({
+      glass,
+      title: user.active ? "Disable account?" : "Recover account?",
+      description: user.active
+        ? `${user.name || user.email} will no longer be able to sign in.`
+        : `${user.name || user.email} will regain access to this company.`,
+      confirmLabel: user.active ? "Disable" : "Recover",
+      confirmVariant: user.active ? "danger-solid" : "primary",
+      danger: user.active,
+      icon: createMaskedIcon(
+        assetURL("icons/settings/reset-recovery.svg"),
+        "plants-device-action-icon"
+      ),
+      onConfirm: () => void repository.setUserStatus(user.id, nextStatus)
+        .then(async () => {
+          await loadTeam(selectedId);
+          toast(user.active ? "Account disabled." : "Account recovered.");
+        })
+        .catch(error => toast(error?.message || "Account status could not be updated."))
+    });
+  }
+
+  function openUserPermissions(user){
+    const content=text("div","site-v2-account-permissions organisation-permissions-dialog");
+    const listHost=text("div","organisation-permission-scroll-host");
+    const listViewport=text("div","organisation-permission-scroll");
+    const list=text("div","site-v2-account-permission-list organisation-permission-list");
+    listViewport.append(list);
+    listHost.append(listViewport);
+    const error=text("p","organisation-dialog-error");
+    error.hidden=true;
+    error.setAttribute("role","alert");
+    const actions=text("div","wd-dialog-actions organisation-dialog-actions");
+    const cancel=createStandardButton({label:"Cancel"});
+    const save=createStandardButton({label:"Save access",variant:"primary"});
+    save.disabled=true;
+    actions.append(cancel,save);
+    content.append(listHost,error,actions);
+    const permissionScroll=createScrollFeedback({
+      host:listHost,
+      viewport:listViewport,
+      content:list,
+      railGutter:4,
+      visibility:"always",
+      bottomInset:8
+    });
+    const modal=createModalDialog({
+      glass,
+      title:"Manage access",
+      titleIcon:createDialogTitleIcon(assetURL("inverter-settings/lock.svg")),
+      content,
+      className:"site-v2-account-dialog organisation-permissions-modal",
+      closeOnBackdrop:false,
+      onClose:()=>permissionScroll.destroy()
+    });
+    modal.registerSurface(cancel,18);
+    modal.registerSurface(save,18);
+    cancel.addEventListener("click",()=>modal.close());
+    let rows=[];
+    repository.getUserPermissions(user.id)
+      .then(result=>{
+        rows=(Array.isArray(result)?result:[]).map(row=>({...row}));
+        list.replaceChildren(...rows.map(row=>{
+          const button=text("button","site-v2-account-permission-row wd-control-state");
+          button.type="button";
+          button.setAttribute("aria-pressed",row.displayStatus===1?"true":"false");
+          button.classList.toggle("is-granted",row.displayStatus===1);
+          const main=text("span","site-v2-account-permission-main");
+          if(row.icon){
+            const icon=document.createElement("img");
+            icon.className="site-v2-account-permission-icon";
+            icon.src=row.icon;
+            icon.alt="";
+            icon.loading="lazy";
+            icon.decoding="async";
+            icon.setAttribute("aria-hidden","true");
+            main.append(icon);
+          }
+          main.append(text("span","site-v2-account-permission-name",row.permitGroupName||"Access group","Footnote/Medium"));
+          button.append(main,text("span","site-v2-account-permission-check"));
+          button.addEventListener("click",()=>{
+            row.displayStatus=row.displayStatus===1?0:1;
+            button.setAttribute("aria-pressed",row.displayStatus===1?"true":"false");
+            button.classList.toggle("is-granted",row.displayStatus===1);
+          });
+          return button;
+        }));
+        if(!rows.length)list.append(text("p","organisation-card-empty","No permission groups are available.","Footnote/Regular"));
+        save.disabled=!rows.length;
+        requestAnimationFrame(()=>permissionScroll.sync());
+      })
+      .catch(loadError=>{
+        error.textContent=loadError?.message||"Access permissions could not be loaded.";
+        error.hidden=false;
+      });
+    save.addEventListener("click",async()=>{
+      save.disabled=true;
+      error.hidden=true;
+      try{
+        await repository.updateUserPermissions(rows.map(row=>({
+          userId:user.id,
+          permitGroupId:row.permitGroupId,
+          displayStatus:row.displayStatus
+        })));
+        modal.close();
+        toast("Access permissions updated.");
+      }catch(updateError){
+        error.textContent=updateError?.message||"Access permissions could not be updated.";
+        error.hidden=false;
+        save.disabled=false;
+      }
+    });
+  }
+
+  function menuGlyph(file,className="organisation-account-menu-glyph"){
+    return createMaskedIcon(assetURL(file),className);
+  }
+
+  function openUserActions(anchor,user){
+    const isSelf=user.id===access?.userId;
+    const actions=[];
+    if(isSelf||access?.canEditUser){
+      actions.push({
+        label:isSelf?"Edit profile":"Edit account",
+        icon:menuGlyph("icons/account/edit-profile.svg"),
+        run:()=>isSelf&&onEditCurrentUser?onEditCurrentUser():openUserEditDialog(user)
+      });
+    }
+    if(access?.canManageAuthority){
+      actions.push({
+        label:"Manage access",
+        icon:menuGlyph("icons/settings/operation-control.svg"),
+        run:()=>openUserPermissions(user)
+      });
+    }
+    if(access?.canResetPassword){
+      actions.push({
+        label:"Reset password",
+        icon:menuGlyph("icons/account/modify-password.svg"),
+        run:()=>confirmPasswordReset(user)
+      });
+    }
+    if(!isSelf&&access?.canControlUser){
+      actions.push({
+        label:user.active?"Disable account":"Recover account",
+        icon:menuGlyph("icons/settings/reset-recovery.svg"),
+        run:()=>confirmUserStatusChange(user)
+      });
+    }
+    if(!actions.length)return;
+    toggle(anchor,()=>{
+      const panel=text("div","popover popover--menu organisation-account-menu");
+      const list=menuList();
+      for(const action of actions){
+        const row=menuRow(action.label,{iconNode:action.icon,showCheck:false});
+        row.addEventListener("click",()=>{
+          close(true);
+          action.run();
+        });
+        list.append(row);
+      }
+      mountMenu(panel,{label:`Actions for ${user.name}`,children:[list]});
+      return registerPanel(panel,anchor,{
+        label:`Actions for ${user.name}`,
+        radius:24,
+        width:210,
+        align:"end"
+      });
+    });
+  }
+
   function createMap(selectedCompany){
     if(!selectedCompany)return null;
     const address=selectedCompany.address||`${selectedCompany.regionName||""}`;
@@ -530,62 +1100,102 @@ export function createOrganisationPage({
     const hero=text("section","organisation-hero wd-discussion-card");
     hero.append(map.element);
     const intro=text("div","organisation-hero-copy");
+    const actions=text("div","organisation-hero-actions");
+    if(canEditCompany(selectedCompany)){
+      const edit=createStandardButton({
+        label:"Edit",
+        className:"organisation-edit-button"
+      });
+      observeActionButton(edit);
+      edit.addEventListener("click",()=>openCompanyEditDialog(selectedCompany));
+      actions.append(edit);
+    }
     const identity=text("div","organisation-hero-identity");
     const copy=text("div","organisation-hero-title-copy");
+    const codeValue=String(selectedCompany.code||"").trim();
+    const code=text(
+      "button",
+      "organisation-code wd-control-state",
+      codeValue?`Company ID · ${codeValue}`:"Company ID not set",
+      "Footnote/Regular"
+    );
+    code.type="button";
+    code.disabled=!codeValue;
+    if(codeValue){
+      code.title="Copy Company ID";
+      code.addEventListener("click",()=>copyLabelledValue(codeValue,"Company ID",toast));
+    }
     copy.append(
       text("h1","organisation-title",selectedCompany.name,"Title2/Emphasized"),
-      text(
-        "span",
-        "organisation-code",
-        selectedCompany.code?`Company ID · ${selectedCompany.code}`:"Company ID not set",
-        "Footnote/Regular"
-      )
+      code
     );
     identity.append(companyMark(selectedCompany,{size:64}),copy);
     const metrics=text("div","organisation-metrics");
-    metrics.append(
+    const leftMetrics=text("div","organisation-metric-column");
+    const rightMetrics=text("div","organisation-metric-column");
+    leftMetrics.append(
       createInfoMetric("Total plants",String(selectedCompany.plantCount)),
       createInfoMetric("End users",String(selectedCompany.ownerCount)),
-      createInfoMetric("Superior company",selectedCompany.parentName||"--"),
       createInfoMetric("Country",selectedCompany.regionName||parseCountry(selectedCompany.address)||"--")
     );
-    const footer=text("div","organisation-hero-footer");
-    const website=selectedCompany.website
-      ?text("a","organisation-website",selectedCompany.website,"Footnote/Regular")
-      :text("span","organisation-website is-empty","Website not set","Footnote/Regular");
-    if(selectedCompany.website){
-      website.href=/^https?:\/\//i.test(selectedCompany.website)
-        ?selectedCompany.website
-        :`https://${selectedCompany.website}`;
-      website.target="_blank";
-      website.rel="noopener noreferrer";
-      website.title="Open company website";
-      website.append(createMaskedIcon(
-        opaqueMaskURL("asset-14.svg"),
-        "organisation-website-arrow"
-      ));
-    }
-    footer.append(
-      text(
-        "span",
-        "organisation-created",
-        `Created ${companyCreatedLabel(selectedCompany.createdAt)}`,
-        "Footnote/Regular"
-      ),
-      website
+    rightMetrics.append(
+      createInfoMetric("Superior company",selectedCompany.parentName||"--",{
+        onOpen:selectedCompany.parentId
+          ?()=>openSuperiorCompany(selectedCompany.parentId)
+          :null
+      }),
+      createInfoMetric("Website",selectedCompany.website||"--",{
+        onCopy:value=>copyLabelledValue(value,"Company website",toast)
+      }),
+      createInfoMetric(
+        "Created",
+        companyCreatedLabel(selectedCompany.createdAt)
+      )
     );
-    intro.append(identity,metrics,footer);
-    hero.append(intro);
+    metrics.append(leftMetrics,rightMetrics);
+    intro.append(identity,metrics);
+    hero.append(actions,intro);
     return hero;
   }
 
-  function cardHeading(title,count,subtitle=""){
-    const heading=text("header","organisation-card-heading");
+  let cardSequence=0;
+
+  function createDataCard({title,count,summary,className="",content=[]}){
+    const card=text("section",["organisation-data-card","wd-discussion-card",className].filter(Boolean).join(" "));
+    const cardId=`organisation-card-${++cardSequence}`;
+    const heading=text("button","organisation-card-heading wd-control-state");
+    heading.type="button";
+    heading.setAttribute("aria-expanded","true");
+    heading.setAttribute("aria-controls",`${cardId}-content`);
     const copy=text("div","organisation-card-heading-copy");
-    copy.append(text("h2","organisation-card-title",title,"Headline/Regular"));
-    if(subtitle)copy.append(text("p","organisation-card-subtitle",subtitle,"Footnote/Regular"));
-    heading.append(copy,text("span","organisation-card-count",String(count),"Footnote/Emphasized"));
-    return heading;
+    const headingTitle=text("span","organisation-card-title",title,"Headline/Regular");
+    headingTitle.setAttribute("role","heading");
+    headingTitle.setAttribute("aria-level","2");
+    copy.append(
+      headingTitle,
+      text("span","organisation-card-subtitle",`${count} ${summary}`,"Footnote/Regular")
+    );
+    const disclosure=createMaskedIcon(
+      opaqueMaskURL("asset-14.svg"),
+      "organisation-card-disclosure wd-disclosure-icon"
+    );
+    heading.append(copy,disclosure);
+    const body=text("div","organisation-card-body");
+    body.id=`${cardId}-content`;
+    body.append(...content);
+    bindDisclosure(heading,body);
+    card.append(heading,body);
+    return card;
+  }
+
+  function createContactCopy(value,label){
+    const normalized=String(value||"").trim();
+    if(!normalized)return text("span","organisation-contact-line","--","Footnote/Regular");
+    const copy=text("button","organisation-contact-line organisation-contact-copy",normalized,"Footnote/Regular");
+    copy.type="button";
+    copy.title=`Copy ${label}`;
+    copy.addEventListener("click",()=>copyLabelledValue(normalized,label,toast));
+    return copy;
   }
 
   function createTeamRow(user){
@@ -602,16 +1212,37 @@ export function createOrganisationPage({
     identityCopy.append(name,caption);
     identity.append(identityCopy);
     const contact=text("div","organisation-contact");
-    contact.append(
-      text("span","organisation-contact-line",user.email||"--","Footnote/Regular"),
-      text("span","organisation-contact-line",user.mobile||"--","Footnote/Regular")
+    contact.append(createContactCopy(user.email,"Email"),createContactCopy(user.mobile,"Phone number"));
+    const roles=new Set(access?.roleNames||[]);
+    const isSelf=user.id===access?.userId;
+    const canManage=isSelf||
+      roles.has("ADMIN")||
+      roles.has("MOREACTION")||
+      (roles.has("MANAGER")&&String(user.companyId||"")!==String(access?.companyId||""));
+    const hasActions=canManage&&Boolean(
+      isSelf||
+      access?.canEditUser||
+      access?.canManageAuthority||
+      access?.canResetPassword||
+      access?.canControlUser
     );
-    row.append(
-      identity,
-      contact,
-      timeNode(user.createdAt),
-      statusPill(user.active)
-    );
+    row.append(identity,contact,timeNode(user.createdAt),statusPill(user.active));
+    if(hasActions){
+      const options=createStandardButton({
+        label:`Actions for ${user.name}`,
+        iconOnly:true,
+        className:"organisation-person-options",
+        icon:createMaskedIcon(
+          opaqueMaskURL("asset-70.svg"),
+          "organisation-person-options-icon"
+        )
+      });
+      observeActionButton(options);
+      options.addEventListener("click",()=>openUserActions(options,user));
+      row.append(options);
+    }else{
+      row.append(text("span","organisation-person-options-spacer"));
+    }
     return row;
   }
 
@@ -651,10 +1282,7 @@ export function createOrganisationPage({
     );
     identity.append(identityCopy);
     const contact=text("div","organisation-contact");
-    contact.append(
-      text("span","organisation-contact-line",visitor.email||"--","Footnote/Regular"),
-      text("span","organisation-contact-line",visitor.mobile||"--","Footnote/Regular")
-    );
+    contact.append(createContactCopy(visitor.email,"Email"),createContactCopy(visitor.mobile,"Phone number"));
     const plantCell=text("div","organisation-plant-access");
     if(visitor.plants.length){
       const button=text(
@@ -675,16 +1303,24 @@ export function createOrganisationPage({
       contact,
       plantCell,
       timeNode(visitor.createdAt),
-      statusPill(visitor.active)
+      statusPill(visitor.active),
+      text("span","organisation-person-options-spacer")
     );
     return row;
   }
 
   function createTeamCard(){
     if(!access?.canViewTeam)return null;
-    const card=text("section","organisation-data-card wd-discussion-card");
-    card.append(cardHeading("Team management",users.length,"People with access to this company"));
     if(teamError){
+      const card=text("section","organisation-data-card wd-discussion-card organisation-team-card");
+      const heading=text("header","organisation-card-heading is-static");
+      const copy=text("div","organisation-card-heading-copy");
+      copy.append(
+        text("h2","organisation-card-title","Team management","Headline/Regular"),
+        text("p","organisation-card-subtitle","Team members are unavailable","Footnote/Regular")
+      );
+      heading.append(copy);
+      card.append(heading);
       const error=text("div","organisation-card-error");
       error.append(text("p","","Team members could not be loaded.","Footnote/Regular"));
       const retry=createStandardButton({label:"Retry",className:"organisation-card-retry"});
@@ -694,30 +1330,40 @@ export function createOrganisationPage({
       card.append(error);
       return card;
     }
-    if(!users.length){
-      card.append(text("p","organisation-card-empty","No team members yet.","Footnote/Regular"));
-      return card;
-    }
     const head=text("div","organisation-team-column-head");
     head.setAttribute("aria-hidden","true");
     head.append(
       text("span","","Member","Caption1/Regular"),
       text("span","","Contact","Caption1/Regular"),
       text("span","","Created","Caption1/Regular"),
-      text("span","","Status","Caption1/Regular")
+      text("span","","Status","Caption1/Regular"),
+      text("span","","","Caption1/Regular")
     );
     const list=text("div","organisation-person-list organisation-team-list");
     list.setAttribute("role","list");
-    list.append(...users.map(createTeamRow));
-    card.append(head,list);
-    return card;
+    if(users.length)list.append(...users.map(createTeamRow));
+    else list.append(text("p","organisation-card-empty","No team members yet.","Footnote/Regular"));
+    return createDataCard({
+      title:"Team management",
+      count:users.length,
+      summary:`${users.length===1?"person":"people"} with access`,
+      className:"organisation-team-card",
+      content:[head,list]
+    });
   }
 
   function createVisitorCard(){
     if(!access?.canViewVisitors)return null;
-    const card=text("section","organisation-data-card wd-discussion-card");
-    card.append(cardHeading("Visitor management",visitors.length,"Accounts with plant-scoped access"));
     if(visitorError){
+      const card=text("section","organisation-data-card wd-discussion-card organisation-visitor-card");
+      const heading=text("header","organisation-card-heading is-static");
+      const copy=text("div","organisation-card-heading-copy");
+      copy.append(
+        text("h2","organisation-card-title","Visitor management","Headline/Regular"),
+        text("p","organisation-card-subtitle","Visitors are unavailable","Footnote/Regular")
+      );
+      heading.append(copy);
+      card.append(heading);
       const error=text("div","organisation-card-error");
       error.append(text("p","","Visitors could not be loaded.","Footnote/Regular"));
       const retry=createStandardButton({label:"Retry",className:"organisation-card-retry"});
@@ -727,10 +1373,6 @@ export function createOrganisationPage({
       card.append(error);
       return card;
     }
-    if(!visitors.length){
-      card.append(text("p","organisation-card-empty","No visitor accounts for this company.","Footnote/Regular"));
-      return card;
-    }
     const head=text("div","organisation-visitor-column-head");
     head.setAttribute("aria-hidden","true");
     head.append(
@@ -738,16 +1380,24 @@ export function createOrganisationPage({
       text("span","","Contact","Caption1/Regular"),
       text("span","","Plant access","Caption1/Regular"),
       text("span","","Created","Caption1/Regular"),
-      text("span","","Status","Caption1/Regular")
+      text("span","","Status","Caption1/Regular"),
+      text("span","","","Caption1/Regular")
     );
     const list=text("div","organisation-person-list organisation-visitor-list");
     list.setAttribute("role","list");
-    list.append(...visitors.map(createVisitorRow));
-    card.append(head,list);
-    return card;
+    if(visitors.length)list.append(...visitors.map(createVisitorRow));
+    else list.append(text("p","organisation-card-empty","No visitor accounts for this company.","Footnote/Regular"));
+    return createDataCard({
+      title:"Visitor management",
+      count:visitors.length,
+      summary:`${visitors.length===1?"visitor account":"visitor accounts"} with plant-scoped access`,
+      className:"organisation-visitor-card",
+      content:[head,list]
+    });
   }
 
   function renderDetail(){
+    resetActionSurfaces();
     mapHandle?.destroy?.();
     if(mapPin)glass.removeSurface(mapPin);
     mapHandle=null;
@@ -893,6 +1543,14 @@ export function createOrganisationPage({
       visitors=[];
       settleLoadingStates();
       if(pendingRestore)applyRestoreState(pendingRestore);
+      if(pendingRouteCompanyId){
+        const requestedId=pendingRouteCompanyId;
+        pendingRouteCompanyId="";
+        if(findCompanyNode(tree,requestedId)){
+          selectedId=requestedId;
+          expandCompanyPath(tree,requestedId);
+        }
+      }
       renderTree();
       if(selectedId)await loadCompanyDetails(selectedId);
       else{
@@ -928,8 +1586,20 @@ export function createOrganisationPage({
     }
   }
 
-  function show(){
+  function show(params={}){
     visible=true;
+    const requestedCompanyId=ownCompanyView?"":String(params?.companyId||"").trim();
+    if(requestedCompanyId){
+      if(loaded&&tree){
+        if(findCompanyNode(tree,requestedCompanyId)){
+          expandCompanyPath(tree,requestedCompanyId);
+          renderTree();
+          selectCompany(requestedCompanyId);
+        }
+      }else{
+        pendingRouteCompanyId=requestedCompanyId;
+      }
+    }
     if(!loaded)void loadOrganisation();
     requestAnimationFrame(()=>{
       if(pendingScrollTop)viewport.scrollTop=pendingScrollTop;
@@ -994,6 +1664,7 @@ export function createOrganisationPage({
     treeScroll.destroy();
     treeSkeleton?.destroy?.();
     detailSkeleton?.destroy?.();
+    resetActionSurfaces();
   }
 
   return {

@@ -450,10 +450,22 @@ try{
     glass,
     repository:organisationRepository,
     mode:"current",
+    close,
     toast,
     registerPanel,
     toggle,
     onOpenPlant:plantId=>openRouteInNewTab("plants",{params:{plantId}}),
+    onOpenCompany:companyId=>openRoute("your-teams",{params:{companyId}}),
+    onEditCurrentUser:()=>openAccountProfileDialog({
+      glass,
+      user:accountUser,
+      repository:authRepository,
+      registerPanel,
+      close,
+      toggle,
+      toast,
+      onUpdated:user=>renderAccountUserInChrome(user)
+    }),
     onAccessChange:syncOrganisationNavigation
   });
   workspace.registerRouteView("org",ownCompanyPage);
@@ -461,10 +473,21 @@ try{
     glass,
     repository:organisationRepository,
     mode:"teams",
+    close,
     toast,
     registerPanel,
     toggle,
     onOpenPlant:plantId=>openRouteInNewTab("plants",{params:{plantId}}),
+    onEditCurrentUser:()=>openAccountProfileDialog({
+      glass,
+      user:accountUser,
+      repository:authRepository,
+      registerPanel,
+      close,
+      toggle,
+      toast,
+      onUpdated:user=>renderAccountUserInChrome(user)
+    }),
     onAccessChange:syncOrganisationNavigation
   });
   workspace.registerRouteView("your-teams",teamsPage);

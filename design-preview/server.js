@@ -135,6 +135,9 @@ const isAllowedApiProxyRoute = (method, path) =>
     path === '/owner/unbind' ||
     path === '/owner' ||
     path === '/user/permitGroup/relation' ||
+    path === '/company' ||
+    path === '/user' ||
+    path === '/user/status' ||
     path === '/v2/plant' ||
     path === '/v2/plant/focus' ||
     /^\/user\/password\/reset\/[^/]+$/.test(path) ||

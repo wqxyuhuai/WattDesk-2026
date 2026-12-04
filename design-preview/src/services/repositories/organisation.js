@@ -23,12 +23,19 @@ export function createOrganisationRepository({
     async getAccess() {
       if (!live) {
         return Object.freeze({
+          userId: 'user-carl',
+          companyId: 'company-wattdesk',
+          roleNames: Object.freeze(['ADMIN', 'MANAGER']),
           canView: true,
           canViewTeam: true,
           canViewVisitors: true,
-          canEditCompany: false,
-          canAddUser: false,
-          canAddVisitor: false,
+          canEditCompany: true,
+          canEditUser: true,
+          canResetPassword: true,
+          canControlUser: true,
+          canManageAuthority: true,
+          canAddUser: true,
+          canAddVisitor: true,
         });
       }
       if (accessPromise) return accessPromise;
@@ -37,10 +44,17 @@ export function createOrganisationRepository({
         const userId = String(user?.userId || user?.id || '').trim();
         if (!userId) {
           return Object.freeze({
+            userId: '',
+            companyId: '',
+            roleNames: Object.freeze([]),
             canView: false,
             canViewTeam: false,
             canViewVisitors: false,
             canEditCompany: false,
+            canEditUser: false,
+            canResetPassword: false,
+            canControlUser: false,
+            canManageAuthority: false,
             canAddUser: false,
             canAddVisitor: false,
           });
@@ -53,10 +67,19 @@ export function createOrganisationRepository({
           String(row?.name || '') === name && row?.isGranted === true
         );
         return Object.freeze({
+          userId,
+          companyId: String(user?.companyId || ''),
+          roleNames: Object.freeze(
+            Array.isArray(user?.roleNameList) ? user.roleNameList.map(String) : [],
+          ),
           canView: can('view/organization'),
           canViewTeam: can('view/organization/team_manage'),
           canViewVisitors: can('view/organization/visitor_manage'),
           canEditCompany: can('Edit_company_info'),
+          canEditUser: can('Edit_org_account_info'),
+          canResetPassword: can('Reset_user_password'),
+          canControlUser: can('Control_org_account'),
+          canManageAuthority: can('Edit_org_account_authority'),
           canAddUser: can('Add_company_account'),
           canAddVisitor: can('Add_visitor'),
         });
@@ -110,6 +133,47 @@ export function createOrganisationRepository({
           `/visitor/company/list/${encodeURIComponent(id)}`,
         ),
       );
+    },
+
+    async updateCompany(payload) {
+      if (!live) return stub.updateCompany?.(payload) ?? null;
+      return requireClient(client).put('/company', payload);
+    },
+
+    async updateUser(userId, payload, {current = false} = {}) {
+      if (!live) return stub.updateUser?.(userId, payload, {current}) ?? null;
+      return requireClient(client).put(current ? '/user/current' : '/user', {
+        userId,
+        ...payload,
+      });
+    },
+
+    async resetUserPassword(userId) {
+      if (!live) return stub.resetUserPassword?.(userId) ?? true;
+      return requireClient(client).put(
+        `/user/password/reset/${encodeURIComponent(userId)}`,
+      );
+    },
+
+    async setUserStatus(userId, status) {
+      if (!live) return stub.setUserStatus?.(userId, status) ?? true;
+      return requireClient(client).put('/user/status', {
+        userId,
+        status,
+      });
+    },
+
+    async getUserPermissions(userId) {
+      if (!live) return stub.getUserPermissions?.(userId) ?? [];
+      const rows = await requireClient(client).get(
+        `/user/permitGroup/relation/${encodeURIComponent(userId)}`,
+      );
+      return Array.isArray(rows) ? rows : [];
+    },
+
+    async updateUserPermissions(rows) {
+      if (!live) return stub.updateUserPermissions?.(rows) ?? true;
+      return requireClient(client).put('/user/permitGroup/relation', rows);
     },
   });
 }

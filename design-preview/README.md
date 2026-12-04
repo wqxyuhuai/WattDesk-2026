@@ -51,7 +51,11 @@ npm run test:visual   # 与整理前双主题 × 双尺寸截图比较
 
 浏览器检查前保持预览服务运行。检查需要 Playwright 与 Chrome/Chromium，不会自动下载浏览器。tests/runtime.cjs 优先读取 WATTDESK_PLAYWRIGHT 指定模块，再尝试可解析的 playwright，最后使用当前 Codex 桌面依赖；WATTDESK_BROWSER 指定浏览器，否则查找 Windows 系统 Chrome 或使用 Playwright 的既有浏览器。WATTDESK_PREVIEW_URL 可指定完整首页 URL；URL 路由专项为 `node tests/verify-routing.cjs`。
 
-像素比对还需 Python + Pillow，WATTDESK_PYTHON 可指定 Python。环境缺失应如实报告，不能将跳过检查记为通过。运行产物在 tests/output/，固定基线在 tests/fixtures/；不要为消除失败直接覆盖基线。
+像素比对还需 Python + Pillow，WATTDESK_PYTHON 可指定 Python。环境缺失应如实报告，
+不能将跳过检查记为通过。`tests/output/` 只保存可重新生成的截图和视频，可以整体
+清理；`verify-*`、`run.cjs`、`runtime.cjs` 与 `tests/fixtures/` 是回归实现和固定
+基线，不得随输出删除，也不要为消除失败直接覆盖基线。当前 `run.cjs` 注册 54 个
+套件；日常修改按风险运行专项，只有用户明确要求完整回归时才运行全量 `npm test`。
 
 ## 发布
 

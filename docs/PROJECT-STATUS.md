@@ -1,6 +1,6 @@
 # 当前状态与新对话交接
 
-更新：2026-12-03。
+更新：2026-12-04。
 
 ## 2026-12-03 日终规则归档
 
@@ -34,8 +34,36 @@
   搜索框下 helper、自动聚焦、静态状态圆点、仅监听 click 的清除、`600px` viewport
   直接裁阴影、权限读取失败 fail-open、`isBelong=null` 显示外部电站、结果刷新时无
   可见 loading。
+- Inverter settings 今日最终状态：CT 保留 `Current Mode / Direction check`，
+  其下使用上下排列的成功 / 失败内容自适应结果卡和 5 条分页历史；旧
+  `L1 / L2 / L3 / Last check` 已删除。Battery 删除重复 Protocol，
+  `Battery Enabled` 逐簇折叠；standalone `/settings` 与两个 setup 预览强制使用
+  stub，关闭 X 保留交互但不执行关闭或跳转。详见
+  [INVERTER-SETTINGS.md](./INVERTER-SETTINGS.md)。
+- 账户头像最终状态：test/live 使用真实账户缓存优先，无缓存先隐藏身份，响应后
+  一次显示；stub 固定演示账户。左下职位使用
+  `80% Labels/Tertiary + 20% Labels/Secondary`，双箭头首帧为 `currentColor`
+  遮罩。共享头像同 URL 复用、换图保留旧图、无旧图中性圆形等待、仅失败回退字母；
+  已审计账户、通知、Service Ticket、System log 与 Site details Owner 消费面。
+- Devices 行分割线最终为 2 个物理像素，使用常驻 `2px border-top` 与
+  `mask-image` 两端渐隐；保留首行隐藏、占位符交接和 `220ms` opacity。设备拖动
+  松手后在落位动画结束前保持绝对定位与占位符，成功保留当前顺序并同步缓存。
+- 工作区标签最终按规范页面位置识别：Plants 与 Home 单例；进入已有 Plants 只激活
+  原标签并应用业务参数，临时 Home 随后关闭；同名不同页面显示页面上下文，命中
+  已有标签给轻量 `Already open`，dirty 标签使用 `Discard / Stay`。
+- 本地 4175 stub 已由计划任务 `WattDesk Preview Stub 4175` 常驻守护。今日一次性
+  清理了 `tests/output/` 的 1388 个生成截图 / 视频（约 264 MB）；`verify-*`、
+  runner 与 `fixtures/` 保留。历史恢复快照位于 Source 外 `Backups/`。
+- 今日一次性发布事实：提交 `6ebe8c9` 已推送 `master`，主站与独立预览
+  Cloudflare 构建成功；这不改变后续默认 local-only、显式发布才可 push 的规则。
+- 当前 `tests/run.cjs` 注册 54 个套件。本轮归档只更新规则文档，验证边界为
+  `npm run check` 与 `git diff --check`，不把未运行的全量 `npm test` 写成通过。
+- 仍待代码收口：`account-menu.js` 在 `position` 为空时还存在
+  `roleNameList[0]` fallback；`devices.css` 的 `.plants-device-field-value` 仍声明
+  `ui-monospace`。规则已确认前者不得回退、后者应使用标准界面字体，但本任务不修
+  运行代码；后续需分别补回归。
 
-## 2026-12-03 Wattsonic Technology 与 Your teams 接入
+## 2026-12-04 Wattsonic Technology 与 Your teams
 
 - `/organisation` 展示当前登录公司自身，通过 `GET /company/current` 与
   `GET /company/v2` 读取公司资料，并显示成员、访客和 Plant info 同款 Mapbox；
@@ -54,9 +82,44 @@
   light-v11` 主题 bank、定位玻璃按钮和地址复制。真实测试环境已验证可见公司地图
   切换和 M-TEC 子公司地址；地图组件的无障碍名称新增 `entityLabel`，默认仍为
   `this plant`，不改变 Site details 行为。
+- 六项公司信息使用两个纵向字段列：左列为
+  `Total plants / End users / Country`，右列为
+  `Superior company / Website / Created`。左列按内容宽度收紧，两列之间只保留
+  36px 间距，不再出现等宽半列造成的空白。Superior company 存在 `parentId` 时
+  进入对应公司详情；`/teams?companyId=` 支持刷新恢复。Company ID、Website、
+  完整地址、成员 / 访客邮箱和电话均为点击复制控件，并显示对应 toast。Hero 右上
+  恢复共享玻璃 `Edit`，按 `Edit_company_info` 显示，编辑弹窗通过 `PUT /company`
+  保存公司名、Website 和地址，并保留 logo / 经纬度；地图地址左移约 32px，字号
+  提升为 14/20px。
+- Team / Visitor 卡改为整卡折叠，右端显示实心箭头；总数写入副标题，删除原数量
+  胶囊。卡头分割线通开整卡，卡头文字与人员行内容同轴；成员行分割线从内容左缘
+  开始并只向右延伸到卡边，左侧不再通到卡边。折叠后卡片底内距和标题底边线归零，
+  展开 / 收起使用共享生长动画，整行 hover 灰底左右通开。共享 disclosure 在动画
+  期间维护 `is-expanding / is-collapsing`；收起时卡头和底边线保持展开态，内容
+  完全消失后才切圆角，展开时保持圆角直到内容完全展开。Team 每行增加 36px
+  Options，按权限提供资料编辑、
+  Manage access、密码重置与禁用 / 恢复。
+- Manage access 已改为复用 Site details Owner 权限控制：名称与权限图标在左、
+  18px 圆形勾选在右，选中行使用 Quaternary 填充，标题使用锁图标。密码重置确认
+  图标使用共享 28px confirm glyph，成功后打开账户凭据弹窗，显示 Account /
+  Email / Default password / Login 并提供 Copy all。
+- 公司和账户编辑弹窗已统一为共享 640px 设备弹窗表单、语义标题图标与操作栏；
+  公司使用公司图标、账户使用用户图标，不再复用账户铅笔图标表示公司。
+- 页面滚动宿主占满工作区，共享滚动轨道位于右侧并保留 24px 外缘槽位；中央内容列
+  仍最大 1180px。真实 1719px 浏览器验证行对齐、折叠、编辑入口、账户菜单和滚动
+  位置，无控制台错误。
+- 修复长成员列表滚动卡顿：移除人员行 `content-visibility:auto` 的高度估算和整页
+  弹性 transform，主页面与公司树滚动均使用共享轨道但 `elastic:false`；成员行
+  Options Glass Surface 只在视口附近挂载，离开即移除。真实 202 行数据连续滚动
+  12 次时 scrollTop 每步稳定增加 520px，可见行固定 64px、行间 gap 为 0，内容
+  transform 始终为 `none`，不再出现空白段或按钮残影。
+- `/organisation` 的 Quick search 专项回归验证全屏字段可打开、自动聚焦并在 Escape
+  后完整卸载。
 - 权限按 `view/organization`、`view/organization/team_manage` 与
   `view/organization/visitor_manage` 控制内容；显式缺少页面权限隐藏侧栏入口。
-  权限请求失败保留入口并显示 Retry。公司编辑、成员 / 访客写入和生产 API 未接入。
+  权限请求失败保留入口并显示 Retry。公司编辑、成员编辑 / 密码重置 / 启停状态已
+  接入测试接口；访客写入和生产 API 未接入。自动化仅打开入口，不提交共享测试
+  公司或账户写操作。
 - 访客 plant 列表通过共享锚定浮层打开，并复用既有 plant-tab 流程。成员 / 访客
   单列表失败不会清空公司概览与地图，只在该卡提供 Retry。
 - 侧栏恢复激活路由时，`app-shell.revealRoute()` 会自动展开该 tab 所在的折叠分组；
@@ -1537,10 +1600,10 @@
 - **共享滚动最终规则**：主滚动视口的 wheel 永远 passive，普通滚动和边界都不得 `preventDefault()`；视觉轨道自身可消费 wheel。全局默认仍为 `wheelDeadZone:4 / wheelPullRatio:.035`，但 Inverter settings 正文和导航固定为 `1.5 / .08`，第一格滚轮即有约 `3–4px` 反馈。
 - **共享按钮最终规则**：深色 primary / `danger-solid` 默认使用 rim `0.38 / 0.24`、inner `0.21 / 0.11`、optical `0.15 / 0.075`，hover / focus 再增强光场和内侧边缘；浅色参数保持原值，不允许页面级覆盖。
 - **组件级新增**：`settings-page-transition.js`、`settings-mode-motion.js`、`mppt-group-editor.js`、`hover-panel.js`、`schedule-editor.js`、`battery-editor.js`、`grid-profile-editor.js` 成为设置与初始化共用的唯一业务 / 交互入口；`ips-check.js` 承载意大利 CEI 0-21 条件页与八项结果记录。
-- **Initialization 最终规则**：两个机型的 MPPT 都是 4 路，仅电池路径不同；无 Review 页；最后设置页直接 Apply；完成页自动或手动关闭；BMS Communication / Protocol、Permissions、模式 wire value、计划与 MPPT 阻断规则由设置页同一契约约束；接线图使用透明 PNG 并复用 `.isw-panel`。
+- **Initialization 最终规则**：两个机型的 MPPT 都是 4 路，仅电池路径不同；无 Review 页；最后设置页直接 Apply；完成页自动或手动关闭；BMS Communication、Permissions、模式 wire value、计划与 MPPT 阻断规则由设置页同一契约约束；接线图使用透明 PNG 并复用 `.isw-panel`。
 - **明确废弃**：不再把 initialization 写成有 Review；不再使用白色私有插画卡面；不再把初始化计划排序、校验、电池字段或 Grid profile 解释留在页面私有分支；不再把 14px 完整圆形 check 当 CSS mask；不再为非 passive 主滚动做兼容；不再使用深色按钮 rim `.20 / .15` + 透明 inner / optical 的“完全无发光”中间态，也不再使用未限主题的高亮白团；不得把全局 `*.035` 回弹阻尼重新应用到 Inverter settings。
 - **一次性范围**：具体截图中的局部像素位移、单次刷新验证记录和中间色值不回填为全站规则；只保留最终确认的稳定尺寸、状态、组件入口与禁止项。
-- **仍待确认**：Battery Protocol 生产候选值仍只有预览 `Wattsonic`；Forecast Mode 未实现；生产后端保存、正式权限、未登记的设备写入、`Device_Init_Flag`、IPS 固件命令和 `Output_Capability_Mode` 枚举仍待生产契约。
+- **仍待确认**：逐簇 Battery Enabled 的最终生产点位仍未确认；Forecast Mode 未实现；生产后端保存、正式权限、未登记的设备写入、`Device_Init_Flag`、IPS 固件命令和 `Output_Capability_Mode` 枚举仍待生产契约。
 - **归档检查**：最终归档后重新运行 `npm run check` 与 `git diff --check`；本轮仅整理规则文件，不修改运行代码、页面 UI、资源或测试。未运行全量 `npm test`，因为项目规则要求只在用户明确要求完整回归时执行。
 
 ## 2026-11-25 原生优先滚动
@@ -1571,11 +1634,11 @@
 
 - 初始化完成页继续在 `3s` 后自动关闭；共享中性玻璃 `Close (3s)` 按钮可随时提前关闭，不再把倒计时当作唯一退出路径。
 - `schedule-editor.js` 现统一计划校验、重叠判断、按开始时间排序、24h 时间轴分段和 Economic Discharge 对电池上网权限变更的确认条件；设置页 Economic / ToU 与初始化计划消费同一规则。
-- `battery-editor.js` 统一电池拓扑条目、Battery Brand / BMS Communication / Protocol / 最大充放电字段契约和协议校验；`grid-profile-editor.js` 统一 Grid profile 可选状态、状态文案和搜索过滤。初始化与设置不再各自维护这些定义。
-- 初始化与设置均补齐 `BMS Communication`、`Battery Protocol`、`Import Permissions`、`Export Permissions`。关闭 BMS 时协议保持可见但锁定；Export 从 `Solar and Battery` 切到禁止电池上网且 Economic Mode 含 Discharge 时，Cancel、Escape、遮罩关闭都恢复旧值，Continue 才提交；Operation Log 使用人类可读选项标签，不外泄原始路径或枚举值。
+- `battery-editor.js` 统一电池拓扑条目、Battery Brand / BMS Communication / Battery Enabled / 最大充放电字段契约；原独立 Battery Protocol 行已由后续规则删除。`grid-profile-editor.js` 统一 Grid profile 可选状态、状态文案和搜索过滤。初始化与设置不再各自维护这些定义。
+- 初始化与设置均补齐 `BMS Communication`、`Import Permissions`、`Export Permissions`；Battery Protocol 不再是独立字段。Export 从 `Solar and Battery` 切到禁止电池上网且 Economic Mode 含 Discharge 时，Cancel、Escape、遮罩关闭都恢复旧值，Continue 才提交；Operation Log 使用人类可读选项标签，不外泄原始路径或枚举值。
 - Running Mode 使用显式 wire value `[0, 1, 2, 3, 4, 6]`；当前未实现 Forecast Mode，因此 Off-Grid 保持点位值 `6`，不会因缺少枚举槽位被错写成 `5`。
 - MPPT 并联开启但没有任何分组时，初始化 `Next` 由共享分组校验阻止；空 Economic / ToU 计划错误显示在计划表内部。共享 `createConfirmDialog()` 在未明确确认时由 Escape / 遮罩关闭也会触发 `onCancel`，供调用方回滚控件。
-- `tests/verify-initialization.cjs` 与 `tests/verify-inverter-settings.cjs` 新增/更新对应回归，覆盖完成页自动关闭、权限确认三条退出路径、Battery Protocol 宽度、模式 wire value、MPPT 与空计划阻断。当前仅本地预览，不写入设备或后端。
+- `tests/verify-initialization.cjs`、`verify-inverter-settings.cjs`、`verify-battery-settings.cjs` 与 `verify-standalone-settings.cjs` 覆盖完成页自动关闭、权限确认三条退出路径、逐簇 Battery Enabled 折叠、模式 wire value、MPPT 与空计划阻断、standalone stub 隔离和视觉型关闭按钮。当前仅本地预览，不写入设备或后端。
 
 ## 2026-11-25 共享实底按钮深色光学收口
 
@@ -2038,7 +2101,7 @@
 - `2026-11-18` **Site details 2 地图淡变与 Hero 浅描边**：深色和浅色地图改为独立 map bank，首图完成后空闲预加载另一主题；主题切换继续显示旧图，并在新图就绪后用共享 `620ms` 主题时长与缓动交叉淡变。首个文档中只在第一次真正显示地图时播放一次入场淡入，切换页签后返回立即显示，整页刷新后重新播放。Hero 外框增加 `1px var(--wd-separator-nonopaque)` 浅描边以与背景区分，未增加投影；同时移除 Hero 的 `clip-path`，仅由 `border-radius + overflow:hidden` 裁切，修复四个圆角描边被裁掉。专项覆盖首次淡入、同文档返回不重播、刷新后重播、主题双向交叉淡变、减少动态效果、浅描边 token、圆角无裁剪与响应式覆盖。
 - `2026-11-18` **Site details 页签收口**：详情导航收口为 `Overview / Devices / Site details` 三项，旧 `Site details` 页签隐藏；现有 `/plants/:id/site-v2` 页面更名为 `Site details`，标签与页面隐藏标题均删除数字 `2`。旧 `/site` 仅作为隐藏兼容路由保留。Overview、Devices、Site details 2、旧 Site details 与路由专项均已更新并通过。
 - `2026-11-18` **Site details 标题编辑态对齐**：标题 textarea 由默认 inline 排布改为 `display:block`，消除 44px 输入框下方额外 4px 行盒；标题承托层从 48px 恢复为与输入框等高的 44px。查看态与编辑态标题顶部误差小于 1px，进入编辑不再上浮，灰底不再从框下露出一条。专项新增 X/Y 基线、承托层与输入框等高等断言。
-- `2026-11-18` **验证流程分层**：页面局部修改默认运行 `npm run check`、对应专项与浏览器截图，通用入口为 `npm run test:file -- tests/<file>.cjs`。用户明确完整回归太耗时，因此 `npm test` 的串行套件检查不再自动执行（当前 24 个）；共享基础 / 组件 / 玻璃 / 动效 / 主题改动也改用受影响页面的多个专项、构建和截图验证，只有用户明确要求时才运行全量。连续批注期间不重复测试旧状态，代码变化后旧进程结果直接作废。
+- `2026-11-18` **验证流程分层**：页面局部修改默认运行 `npm run check`、对应专项与浏览器截图，通用入口为 `npm run test:file -- tests/<file>.cjs`。用户明确完整回归太耗时，因此 `npm test` 的串行套件检查不再自动执行（当时 24 个；当前以 `tests/run.cjs` 为准，现为 54 个）；共享基础 / 组件 / 玻璃 / 动效 / 主题改动也改用受影响页面的多个专项、构建和截图验证，只有用户明确要求时才运行全量。连续批注期间不重复测试旧状态，代码变化后旧进程结果直接作废。
 - `2026-11-18` **图标默认实心规则与账户菜单修正**：将“新做或返工图标默认使用实心面状、内部细节用负形、非明确要求不用线性描边”写入项目长期规则。`Edit account` 改为填充铅笔与实心底线，`Manage access` 改为填充锁体与锁梁、锁孔负形；两者继续使用 16px 菜单色图标。专项回归新增 stroke=none、fill=currentColor、solid 标记与多路径负形断言。
 - `2026-11-18` **Site details 2 地图定位玻璃与浅色高光**：定位按钮继续使用共享 `createStandardButton` + `glass.addSurface`，通过共享玻璃变量把底图模糊提升到深色 12px、浅色 14px，并把浅色 tint 降至 `rgba(238,238,238,.46)`，使地图纹理透出。浅色中心纯白大高光改为 `.44` 径向高光、1px 半透明光点与弱短晕。专项回归覆盖 blur、tint、渐变、光点尺寸与阴影强度，并输出深浅定位点截图。
 - `2026-11-18` **Site details 2 定位玻璃真实模糊修正**：上一版虽有 `backdrop-filter` 计算值，但定位按钮自身 `isolation:isolate` 形成 backdrop root，实际取不到地图内容。最终使用 `.site-v2-map-pin.wd-glass { isolation:auto }` 恢复真实背景模糊，保留共享 material、深色 12px / 浅色 14px blur 与浅色 `.46` tint。浅色 `::after` 白点设为 `display:none`，核心改为 `#56c4f2 → #0b7fbe → #075c8d` 纯蓝渐变；上下文截图验证圆内地图线条已模糊。
@@ -2296,7 +2359,7 @@
 
 - **设置页 native-first 滚动优化**：`verify-components`、`verify-plants-filters`、`verify-routing` 与 `verify-inverter-settings` 全部通过；共享组件确认 wheel 事件不被阻止、视口 `overscroll-behavior:contain`，设置页普通滚轮 `100px → 100px`，顶部第一格边界反馈约 `4px`。`npm run check` 与 `git diff --check` 通过。
 - **共享实底按钮深色高光最终验收（已用真实 Chrome 验证并由用户确认）**：深色默认使用 rim `0.38 / 0.24`、inner `0.21 / 0.11`、optical `0.15 / 0.075`；hover / 键盘 focus 额外增强共享 hover 光场与内侧边缘。`Save` 和 `Discard Changes` 均通过共享 `primary / danger-solid` 实现，浅色参数未改。`node tests/verify-components.cjs`、`npm run check` 与 `git diff --check` 通过。
-- **初始化 / 设置专项边界已解决**：早先 `verify-inverter-settings.cjs` 曾被尚未同步的 Battery Protocol 断言拦截；后续已更新断言并完成整页专项。初始化专项同时覆盖双机型路由、共享 MPPT、BMS / Protocol、Permissions、计划错误、完成页自动 / 手动关闭、透明插画和图标锐度。
+- **初始化 / 设置专项边界**：旧的 Battery Protocol 断言已经淘汰；最终专项覆盖双机型路由、共享 MPPT、BMS / 逐簇 Battery Enabled、Permissions、计划错误、完成页自动 / 手动关闭、透明插画、standalone stub 隔离和关闭按钮 no-op。
 
 ## 历史实际运行（截至 2026-10-30）
 

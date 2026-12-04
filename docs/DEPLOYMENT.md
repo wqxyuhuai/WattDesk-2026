@@ -1,6 +1,6 @@
 # 发布与部署
 
-更新：2026-11-25。适用于当前设计预览。构建行为以本文件、`design-preview/wrangler.jsonc`、`design-preview/wrangler.inverter-preview.jsonc` 与 `design-preview/scripts/build-site.cjs` 为准。
+更新：2026-12-03。适用于当前设计预览。构建行为以本文件、`design-preview/wrangler.jsonc`、`design-preview/wrangler.inverter-preview.jsonc` 与 `design-preview/scripts/build-site.cjs` 为准。
 
 ## 默认发布策略
 
@@ -81,7 +81,7 @@
 
 ## 本地发布流程
 
-1. 本地验证：`cd design-preview`，运行 `npm run check` 与 `npm test`（需要 Playwright + Chrome）。
+1. 本地验证：`cd design-preview`，运行 `npm run check` 与受影响的专项脚本和必要截图。当前 `tests/run.cjs` 注册 54 个套件；只有用户明确要求完整回归时才运行全量 `npm test`。
 2. 构建自检：`npm run build:site:public`，产物在 `dist/`，可本地起静态服务确认。
 3. 在 GitHub Desktop 提交并 Push 到 `master`。
 4. 等 Cloudflare 构建完成（通常 1 分钟内），按“发布后验证”检查。
@@ -109,7 +109,7 @@
 ## 产物与仓库边界
 
 - **入库**：`src/`、`home.html`、`home-assets/`、`design/figma/`（生成源数据）、`scripts/`、`tests/verify-*`、`tests/runtime.cjs`、`tests/run.cjs`、`tests/fixtures/`、`templates/`、文档。
-- **不入库**：`dist/`、`design-preview/tests/output/`、`design-preview/output/`、根目录 `tests/`、根目录 `output/`、`_*.cjs` / `_*.py` 一次性探针、`*.patch`、部署日志（`deploy-result.json`、`deploy-lines.txt`）、`dist-server.cjs`、`annotations.json`、`.env*`。
+- **不入库**：`dist/`、`design-preview/tests/output/`、`design-preview/output/`、根目录 `tests/`、根目录 `output/`、`_*.cjs` / `_*.py` 一次性探针、`*.patch`、部署日志（`deploy-result.json`、`deploy-lines.txt`）、`dist-server.cjs`、`annotations.json`、`.env*`。`design-preview/tests/output/` 是可回归再生成的截图 / 视频，可整体清理；同目录的 `verify-*`、`run.cjs`、`runtime.cjs` 与 `fixtures/` 不属于输出，不得删除。
 - 完整规则见根目录 `.gitignore`。已跟踪文件需要 `git rm --cached` 才会停止同步，改 `.gitignore` 本身不删除历史文件。
 
 ## 运行时行为

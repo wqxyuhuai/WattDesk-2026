@@ -1,6 +1,6 @@
 # WattDesk 全站设计与交互规范
 
-更新：2026-12-03。当前首页、Plants 列表、Plants Overview / Devices、Inverter settings、Site details、Service Ticket、Cell balance、Module balance、Device track 与 Your teams 沿用本规范；旧 `/site` 仅作为隐藏兼容路由存在。开发入口为根目录 `AGENTS.md`；本文件记录全站共享资源、状态、动效与验收。Inverter settings 的页面专属布局、字体角色、输入、Grid 门禁、保存作用域和防回归要求统一见 [页面契约](./docs/INVERTER-SETTINGS.md)，本文不再复制页面参数。
+更新：2026-12-04。当前首页、Plants 列表、Plants Overview / Devices、Inverter settings、Site details、Service Ticket、Cell balance、Module balance、Device track 与 Your teams 沿用本规范；旧 `/site` 仅作为隐藏兼容路由存在。开发入口为根目录 `AGENTS.md`；本文件记录全站共享资源、状态、动效与验收。Inverter settings 的页面专属布局、字体角色、输入、Grid 门禁、保存作用域和防回归要求统一见 [页面契约](./docs/INVERTER-SETTINGS.md)，本文不再复制页面参数。
 
 ## 1. 当前设计依据
 
@@ -13,6 +13,19 @@
 
 ### 2026-12-01–03 日终归档索引
 
+- `2026-12-03` Inverter settings 的最终页面细节统一以
+  [页面契约](./docs/INVERTER-SETTINGS.md) 为准：CT Self-check 使用上下排列的
+  内容自适应成功 / 失败卡和分页历史；Battery 删除 Protocol、增加逐簇
+  `Battery Enabled` 折叠；standalone 强制 stub、关闭 X 仅保留交互不执行关闭。
+  本文不重复这些页面专属尺寸与业务状态。
+- `2026-12-03` 账户身份在 test/live 下采用真实用户缓存优先：有缓存同步显示最终
+  身份，无缓存先隐藏，响应后一次显示；stub 始终使用演示账户。左下职位文字使用
+  `80% Labels/Tertiary + 20% Labels/Secondary`，双箭头首帧使用 `currentColor`
+  遮罩。共享头像必须幂等更新，同源复用、换图保留旧图、无旧图时中性圆形等待，
+  只有失败才显示字母；禁止 `默认头像 → 真实头像 → 默认头像` 循环闪烁。
+- `2026-12-03` 工作区标签按规范页面位置去重：Plants 与 Home 单例，临时 Home
+  导航完成后关闭，同名不同页面显示页面上下文，命中已有标签只激活并给出轻量
+  `Already open` 提示，dirty 标签切换或关闭统一使用 `Discard / Stay`。
 - `2026-12-03` 最终状态：共享 Modal 背景只淡入 opacity，blur 与 tint 首帧固定；
   Device track 已替换 Coming soon；Module balance 与 Cell balance 使用同一任务中心
   骨架。Cell balance 的加载骨架保留 `4px` 标题间距，列表 / 详情 End 使用共享
@@ -42,8 +55,13 @@
 - `2026-12-03` Wattsonic Technology 与 Your teams 已接入：前者直接展示当前登录
   公司且不显示公司树；后者默认只显示下级公司列表并排除当前公司根节点，点击后
   才显示详情。两页共用 Plant info 的 Mapbox Hero、玻璃定位点、成员 / 访客卡。
-  内容列最大 `1180px`，`1090px` 以下上下布局，`760px` 以下人员行两列堆叠；
-  不得另做页面私有地图或线上旧表格外观。
+  公司六项信息固定两个纵向列：Plants / Users / Country 与 Parent / Website /
+  Created；左列按内容宽度收紧并仅保留 36px 列距，Parent 有 `parentId` 时进入
+  对应公司详情。Company ID、Website、地址、邮箱和电话点击复制。成员行分割线
+  从内容左缘开始、只向右通到卡边；卡头线与 hover 灰底仍通开。折叠圆角和底边线
+  必须在共享生长动画结束后才切换，不能点击首帧跳到最终态。内容列最大
+  `1180px`，`1090px` 以下上下布局，`760px` 以下人员行两列堆叠；不得另做页面
+  私有地图或线上旧表格外观。
 - 侧栏激活路由若位于默认折叠分组内，首次加载、深链接或刷新时必须自动展开该分组，
   使选中 tab 可见；没有折叠分组内激活路由时继续保持各分组默认折叠状态。
 - 工作区标签按规范页面位置识别；产品设备轨按实际实例与 `subsystem` 定位。
@@ -595,6 +613,21 @@ Economic Schedule 与 ToU 的 info hover / focus 浮窗统一使用共享 `bindH
 - 侧栏随视口收窄：默认 `248px`、主区偏移 `278px`；`≤1100px` 为 `216px` / `246px`；`≤760px` 切为 `76px` 图标轨，主区偏移 `106px`，导航文字视觉隐藏但保留可访问名称。窄屏账户与通知改为不重叠的横向布局；`≤520px` 顶栏操作区收至 `132px`。
 - 侧栏折叠分组中的激活 tab 必须在刷新恢复时自动展开所属分组；其他情况下不得改变
   Teams 等分组的默认折叠状态。展开同步维护 `aria-expanded`、`hidden` 与 `inert`。
+- 公司 / 团队页滚动轨道使用共享滚动反馈并位于工作区最右槽位，四周保留安全留白；
+  中央内容列最大 `1180px`，滚动宿主不得缩成内容列宽度。
+- Organisation / Your teams 的公司信息分两列：左侧四项短字段，Website / Created
+  作为右侧长字段并复用同一标签 / 值排版。地图地址左移约 `24–32px`，地址字号
+  提升为 `14px / 20px`。
+- Team / Visitor 卡使用整行折叠标题、右端 `18px` 默认 Tertiary 箭头和副标题总数；
+  展开 / 折叠复用共享高度生长动画。标题文字与人员行内容同轴，标题线、人员行
+  hover 灰底和所有内部线均通开卡片。折叠后移除正文、底内距和标题底边线。
+- 公司 / 账户编辑弹窗复用共享 640px 设备弹窗表单、标题图标与操作栏；公司、
+  账户、Manage access 和密码确认分别使用公司、用户、锁和密码 28px 语义图标。
+- Manage access 复用 Site details Owner 权限弹窗；重置密码成功后必须打开账户
+  凭据成功弹窗，显示 Account / Email / Default password / Login 与 Copy all。
+- Organisation 长列表滚动禁用整页弹性位移，成员行不得使用
+  `content-visibility` 改变滚动高度估算；行内 Options 的 Glass Surface 采用视口
+  附近懒挂载和离开即移除，避免数百行同时维护材质与指针层。
 - 侧栏底部账户按钮的职位文字必须比 Labels/Tertiary 稍深、仍明显弱于
   Labels/Secondary，固定使用两者 `80% / 20%` 的 `color-mix`。姓名继续
   Labels/Primary，hover / focus 只提升头像与双箭头，不改变职位文字语义层级。
@@ -840,7 +873,7 @@ Economic Schedule 与 ToU 的 info hover / focus 浮窗统一使用共享 `bindH
 
 - **页面局部快速路径（默认）**：单页或单模块的 CSS、DOM、文案、局部交互修改，运行 `npm run check`、对应专项脚本和真实浏览器截图。例如 Site details 2 使用 `npm run test:file -- tests/verify-site-details-v2.cjs`。整套通常约 10–20 秒，不需要运行 `npm test`。
 - **相关多套件**：同一页面的共享 JS 被多个相邻页面消费时，运行这些页面的专项脚本；Site details 的可见页面专项与旧路由兼容专项仍需分别验证，但没有必要启动无关的 Home、Service Ticket、Statistics 与工作区标签测试。
-- **全量路径**：`npm test` 串行执行 24 个 Playwright 套件，耗时过长，不自动运行。修改 `foundations/`、通用 `components/`、glass、motion、theme、路由或跨页面约定时，改为运行 `npm run check`、受影响的多个页面专项、必要构建与截图；只有用户明确要求时才执行完整回归。
+- **全量路径**：`npm test` 串行执行 54 个 Playwright 套件，耗时过长，不自动运行。修改 `foundations/`、通用 `components/`、glass、motion、theme、路由或跨页面约定时，改为运行 `npm run check`、受影响的多个页面专项、必要构建与截图；只有用户明确要求时才执行完整回归。
 - 连续视觉批注期间不要每轮重复全量测试。先把批注批量完成，再做一次最终分层验证；若全量运行中代码已变化，旧结果无效，应停止并在修改完成后重新选择检查范围。
 
 在 `design-preview` 目录运行：
@@ -865,7 +898,7 @@ npm run sync:themes
 npm run sync:type
 ```
 
-`npm run test:file -- tests/<file>.cjs` 是默认验证入口，只运行指定专项。`npm test` 虽覆盖 24 个套件，但耗时过长，当前项目规则是不自动执行；只有用户明确要求完整回归时才运行。日常和共享改动以 `npm run check`、最相关的页面专项、必要的共享消费方专项、构建和截图组成证据链。浏览器运行配置见 `design-preview/tests/runtime.cjs` 和运行 README，可通过环境变量指定 Playwright、Chrome、Python；截图输出到 `tests/output/`，固定基线在 `tests/fixtures/`。`npm run test:visual` 对比整理前四张主题/尺寸基线，`npm run audit:assets` 检查引用。更新归档来源后用 `npm run sync` 生成运行数据与样式；生成文件不手改。
+`npm run test:file -- tests/<file>.cjs` 是默认验证入口，只运行指定专项。`npm test` 虽覆盖 54 个套件，但耗时过长，当前项目规则是不自动执行；只有用户明确要求完整回归时才运行。日常和共享改动以 `npm run check`、最相关的页面专项、必要的共享消费方专项、构建和截图组成证据链。浏览器运行配置见 `design-preview/tests/runtime.cjs` 和运行 README，可通过环境变量指定 Playwright、Chrome、Python；截图输出到 `tests/output/`，可整体清理，固定基线 `tests/fixtures/` 与 `verify-*` / runner 文件不得删除。`npm run test:visual` 对比整理前四张主题/尺寸基线，`npm run audit:assets` 检查引用。更新归档来源后用 `npm run sync` 生成运行数据与样式；生成文件不手改。
 
 ## 9. 维护约定
 

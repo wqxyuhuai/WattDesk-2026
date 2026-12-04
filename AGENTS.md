@@ -200,6 +200,66 @@
   使用 `420ms`。`will-change` 只保留 `opacity`，不得用中间 blur 关键帧或拆层规避
   系统 Chrome 的合成跳变。
 
+### 工作区标签与重复页面
+
+- 标签唯一性继续按 `pathForRoute()` 的规范页面位置判断；Plants 列表与 Home 各自
+  只能有一个标签。新开 Plants 命中已有 Plants 时直接激活原标签，不追加重复项。
+- 已有 Home 时点击 `Add` 只激活原 Home；只有没有 Home 时才创建临时 Home。临时
+  Home 导航到已有目标后必须关闭，最终只留下目标标签和原有 Home。
+- 同一电站的 Overview、Devices、Site details、设置页和不同 `subsystem` 属于不同
+  页面，可分别保留；同名标签必须显示 `Overview / Devices / Site details` 等可见
+  上下文，长标题优先保留页面后缀，不得简单从尾部截断。
+- 命中已有标签使用轻量 `Already open` toast；带明确筛选参数的入口在激活已有
+  Plants 后继续应用新参数。刷新恢复以 URL 优先，重复规范页面只保留第一个并合并
+  活动快照。切换或关闭未保存标签统一使用 `Discard / Stay`。
+
+### 账户身份、职位与共享头像
+
+- test/live 账户刷新必须先同步读取最近一次真实 `/user/current` 缓存；有缓存时
+  首帧直接显示最终身份，无缓存时隐藏账户身份，等真实响应后一次显示。不得先画
+  `Carl Wang / Organisation admin` 演示身份。stub 模式始终使用演示账户，不读取
+  残留真实会话；重新登录、退出和修改密码时清除账户缓存。
+- 左下角职位文字固定使用 `80% Labels/Tertiary + 20% Labels/Secondary`，比三级
+  文字稍深但仍弱于 Secondary。职称只允许读取 `position`，不得把
+  `roleNameList[0]` 当职位。
+- 账户双箭头首帧必须是 `currentColor` 遮罩，不得先出现原始 `<img>` 或黑色方块。
+- 图片头像统一走共享 `createAvatar()` / `updateAvatar()`：同 URL 复用当前图片，
+  换图时旧图保持到新图 ready，没有旧图时显示中性圆形并隐藏字母，只有加载失败才
+  回退字母。账户、账户菜单、资料编辑、Service Ticket、Notifications、System log
+  与 Site details Owner 都不得自行实现另一套闪烁加载分支。
+
+### Devices 分割线与排序
+
+- Devices 行分割线固定为 2 个物理像素，使用每卡常驻 `2px border-top` 与两端
+  `64px` 渐隐的 `mask-image`；不得恢复 `1px` 高背景层。首行隐藏、占位符交接和
+  `220ms` opacity 过渡继续保留。DPR 1.5 下由 border 吸附为 2 个物理像素，用户已
+  明确 1 个物理像素过细。
+- 拖动松手后的 `220ms` 落位结束前，源卡继续绝对定位并保留 `.is-reordering` 和
+  占位符；不得提前回流。拖动帧只写 `transform`，只在跨过卡片中线时读取布局；
+  成功后保留当前顺序并同步缓存 / Overview，失败才回滚。
+
+### Inverter settings 与 standalone 最终边界
+
+- Inverter settings 的页面专属规则继续以
+  [docs/INVERTER-SETTINGS.md](./docs/INVERTER-SETTINGS.md) 为唯一契约；本节只锁定
+  2026-12-03 已确认且多次回归的最终状态。
+- CT Self-check 保留 `Current Mode / Direction check`，删除旧
+  `L1 / L2 / L3 / Last check` 表。其下按上下顺序显示最近成功和最近失败两张
+  content-driven 结果卡，失败支持多个换行标签；历史每页 5 条、最多 50 条，
+  `Status / Running / Derating` 列居中，其余列保持左对齐。真实 CT 历史和
+  `CT_SCAN_ENABLE` 固件写入仍未接入。
+- Battery 不显示重复的 `Battery Protocol`。并联开关必须读取 live
+  `pcsVo.batParallelSwitch`，不能因列表 DTO 或旧详情缓存缺失而再次消失；
+  Plant detail cache 当前版本为 v5。关闭并联后，Battery #1 / #2 各自提供
+  `Battery Enabled`；关闭某一簇后只保留该使能行，另一簇与共享 SOC 不受影响，
+  设置页和初始化向导共用该行为。
+- `/settings`、`/setup/20kw`、`/setup/50kw` 必须强制使用 bundled stub 数据，
+  并忽略同浏览器保存的 test 数据源与旧 workspace 状态，避免请求不存在的
+  `p25` live 记录而空白。独立预览隐藏 WattDesk 外壳和侧栏；右上角共享关闭 X
+  必须可见，并保留 hover / 按压 / 焦点反馈，但点击为 no-op，不关闭窗口、不触发
+  unsaved 确认，也不跳回 Plants / Devices。底部主题按钮、浅色首开和标签页级主题
+  记忆规则保持不变。
+
 ### 侧栏激活路由与折叠分组
 
 - 当当前激活路由属于侧栏折叠分组时，首次恢复或刷新必须只展开该分组，确保激活
@@ -221,10 +281,41 @@
 - 当前接口为 `GET /company/current`、`GET /company/tree`、`GET /company/v2?companyId=`、
   `GET /user/v2/list?companyId=`、`POST /visitor/company/list/{companyId}`；权限为
   `view/organization`、`view/organization/team_manage`、
-  `view/organization/visitor_manage`。公司、成员和访客写入仍未接入。
+  `view/organization/visitor_manage`。公司编辑、成员编辑 / 重置密码 / 启停状态按
+  测试接口接入；访客写入仍未接入，自动化不提交真实公司或账户写操作。
 - 公司地图必须直接复用 Plant info 的 `createMapboxStaticMap()`，保留
   `dark-v11 / light-v11` 主题 bank、定位玻璃按钮、地址复制与深浅主题交叉淡变；
   不得另做占位地图或页面私有图片卡。
+- 公司信息采用左侧短字段、右侧长字段：左侧为 Total plants / End users /
+  Superior company / Country，右侧为 Website / Created，六项使用同一 Label / Value
+  格式。满足 `Edit_company_info` 时 Hero 右上显示共享玻璃 `Edit`，通过
+  `PUT /company` 更新公司名、Website 与地址，并保留 logo / 经纬度。
+- 地图地址整体向左移动约 `24–32px`，地址字号从 `13px` 提升为 `14px / 20px`；
+  移动端仍使用全宽底部地址层。
+- Team / Visitor 卡标题是整行折叠按钮，右端使用实心箭头；总数写入副标题，
+  不再显示数量胶囊。卡头文字与人员行内容同轴，卡头分割线通开整卡。箭头为
+  `18px`、默认 Labels/Tertiary，hover / focus 再提升。
+- 折叠使用共享高度生长动画。折叠后卡片底内距归零且隐藏标题底部 border，不能
+  保留空白或多出一条分割线。人员行 hover / focus 灰底左右通开整卡，内部所有
+  分割线与卡头一样从卡片左缘通到右缘。
+- Team 每行右侧提供 `36px` 共享玻璃 Options；本人菜单提供 Edit profile、
+  Manage access、Reset password，其他成员按权限提供 Edit account、
+  Manage access、Reset password 和 Disable / Recover。
+- 公司 / 账户编辑使用共享 640px `plants-device-dialog` 表单、标题图标和
+  `.wd-dialog-actions`；公司标题图标使用公司语义图标，账户使用用户语义图标。
+- Manage access 必须复用电站 Owner 权限弹窗结构：`16–18px` 权限图标与名称左侧、
+  18px 圆形勾选在右，选中行使用 `Fills/Quaternary`，标题图标使用锁；不得使用
+  自定义描边卡片。密码重置危险确认图标使用共享 28px confirm glyph。
+- 重置密码成功后必须再打开账户凭据成功弹窗，展示 Account / Email /
+  Default password (`Watt4freedom!`) / Login，并提供 Copy all 与 Done；不能只用
+  toast 结束流程。
+- 页面滚动使用共享 `createScrollFeedback()`；滚动宿主占满工作区，轨道位于工作区
+  最右侧并保留外缘留白，中央内容列仍最大 `1180px`。
+- 长成员列表不得使用 `content-visibility:auto` 估算工作区行高，页面滚动反馈使用
+  `elastic:false`，不得对整页内容执行越界 transform。成员行 Option 只在交叠视口
+  附近挂载 Glass Surface，离开视口即移除，避免数百个材质层拖慢滚动。
+- `/organisation` 上 Quick search 必须打开可聚焦全屏搜索并在 Escape 后完全卸载；
+  该路径纳入页面专项回归。
 - 公司选择后重新请求当前公司、成员和访客；单个列表失败只在自身卡片显示 Retry，
   不得清空已成功的公司概览和地图。访客 plant 列表通过共享浮层进入既有 plant-tab。
 - 桌面公司树 sticky，内容列最大 `1180px`；`1090px` 以下上下布局，`760px` 以下
@@ -411,6 +502,22 @@
   每 `30s`、Active 详情每 `10s` 静默刷新；任务时间按 plant timezone 解析，失败显示
   `--`，不得用浏览器时区或 `plantName` 猜测。`stop / multi/manual` 只有 truthy 响应
   才算成功。
+
+### 本地预览、验证与发布边界
+
+- 默认工作模式仍是 local-only；只有用户明确说“发布 / 上线 / 推送”后才允许推送
+  `master` 或更新 Cloudflare / 独立 Worker。发布完成后必须核对 GitHub check 与
+  目标地址，不能把 `Build command completed` 当成部署成功。
+- 本地固定 stub 预览使用 `http://127.0.0.1:4175`，由计划任务
+  `WattDesk Preview Stub 4175` 管理；登录后自动启动，服务退出后每 2 秒重启。
+  不得用一次性的后台进程替代常驻任务。
+- `design-preview/tests/output/` 是可删除的生成截图 / 视频目录；`verify-*`、
+  `run.cjs`、`runtime.cjs` 与 `fixtures/` 是回归资产，不得随输出清理。测试中断后
+  释放前应检查并清理明确的残留 Playwright / Chrome / Node 子进程，避免端口和
+  浏览器资源被占用。
+- 历史恢复快照放 Source 外的 `Backups/`，不进入站点仓库。当前 `tests/run.cjs`
+  注册 54 个 Playwright 套件；页面局部改动仍只跑 `npm run check`、相关专项和必要
+  截图，只有用户明确要求完整回归时才运行 `npm test`。
 
 ## 结构与记录
 
@@ -701,6 +808,6 @@
 - 阴影不被裁切；滚动到底的底部留白以单独布局文档为准，不在本文件或组件规范里另定 32px；仍检查 1545×1252 与基准 1920×1080。
 - 使用与改动匹配的检查和真实浏览器验证；共享视觉修改需截图。脚本和运行方法见 `DESIGN-SYSTEM.md`。
 - 验证按影响范围分层。单个页面或单个板块的局部 CSS / DOM / 交互微调，默认只运行 `npm run check`、对应页面的专项测试和一次真实浏览器截图；使用 `npm run test:file -- tests/verify-<page>.cjs` 运行单套件，不默认执行 `npm test`。
-- `npm test` 是串行启动全部 24 个 Playwright 套件的发布级检查，耗时较长，不自动执行。日常页面和共享视觉调整统一使用 `npm run check`、受影响的页面专项、必要的共享消费方专项、构建和截图；只有用户明确要求完整回归时才执行 `npm test`。用户已明确表示完整回归太耗时，不得再把它当作默认发布前步骤。
+- `npm test` 是串行启动全部 54 个 Playwright 套件的发布级检查，耗时较长，不自动执行。日常页面和共享视觉调整统一使用 `npm run check`、受影响的页面专项、必要的共享消费方专项、构建和截图；只有用户明确要求完整回归时才执行 `npm test`。用户已明确表示完整回归太耗时，不得再把它当作默认发布前步骤。
 - 全量测试运行期间如果代码又发生变化，旧进程的结果已不代表当前工作树；应停止旧进程，先完成修改，再按分层规则选择最终检查，避免无意义地等待失效结果。
 - 当前是设计预览：URL 路由、深链接和刷新已接入；Home、认证流程、Plants 列表 / Overview / Devices / Site details、Fault & warning、Service Ticket、Cell balance、Module balance、Device track、Your teams 与 Inverter settings 均有页面实现。受控测试 API 已覆盖多条真实读取、权限、上传和页面写操作；production、正式权限、未登记设备命令和硬件完成态仍未授权，反馈必须如实说明。

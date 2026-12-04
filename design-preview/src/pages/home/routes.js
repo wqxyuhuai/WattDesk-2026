@@ -155,6 +155,16 @@ export function routeFromPath(pathname,search=""){
    }
   };
  }
+ if(path==="/teams"){
+  const values=new URLSearchParams(search||"");
+  const companyId=values.get("companyId");
+  return {
+   route:"your-teams",
+   params:{
+    ...(companyId?{companyId}:{})
+   }
+  };
+ }
  const route=PATH_TO_ROUTE.get(path);
  if(route)return {route,params:{}};
  return {route:null,params:{},notFound:true};
@@ -206,6 +216,9 @@ export function pathForRoute(route,params={}){
   if(params?.subsystem)search.set("subsystem",params.subsystem);
   const query=search.toString();
   return query?`/cell-balance?${query}`:"/cell-balance";
+ }
+ if(route==="your-teams"&&params?.companyId){
+  return `/teams?companyId=${encodeURIComponent(String(params.companyId))}`;
  }
  return ROUTE_CATALOG[route]?.path??null;
 }

@@ -1,10 +1,18 @@
 import {reducedMotion,motionDuration,motionEasing} from "../foundations/motion.js";
 export function bindDisclosure(heading,content,{animateHeight=true}={}){
   let disclosureAnimation;
+  const setDirection=expand=>{
+   heading.classList.toggle("is-expanding",expand);
+   heading.classList.toggle("is-collapsing",!expand);
+  };
+  const clearDirection=()=>{
+   heading.classList.remove("is-expanding","is-collapsing");
+  };
   const toggle=()=>{
    const expand=heading.getAttribute("aria-expanded")!=="true";
    if(!animateHeight){
     disclosureAnimation?.cancel();
+    setDirection(expand);
     heading.setAttribute("aria-expanded",String(expand));
     content.hidden=false;
     content.inert=!expand;
@@ -12,6 +20,7 @@ export function bindDisclosure(heading,content,{animateHeight=true}={}){
     if(reducedMotion()){
      content.hidden=!expand;
      content.classList.remove("is-disclosing");
+     clearDirection();
      return;
     }
     if(!expand){
@@ -55,6 +64,7 @@ export function bindDisclosure(heading,content,{animateHeight=true}={}){
       content.hidden=true;
       content.inert=true;
       content.classList.remove("is-disclosing");
+      clearDirection();
       disclosureAnimation=null;
       animation.cancel();
      }).catch(()=>{});
@@ -77,6 +87,7 @@ export function bindDisclosure(heading,content,{animateHeight=true}={}){
      content.hidden=!expand;
      content.inert=!expand;
      content.classList.remove("is-disclosing");
+     clearDirection();
      disclosureAnimation=null;
      animation.cancel();
     }).catch(()=>{});
@@ -86,13 +97,14 @@ export function bindDisclosure(heading,content,{animateHeight=true}={}){
    const fromOpacity=content.hidden?0:Number(getComputedStyle(content).opacity);
    const style=getComputedStyle(content);
    const spacing=style.marginTop,paddingTop=style.paddingTop,paddingBottom=style.paddingBottom;
-   disclosureAnimation?.cancel();content.hidden=false;content.inert=!expand;
+   disclosureAnimation?.cancel();setDirection(expand);content.hidden=false;content.inert=!expand;
    content.classList.add("wd-disclosure-content","is-disclosing");
    heading.setAttribute("aria-expanded",String(expand));
    const finish=()=>{
     content.hidden=!expand;
     content.inert=!expand;
     content.classList.remove("is-disclosing");
+    clearDirection();
    };
    if(reducedMotion()){finish();return;}
    const animation=content.animate([
@@ -109,5 +121,5 @@ export function bindDisclosure(heading,content,{animateHeight=true}={}){
    animation.finished.then(()=>{if(disclosureAnimation===animation){finish();animation.cancel();disclosureAnimation=null;}}).catch(()=>{});
   };
   heading.addEventListener("click",toggle);
-  return ()=>{disclosureAnimation?.cancel();heading.removeEventListener("click",toggle)};
+  return ()=>{disclosureAnimation?.cancel();clearDirection();heading.removeEventListener("click",toggle)};
 }

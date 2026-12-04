@@ -1,6 +1,6 @@
 # 站点路由与 URL 规范
 
-更新：2026-12-03。开发入口见 [AGENTS.md](../AGENTS.md)，视觉与组件规则分别见 [DESIGN-SYSTEM.md](../DESIGN-SYSTEM.md) 与 [COMPONENTS.md](./COMPONENTS.md)。
+更新：2026-12-04。开发入口见 [AGENTS.md](../AGENTS.md)，视觉与组件规则分别见 [DESIGN-SYSTEM.md](../DESIGN-SYSTEM.md) 与 [COMPONENTS.md](./COMPONENTS.md)。
 
 ## 1. 当前 URL 表
 
@@ -38,8 +38,8 @@
 | Cell balance | `/cell-balance` | 任务中心：Ongoing / Finished 可折叠分组、无表头透明行、详情、电芯进度、循环历史和暂停 / 继续 / 结束 |
 | Module balance | `/module-balance` | 任务中心：Ongoing / Finished 可折叠分组、无表头透明行、详情、模块电压 / 均衡状态和结束任务 |
 | Device track | `/device-track` | 全局 product / logger SN 搜索；结果展示通信、双 SN、型号、固件、硬件和关联电站，支持复制与电站跳转 |
-| Wattsonic Technology | `/organisation` | 展示当前登录公司自身，不显示公司树；公司概览、Plant info 同款 Mapbox、Team management 与 Visitor management；stub / test 只读接入 |
-| Your teams | `/teams` | 默认显示下级公司列表且不展示当前公司根节点或右侧详情；点击公司后才显示对应详情；stub / test 只读接入 |
+| Wattsonic Technology | `/organisation` | 展示当前登录公司自身，不显示公司树；公司概览、Plant info 同款 Mapbox、Team management 与 Visitor management；stub / test 部分读写接入 |
+| Your teams | `/teams` | 默认显示下级公司列表且不展示当前公司根节点或右侧详情；点击公司后才显示对应详情；stub / test 部分读写接入 |
 | End users | `/users` | Coming soon |
 
 - `/`、`/home.html`、`/index.html` 统一以 `308` 跳到 `/home`；保留查询参数。
